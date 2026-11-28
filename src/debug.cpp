@@ -6351,6 +6351,8 @@ void DebugWindow::onDebugSaveDump(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::onDegubPauseButton(wxCommandEvent&WXUNUSED(event))
 {
+    if (!p_Main->computerAlive())
+        return;
     if (p_Computer->getSteps() < 0)
         p_Computer->setSteps(0);
     else
@@ -6360,6 +6362,8 @@ void DebugWindow::onDegubPauseButton(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::setPauseState()
 {
+    if (!p_Main->computerAlive())
+        return;
     if (p_Computer->getSteps() == 0)
     {
         XRCCTRL(*this, "DebugPauseButton", wxBitmapButton)->SetBitmapLabel(pauseOnBitmap);
@@ -15737,6 +15741,8 @@ void DebugWindow::onChip8DebugMode(wxCommandEvent&event)
 
 void DebugWindow::onChip8PauseButton(wxCommandEvent&WXUNUSED(event))
 {
+    if (!p_Main->computerAlive())
+        return;
     if (chip8Steps_ < 0)
     {
         XRCCTRL(*this, "Chip8PauseButton", wxBitmapButton)->SetBitmapLabel(pauseOnBitmap);

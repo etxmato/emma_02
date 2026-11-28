@@ -5034,6 +5034,10 @@ void Main::enableGui(bool status)
      
     enableMemAccessGui(!status);
     enableDebugGui(!status);
+    // The pseudo debugger has its own pause/step controls; enable/disable them
+    // with the computer too, otherwise the pause button keeps the pause bitmap
+    // and stays clickable after killComputer() deleted p_Computer (todo 12.21).
+    enableChip8DebugGui(!status);
 
     if (status)
     {
