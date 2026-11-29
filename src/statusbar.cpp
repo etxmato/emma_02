@@ -24,6 +24,13 @@
 #include "statusbar.h"
 #include "pushbutton.h"
 
+#include <stdio.h>      // TEMP-LOG (todo 12.24); remove with the TEMP-LOG lines
+
+// TEMP-LOG (todo 12.24): bumped each time displayLeds() rebuilds the Cidelsa
+// LED buttons. A press/release pair that spans two generations means the
+// button was deleted and recreated while the press was still in flight.
+static int cidelsaDebugGeneration = 0;
+
 // Horizontal LED position: count pitches of (width + spacing), rounded to whole
 // pixels. Spacing may be fractional (e.g. /Bar/ledSpacingDiag=4.5).
 static int ledPitch(int count, int width, double spacing)
@@ -642,11 +649,19 @@ void CidelsaStatusBar::onButtonReleaseA(wxCommandEvent&WXUNUSED(event))
 
 void CidelsaStatusBar::onButtonPressB(wxCommandEvent&WXUNUSED(event))
 {
+    // TEMP-LOG (todo 12.24)
+    fprintf(stderr, "TEMP-LOG ShuteB press bar=%p btn=%p gen=%d ledsDefined=%d p_Computer=%p\n",
+            (void*)this, (void*)ledBitmapPointers[1], cidelsaDebugGeneration, (int)ledsDefined_, (void*)p_Computer);
+    fflush(stderr);
     p_Computer->cidelsaStatusBarDown('B');
 }
 
 void CidelsaStatusBar::onButtonReleaseB(wxCommandEvent&WXUNUSED(event))
 {
+    // TEMP-LOG (todo 12.24)
+    fprintf(stderr, "TEMP-LOG ShuteB release bar=%p btn=%p gen=%d ledsDefined=%d p_Computer=%p\n",
+            (void*)this, (void*)ledBitmapPointers[1], cidelsaDebugGeneration, (int)ledsDefined_, (void*)p_Computer);
+    fflush(stderr);
     p_Computer->cidelsaStatusBarUp('B');
 }
 
@@ -748,6 +763,10 @@ void CidelsaStatusBar::displayText()
 void CidelsaStatusBar::displayLeds()
 {
     deleteBitmaps();
+    cidelsaDebugGeneration++;      // TEMP-LOG (todo 12.24)
+    // TEMP-LOG (todo 12.24)
+    fprintf(stderr, "TEMP-LOG displayLeds bar=%p gen=%d\n", (void*)this, cidelsaDebugGeneration);
+    fflush(stderr);
     wxRect rect;
     this->GetFieldRect (1, rect);
 
@@ -795,6 +814,10 @@ void CidelsaStatusBar::displayLeds()
 void CidelsaStatusBar::deleteBitmaps()
 {
     if (!ledsDefined_)  return;
+    // TEMP-LOG (todo 12.24)
+    fprintf(stderr, "TEMP-LOG deleteBitmaps bar=%p gen=%d btn1=%p\n",
+            (void*)this, cidelsaDebugGeneration, (void*)ledBitmapPointers[1]);
+    fflush(stderr);
     for (int number = 0; number <5; number++)
     {
         delete ledBitmapPointers [number];
@@ -804,6 +827,9 @@ void CidelsaStatusBar::deleteBitmaps()
 
 void CidelsaStatusBar::reDrawBar()
 {
+    // TEMP-LOG (todo 12.24)
+    fprintf(stderr, "TEMP-LOG reDrawBar bar=%p gen=%d\n", (void*)this, cidelsaDebugGeneration);
+    fflush(stderr);
     displayText();
     deleteBitmaps();
     displayLeds();
