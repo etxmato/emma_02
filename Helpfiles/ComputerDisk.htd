@@ -57,6 +57,7 @@ The <code>HD</code> feature provides direct import/export to and from the host c
 <ul>
 <li>The maximum number of files in one directory is 128</li>
 <li>The maximum file size is 300 KB to 310 KB, depending on how many files are stored in the directory</li>
+<li>The emulated disk has 630 clusters (about 310 KB). Files read from the host directory are mapped into this space and stay mapped until the computer is reset. A session that reads and writes many files can therefore report <code>DISK FULL</code> (for example in MicroDOS) while the host directory still has room. Reset the computer between large workflows.</li>
 </ul>
 
 
