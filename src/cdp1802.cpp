@@ -131,6 +131,7 @@ struct ScrtLive
     Word entry;
     Word site;
     Word returnSite;
+    unsigned long long entered;     // instruction counter when the call target was reached
 };
 
 struct ScrtLearnEvent
@@ -177,7 +178,15 @@ static void scrtLearnStep(ScrtLearnState &s, Byte n, Word sepAddress, Word landi
     {
         if (landing == s.live[i - 1].returnSite)
         {
-            if (s.haveLastSep && instructions - s.lastInstr <= scrtLearnBudget)
+            // A return must be caused by a SEP executed after the call it closes, and its stub
+            // cannot be the call's own SEP. Without the first test a landing at the nominal
+            // return site (site+3) with the call's SEP still recorded as the last SEP would
+            // report the CALL pair as the RETURN pair. That happens for RCA SCRT calls with
+            // inline arguments: they return past site+3, so site+3 can be hit later while the
+            // call is still pending (reported from BASIC3, todo 12.26).
+            if (s.haveLastSep && s.lastInstr > s.live[i - 1].entered &&
+                !(s.lastReg == s.live[i - 1].reg && s.lastEntry == s.live[i - 1].entry) &&
+                instructions - s.lastInstr <= scrtLearnBudget)
             {
                 // A confirmed RETURN confirms its CALL as well.
                 returnEvent.valid = true;
@@ -206,6 +215,7 @@ static void scrtLearnStep(ScrtLearnState &s, Byte n, Word sepAddress, Word landi
             live.entry = c.entry;
             live.site = c.site;
             live.returnSite = (Word)(c.site + 3);
+            live.entered = instructions;
             if (s.live.size() >= scrtLearnMaxLive)
             {
                 s.live.erase(s.live.begin());
