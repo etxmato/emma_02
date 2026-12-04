@@ -488,6 +488,9 @@ public:
 
     wxString getAssemblySep(Word *address, Byte n, wxString *printBufferDetails, wxString *printBufferOpcode, Byte *scrtProgramCounter, bool *startHiddenTrace, bool *stopHiddenTrace, bool skipTrace);
     void writeSepDatatype(Word address, Byte instructionCode_);
+    void scrtLearned(bool isCall, long registerValue, long address);
+    void updateScrtCallFieldsGui(long registerValue, long address);
+    void updateScrtReturnFieldsGui(long registerValue, long address);
     void updateChip8DebugMenu(bool debugMode);
     void onChip8DebugMode(wxCommandEvent& event);
     void onChip8PauseButton(wxCommandEvent&event);

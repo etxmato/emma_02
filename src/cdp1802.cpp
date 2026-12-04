@@ -99,12 +99,191 @@ int numberOfCycles1805[] =
     3, 3, 3, 3, 4, 3, 3, 4, 3, 3, 3, 3, 4, 3, 3, 4,  // Fx
 };
 
+#include <set>
+
+#include <vector>
+
+// SCRT learning (todo 12.26). Active while the SCRT checkbox is set.
+// Every SEP m (m != 3) is a candidate. Its destination is the two operand bytes after the
+// opcode (D4 hh ll). If a SEP lands on that destination within scrtLearnBudget instructions,
+// the candidate becomes a pending CALL on register m at entry Rm, with return site = call + 3.
+// The CALL is reported only when its RETURN is confirmed.
+// A candidate that does not land on its destination within the budget is discarded.
+// A live CALL waits for its RETURN with no budget. The RETURN is the SEP that lands on the
+// return site; its register and entry are those of the last SEP m (m != 3) executed before
+// that landing, if that SEP was at most scrtLearnBudget instructions earlier.
+static const unsigned long long scrtLearnBudget = 32;   // instructions a candidate may wait for its CALL
+static const size_t scrtLearnMaxCandidates = 8;
+static const size_t scrtLearnMaxLive = 16;
+
+struct ScrtCandidate
+{
+    Byte reg;
+    Word entry;
+    Word dest;
+    Word site;
+    unsigned long long armed;
+};
+
+struct ScrtLive
+{
+    Byte reg;
+    Word entry;
+    Word site;
+    Word returnSite;
+};
+
+struct ScrtLearnEvent
+{
+    bool valid;
+    Byte reg;
+    Word entry;
+    Word site;
+};
+
+struct ScrtLearnState
+{
+    std::vector<ScrtCandidate> candidates;
+    std::vector<ScrtLive> live;
+    bool haveLastSep;
+    Byte lastReg;
+    Word lastEntry;
+    unsigned long long lastInstr;
+};
+
+static ScrtLearnState scrtLearn;
+static std::set<unsigned long> scrtLearnedSeen;     // (kind, register, entry) already reported this session
+
+static void scrtLearnReset()
+{
+    scrtLearn.candidates.clear();
+    scrtLearn.live.clear();
+    scrtLearn.haveLastSep = false;
+    scrtLearn.lastReg = 0;
+    scrtLearn.lastEntry = 0;
+    scrtLearn.lastInstr = 0;
+    scrtLearnedSeen.clear();
+}
+
+// Pure state machine, no CPU or GUI access. landing = R[n] before the SEP changes P.
+static void scrtLearnStep(ScrtLearnState &s, Byte n, Word sepAddress, Word landing, Word operandTarget,
+                          unsigned long long instructions, ScrtLearnEvent &callEvent, ScrtLearnEvent &returnEvent)
+{
+    callEvent.valid = false;
+    returnEvent.valid = false;
+
+    // 1. RETURN: landing on the return site of a live call (newest first).
+    for (size_t i = s.live.size(); i > 0; i--)
+    {
+        if (landing == s.live[i - 1].returnSite)
+        {
+            if (s.haveLastSep && instructions - s.lastInstr <= scrtLearnBudget)
+            {
+                // A confirmed RETURN confirms its CALL as well.
+                returnEvent.valid = true;
+                returnEvent.reg = s.lastReg;
+                returnEvent.entry = s.lastEntry;
+                returnEvent.site = s.live[i - 1].site;
+                callEvent.valid = true;
+                callEvent.reg = s.live[i - 1].reg;
+                callEvent.entry = s.live[i - 1].entry;
+                callEvent.site = s.live[i - 1].site;
+            }
+            s.live.erase(s.live.begin() + (long)(i - 1));
+            break;
+        }
+    }
+
+    // 2. CALL: a candidate that lands on its destination within the budget becomes a live call.
+    for (size_t i = 0; i < s.candidates.size(); i++)
+    {
+        if (landing == s.candidates[i].dest && instructions - s.candidates[i].armed <= scrtLearnBudget)
+        {
+            // Pending CALL: reported only when its RETURN is confirmed (step 1).
+            ScrtCandidate c = s.candidates[i];
+            ScrtLive live;
+            live.reg = c.reg;
+            live.entry = c.entry;
+            live.site = c.site;
+            live.returnSite = (Word)(c.site + 3);
+            if (s.live.size() >= scrtLearnMaxLive)
+            {
+                s.live.erase(s.live.begin());
+            }
+            s.live.push_back(live);
+            s.candidates.erase(s.candidates.begin() + (long)i);
+            break;
+        }
+    }
+
+    // 3. Discard candidates that did not land on their destination within the budget.
+    for (size_t i = 0; i < s.candidates.size(); )
+    {
+        if (instructions - s.candidates[i].armed > scrtLearnBudget)
+        {
+            s.candidates.erase(s.candidates.begin() + (long)i);
+        }
+        else
+        {
+            i++;
+        }
+    }
+
+    // 4. This SEP becomes a candidate (SEP 3 never does).
+    if (n != 3)
+    {
+        ScrtCandidate c;
+        c.reg = n;
+        c.entry = landing;
+        c.dest = operandTarget;
+        c.site = sepAddress;
+        c.armed = instructions;
+        if (s.candidates.size() >= scrtLearnMaxCandidates)
+        {
+            s.candidates.erase(s.candidates.begin());
+        }
+        s.candidates.push_back(c);
+        s.haveLastSep = true;
+        s.lastReg = n;
+        s.lastEntry = landing;
+        s.lastInstr = instructions;
+    }
+}
+
+static void scrtLearnReport(Main *mainPointer, bool isCall, const ScrtLearnEvent &ev)
+{
+    unsigned long key = ((unsigned long)(isCall ? 1 : 2) << 24) | ((unsigned long)ev.reg << 16) | (unsigned long)ev.entry;
+    if (!scrtLearnedSeen.insert(key).second)
+    {
+        return;     // same stub seen again in this session: nothing new to report
+    }
+    mainPointer->scrtLearned(isCall, ev.reg, ev.entry);
+}
+
+static void scrtLearnAtSep(Main *mainPointer, Byte n, Word sepAddress, Word landing, Word operandTarget, unsigned long long instructions)
+{
+    ScrtLearnEvent callEvent;
+    ScrtLearnEvent returnEvent;
+    scrtLearnStep(scrtLearn, n, sepAddress, landing, operandTarget, instructions, callEvent, returnEvent);
+    if (callEvent.valid)
+    {
+        scrtLearnReport(mainPointer, true, callEvent);
+    }
+    if (returnEvent.valid)
+    {
+        scrtLearnReport(mainPointer, false, returnEvent);
+    }
+}
+
 Cdp1802::Cdp1802()
 {
+    scrtLearnOn_ = false;
 }
 
 void Cdp1802::initCpu()
 {
+    scrtLearnReset();
+    scrtLearnOn_ = p_Main->getDebugScrtMode();
     cpuType_ = p_Main->getCpuType();
 
     if (p_Main->getCpuStartupRegisters() == STARTUP_ZEROED)
@@ -2952,6 +3131,16 @@ void Cdp1802::cpuCycleExecute1()
             }
         break;
         case 0xd:
+            if (scrtLearnOn_)
+            {
+                // SEP 3 never becomes a candidate, so its operand bytes are not needed.
+                Word operandTarget = 0;
+                if (n != 3)
+                {
+                    operandTarget = (Word)((p_Computer->readMemDebug(instructionAddress_ + 1) << 8) | p_Computer->readMemDebug(instructionAddress_ + 2));
+                }
+                scrtLearnAtSep(p_Main, n, instructionAddress_, scratchpadRegister_[n], operandTarget, instructionCounter_);
+            }
             p_Main->writeSepDatatype(scratchpadRegister_[programCounter_], instructionCode_);
             if (trace_ || traceBack_)
             {

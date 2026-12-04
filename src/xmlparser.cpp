@@ -534,6 +534,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.videoTerminalConfiguration.defaultBellFrequency = 800;
 
     configPointer->Read("/Xml/DebugScrt", &computerConfiguration.debuggerConfiguration.mode, true);
+    computerConfiguration.debuggerConfiguration.callAddresses.clear();
+    computerConfiguration.debuggerConfiguration.returnAddresses.clear();
     computerConfiguration.debuggerConfiguration.callRegister = configPointer->Read("/Xml/DebugCallReg", 4);
     computerConfiguration.debuggerConfiguration.callAddress = configPointer->Read("/Xml/DebugCallAddress", -1);
     computerConfiguration.debuggerConfiguration.returnRegister = configPointer->Read("/Xml/DebugRetReg", 5);
@@ -9762,7 +9764,6 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
     };
     
     int tagTypeInt;
-
     wxXmlNode *child = node.GetChildren();
     while (child)
     {
@@ -9775,17 +9776,29 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_CALL:
+            {
+                ScrtAddressConfiguration addressInfo;
+                addressInfo.registerValue = computerConfiguration.debuggerConfiguration.callRegister;
                 if (child->HasAttribute("reg"))
-                    computerConfiguration.debuggerConfiguration.callRegister = (Byte)parseXml_Number(*child, "reg");
-                computerConfiguration.debuggerConfiguration.callAddress = (int)parseXml_Number(*child);
+                    addressInfo.registerValue = (Byte)parseXml_Number(*child, "reg");
+                addressInfo.address = (Word)parseXml_Number(*child);
+                addressInfo.initial = (child->GetAttribute("init", wxEmptyString) == "yes");
+                computerConfiguration.debuggerConfiguration.callAddresses.push_back(addressInfo);
                 p_Main->setJumpCorrection(0xd4, 2);
                 p_Main->setNumberOfBytes(0xd4, 3);
+            }
             break;
 
             case TAG_RETURN:
+            {
+                ScrtAddressConfiguration addressInfo;
+                addressInfo.registerValue = computerConfiguration.debuggerConfiguration.returnRegister;
                 if (child->HasAttribute("reg"))
-                    computerConfiguration.debuggerConfiguration.returnRegister = (Byte)parseXml_Number(*child, "reg");
-                computerConfiguration.debuggerConfiguration.returnAddress = (int)parseXml_Number(*child);
+                    addressInfo.registerValue = (Byte)parseXml_Number(*child, "reg");
+                addressInfo.address = (Word)parseXml_Number(*child);
+                addressInfo.initial = (child->GetAttribute("init", wxEmptyString) == "yes");
+                computerConfiguration.debuggerConfiguration.returnAddresses.push_back(addressInfo);
+            }
             break;
 
             case TAG_COMMENT:
@@ -9799,6 +9812,36 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
         }
         
         child = child->GetNext();
+    }
+
+    if (!computerConfiguration.debuggerConfiguration.callAddresses.empty())
+    {
+        std::vector<ScrtAddressConfiguration>::iterator activeAddress = computerConfiguration.debuggerConfiguration.callAddresses.begin();
+        for (std::vector<ScrtAddressConfiguration>::iterator addressInfo = computerConfiguration.debuggerConfiguration.callAddresses.begin(); addressInfo != computerConfiguration.debuggerConfiguration.callAddresses.end(); ++addressInfo)
+        {
+            if (addressInfo->initial)
+            {
+                activeAddress = addressInfo;
+                break;
+            }
+        }
+        computerConfiguration.debuggerConfiguration.callRegister = activeAddress->registerValue;
+        computerConfiguration.debuggerConfiguration.callAddress = activeAddress->address;
+    }
+
+    if (!computerConfiguration.debuggerConfiguration.returnAddresses.empty())
+    {
+        std::vector<ScrtAddressConfiguration>::iterator activeAddress = computerConfiguration.debuggerConfiguration.returnAddresses.begin();
+        for (std::vector<ScrtAddressConfiguration>::iterator addressInfo = computerConfiguration.debuggerConfiguration.returnAddresses.begin(); addressInfo != computerConfiguration.debuggerConfiguration.returnAddresses.end(); ++addressInfo)
+        {
+            if (addressInfo->initial)
+            {
+                activeAddress = addressInfo;
+                break;
+            }
+        }
+        computerConfiguration.debuggerConfiguration.returnRegister = activeAddress->registerValue;
+        computerConfiguration.debuggerConfiguration.returnAddress = activeAddress->address;
     }
 }
 

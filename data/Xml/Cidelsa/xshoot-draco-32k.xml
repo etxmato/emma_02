@@ -78,8 +78,8 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x3d21</call>
-            <return reg="5">0x3d31</return>
+            <call reg="4">0x7601</call>
+            <return reg="5">0x7611</return>
         </scrt>
         
         <assembler>

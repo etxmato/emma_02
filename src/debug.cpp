@@ -2920,7 +2920,8 @@ wxString DebugWindow::getAssemblySep(Word* address, Byte n, wxString *printBuffe
 //	if (n == computerConfiguration.debuggerConfiguration.callRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.callAddress)
 	{
         *scrtProgramCounter = p_Computer->getProgramCounter();
-		*startHiddenTrace = true;
+        if (computerConfiguration.debuggerConfiguration.mode)
+            *startHiddenTrace = true;
 		printBufferAssembler.Printf("CALL %02X%02X", p_Computer->readMemDebug(*address), p_Computer->readMemDebug(*address+1));
         printBufferTemp.Printf("%02X %02X ", p_Computer->readMemDebug(*address), p_Computer->readMemDebug(*address+1));
         printBufferOpcode->operator += (printBufferTemp);
@@ -2930,7 +2931,8 @@ wxString DebugWindow::getAssemblySep(Word* address, Byte n, wxString *printBuffe
 //	if (n == computerConfiguration.debuggerConfiguration.returnRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.returnAddress)
 	{
         *scrtProgramCounter = p_Computer->getProgramCounter();
-		*startHiddenTrace = true;
+        if (computerConfiguration.debuggerConfiguration.mode)
+            *startHiddenTrace = true;
 		printBufferAssembler.Printf("RETURN");
 	}
     if (p_Computer->readMemDataType(*address-1, &executed) == MEM_TYPE_OPCODE_SEP_X)
@@ -3137,7 +3139,49 @@ void DebugWindow::writeSepDatatype(Word address, Byte instructionCode_)
     bool definedSepInstruction = false;
     bool sepTraceValidBool = false;
     Byte n = instructionCode_&0xf;
-    
+    Word registerAddress = p_Computer->getScratchpadRegister(n);
+
+    if (computerConfiguration.debuggerConfiguration.mode)
+    {
+        for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = computerConfiguration.debuggerConfiguration.callAddresses.begin(); scrtInfo != computerConfiguration.debuggerConfiguration.callAddresses.end(); ++scrtInfo)
+        {
+            if (n == scrtInfo->registerValue && registerAddress == scrtInfo->address)
+            {
+                if (computerConfiguration.debuggerConfiguration.callRegister != scrtInfo->registerValue || computerConfiguration.debuggerConfiguration.callAddress != scrtInfo->address)
+                {
+                    computerConfiguration.debuggerConfiguration.callRegister = scrtInfo->registerValue;
+                    computerConfiguration.debuggerConfiguration.callAddress = scrtInfo->address;
+                    if (mode_.gui)
+                    {
+                        long registerValue = scrtInfo->registerValue;
+                        long addressValue = scrtInfo->address;
+                        EmmaCallAfter(this, &DebugWindow::updateScrtCallFieldsGui, registerValue, addressValue);
+                    }
+                }
+                break;
+            }
+        }
+
+        for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = computerConfiguration.debuggerConfiguration.returnAddresses.begin(); scrtInfo != computerConfiguration.debuggerConfiguration.returnAddresses.end(); ++scrtInfo)
+        {
+            if (n == scrtInfo->registerValue && registerAddress == scrtInfo->address)
+            {
+                if (computerConfiguration.debuggerConfiguration.returnRegister != scrtInfo->registerValue || computerConfiguration.debuggerConfiguration.returnAddress != scrtInfo->address)
+                {
+                    computerConfiguration.debuggerConfiguration.returnRegister = scrtInfo->registerValue;
+                    computerConfiguration.debuggerConfiguration.returnAddress = scrtInfo->address;
+                    if (mode_.gui)
+                    {
+                        long registerValue = scrtInfo->registerValue;
+                        long addressValue = scrtInfo->address;
+                        EmmaCallAfter(this, &DebugWindow::updateScrtReturnFieldsGui, registerValue, addressValue);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     if (n == computerConfiguration.debuggerConfiguration.callRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.callAddress)
     {
         p_Computer->writeMemDataType(address-1, MEM_TYPE_OPCODE_SEP_CALL);
@@ -11823,6 +11867,8 @@ void DebugWindow::saveScrtValues(wxString Game)
 void DebugWindow::onDebugScrt(wxCommandEvent&event)
 {
     computerConfiguration.debuggerConfiguration.mode = event.IsChecked();
+    if (p_Computer != NULL)
+        p_Computer->setScrtLearnOn(computerConfiguration.debuggerConfiguration.mode);
     
     if (computerRunning_)
     {
@@ -11861,6 +11907,67 @@ void DebugWindow::onDebugRetAddress(wxCommandEvent& WXUNUSED(event))
     long value = get16BitValue("DebugRetAddress");
     
     computerConfiguration.debuggerConfiguration.returnAddress = value;
+}
+
+// Run-time learned CALL/RETURN stub (todo 12.26). Adds the (register, address) pair to the
+// configured list when it is new, makes it the active pair and refreshes the debugger fields.
+void DebugWindow::scrtLearned(bool isCall, long registerValue, long address)
+{
+    std::vector<ScrtAddressConfiguration> &list = isCall ? computerConfiguration.debuggerConfiguration.callAddresses : computerConfiguration.debuggerConfiguration.returnAddresses;
+
+    bool known = false;
+    for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = list.begin(); scrtInfo != list.end(); ++scrtInfo)
+    {
+        if (scrtInfo->registerValue == registerValue && scrtInfo->address == address)
+            known = true;
+    }
+    if (!known)
+    {
+        ScrtAddressConfiguration addressInfo;
+        addressInfo.registerValue = registerValue;
+        addressInfo.address = (Word)address;
+        addressInfo.initial = false;
+        list.push_back(addressInfo);
+    }
+
+    if (isCall)
+    {
+        computerConfiguration.debuggerConfiguration.callRegister = registerValue;
+        computerConfiguration.debuggerConfiguration.callAddress = address;
+        if (mode_.gui)
+            EmmaCallAfter(this, &DebugWindow::updateScrtCallFieldsGui, registerValue, address);
+    }
+    else
+    {
+        computerConfiguration.debuggerConfiguration.returnRegister = registerValue;
+        computerConfiguration.debuggerConfiguration.returnAddress = address;
+        if (mode_.gui)
+            EmmaCallAfter(this, &DebugWindow::updateScrtReturnFieldsGui, registerValue, address);
+    }
+}
+
+void DebugWindow::updateScrtCallFieldsGui(long registerValue, long address)
+{
+    if (!mode_.gui)
+        return;
+
+    wxString valueString;
+    valueString.Printf("%01X", (int)registerValue);
+    XRCCTRL(*this,"DebugCallReg",wxTextCtrl)->ChangeValue(valueString);
+    valueString.Printf("%04X", (int)address);
+    XRCCTRL(*this,"DebugCallAddress",wxTextCtrl)->ChangeValue(valueString);
+}
+
+void DebugWindow::updateScrtReturnFieldsGui(long registerValue, long address)
+{
+    if (!mode_.gui)
+        return;
+
+    wxString valueString;
+    valueString.Printf("%01X", (int)registerValue);
+    XRCCTRL(*this,"DebugRetReg",wxTextCtrl)->ChangeValue(valueString);
+    valueString.Printf("%04X", (int)address);
+    XRCCTRL(*this,"DebugRetAddress",wxTextCtrl)->ChangeValue(valueString);
 }
 
 void DebugWindow::onAssStore(wxCommandEvent&WXUNUSED(event))

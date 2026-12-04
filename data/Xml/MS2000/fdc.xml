@@ -117,9 +117,11 @@
     </cassette>
 
     <debugger>
-        <scrt mode="off">
-            <call reg="4">0x8364</call>
-            <return reg="5">0x8374</return>
+        <scrt mode="on">
+            <call reg="4" init="yes">0x8364</call>
+            <return reg="5" init="yes">0x8374</return>
+            <call reg="4">0x918C</call>
+            <return reg="5">0x919C</return>
         </scrt>
 
         <assembler>

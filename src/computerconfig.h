@@ -1604,6 +1604,14 @@ public:
     int end;
 };
 
+class ScrtAddressConfiguration
+{
+public:
+    long registerValue;
+    Word address;
+    bool initial;
+};
+
 class DebuggerConfiguration
 {
 public:
@@ -1612,6 +1620,8 @@ public:
     long callAddress;
     long returnRegister;
     long returnAddress;
+    vector<ScrtAddressConfiguration> callAddresses;
+    vector<ScrtAddressConfiguration> returnAddresses;
     
     bool videoLog_active;
     bool videoLog_defined;

@@ -149,6 +149,7 @@ public:
     uint64_t getCpuCycles() {return cpuCycles_;};
     uint64_t getInstructionCounter() {return instructionCounter_;};
     long getSteps(){return steps_;};
+    void setScrtLearnOn(bool on) {scrtLearnOn_ = on;};
     void setSteps(long steps);
     void setTraceStatus(bool trace) {trace_ = trace;};
     void setTraceBackStatus(bool traceBack) {traceBack_ = traceBack;};
@@ -204,6 +205,7 @@ protected:
 
     // 1802 CPU Registers
     Word scratchpadRegister_[16];
+    volatile bool scrtLearnOn_;     // SCRT checkbox state, cached for the SEP path (set from the GUI thread)
     Byte programCounter_;
     Byte scrtProgramCounter_;
 
