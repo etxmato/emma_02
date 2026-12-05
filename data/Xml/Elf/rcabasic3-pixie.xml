@@ -79,8 +79,10 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x41E8</call>
-            <return reg="5">0x37F2</return>
+            <call reg="4" init="yes">0x41E8</call>
+            <return reg="5" init="yes">0x37F2</return>
+            <call reg="4">0x290A</call>
+            <return reg="5">0x291A</return>
         </scrt>
 
         <assembler>

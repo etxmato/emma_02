@@ -132,9 +132,13 @@
     </locations>
 
     <debugger>
-        <scrt mode="off">
-            <call reg="4">0x8364</call>
-            <return reg="5">0x8374</return>
+        <scrt mode="on">
+            <call reg="4" init="yes">0x8364</call>
+            <return reg="5" init="yes">0x8374</return>
+            <call reg="4">0xC6BC</call>
+            <return reg="5">0xC6DD</return>
+            <call reg="4">0x9B35</call>
+            <return reg="5">0x9B47</return>
         </scrt>
 
         <assembler>

@@ -172,13 +172,24 @@
         <ef pol="rev">3</ef>
         <q pol="rev"></q>
         <caps />
-        <baud type="receive">9600</baud>
-        <baud type="transmit">9600</baud>
+        <baud type="receive">4800</baud>
+        <baud type="transmit">4800</baud>
         <border>5x5</border>
         <color type="fore">0, 255, 0</color>
         <color type="back">0, 0x40, 0</color>
         <color type="high">0, 0xff, 0</color>
     </vt>
+    
+    <debugger>
+        <scrt mode="on">
+            <call reg="4" init="yes">0x8ADB</call>
+            <return reg="5" init="yes">0x8AED</return>
+            <call reg="4">0x9E0A</call>
+            <return reg="5">0x9E1A</return>
+            <call reg="4">0xB6E8</call>
+            <return reg="5">0xACF2</return>
+        </scrt>
+    </debugger>
 
     <hexmodem>
     </hexmodem>

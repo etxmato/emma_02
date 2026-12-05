@@ -182,8 +182,12 @@
  
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x8adb</call>
-            <return reg="5">0x8aed</return>
+            <call reg="4" init="yes">0x0ADB</call>
+            <return reg="5" init="yes">0x0AED</return>
+            <call reg="4">0x1E0A</call>
+            <return reg="5">0x1E1A</return>
+            <call reg="4">0x36E8</call>
+            <return reg="5">0x2CF2</return>
         </scrt>
     </debugger>
 

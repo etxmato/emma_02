@@ -226,6 +226,10 @@
 
     <debugger>
         <scrt mode="on">
+            <call reg="4" init="yes">0x8ADB</call>
+            <return reg="5" init="yes">0x8AED</return>
+            <call reg="4">0x9E0A</call>
+            <return reg="5">0x9E1A</return>
             <call reg="4">0xB6E8</call>
             <return reg="5">0xACF2</return>
         </scrt>
