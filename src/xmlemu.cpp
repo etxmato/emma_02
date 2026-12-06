@@ -462,6 +462,10 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
     multiTilCycleSize_ = currentComputerConfiguration.multiSegDisplayConfiguration.cycleValue;
     multiTilCycleValue_ = multiTilCycleSize_;
 
+    multiTilShift_ = 0;
+    multiTilByteCount_ = 0;
+    multiTilPolarity_ = 0xff;
+
     powerButtonState_ = true;
     
     if (currentComputerConfiguration.mainFrontPanelConfiguration.powerButtonDefined)
@@ -1939,6 +1943,9 @@ Byte Computer::ef(int flag)
 Byte Computer::in(Byte port, Word address)
 {
     Byte returnValue = 0;
+
+    if (currentComputerConfiguration.inputSoundConfiguration.defined && port == currentComputerConfiguration.inputSoundConfiguration.port)
+        inputSoundPulse(currentComputerConfiguration.inputSoundConfiguration.pulse);
     
     if (currentComputerConfiguration.ioGroupConfiguration.defined)
     {
@@ -7243,6 +7250,19 @@ void Computer::writeMemIo(Word address, Byte value, bool writeRom)
     if (!configured_)
         return;
 
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.addressMode)
+    {
+        for (std::vector<int>::iterator port = currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.portNumber.begin();
+             port != currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.portNumber.end(); ++port)
+        {
+            if ((address & currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.addressMask) == *port)
+            {
+                multiTilAddressWrite(value);
+                return;
+            }
+        }
+    }
+
     for (int instance=0; instance<numberOfCdp1877Instances_; instance++)
     {
         if (cdp1877InstancePointer[instance]->ioGroupCdp1877(ioGroup_))
@@ -7803,6 +7823,9 @@ void Computer::resetPressed()
 
     resetCpu();
     resetComputer();
+    multiTilShift_ = 0;
+    multiTilByteCount_ = 0;
+    multiTilPolarity_ = 0xff;
     if (currentComputerConfiguration.i8275Configuration.defined)
         i8275Pointer->cRegWrite(0x40);
     if (currentComputerConfiguration.vis1870Configuration.defined)
@@ -11749,6 +11772,31 @@ Byte  Computer::getTilHexFont(Word address, int segNumber)
     }
     else
         return address;
+}
+
+void Computer::multiTilAddressWrite(Byte value)
+{
+    multiTilShift_ = (multiTilShift_ >> 8) | ((unsigned int)value << 24);
+
+    if (++multiTilByteCount_ < 4)
+        return;
+
+    multiTilByteCount_ = 0;
+
+    Byte polarity = 0;
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle)
+        polarity = multiTilPolarity_;
+
+    for (int digit=0; digit<4; digit++)
+    {
+        // The first byte shifted in is the rightmost physical digit.
+        Byte displayValue = (Byte)((multiTilShift_ >> (digit * 8)) & 0xff) ^ polarity;
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->showMulti(3 - digit, displayValue);
+    }
+
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle)
+        multiTilPolarity_ ^= 0xff;
 }
 
 bool Computer::serialDataOutput(int connection, Byte transmitterHoldingRegister, int uartNumber)

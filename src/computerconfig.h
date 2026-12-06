@@ -737,6 +737,15 @@ public:
     IoPort output;
 };
 
+// <sound type="input">: speaker clicked by reading an INP port (e.g. Mephisto INP 1)
+class InputSoundConfiguration
+{
+public:
+    bool defined;
+    int port;       // INP port that drives the speaker (-1 = not set)
+    int pulse;      // CPU clocks the output stays high per read (rounded up to machine cycles)
+};
+
 // Disk configuration class definitions:
 
 class Upd765Configuration : public IoGroupDefineConfiguration
@@ -1378,6 +1387,7 @@ public:
     int cycleValue;
 
     bool man2815;
+    bool multitilPolarityToggle;
 
     wxString tilFontDirectory;
     wxString tilFontFile;
@@ -1795,6 +1805,7 @@ public:
     bool initup;        // BUTTON_DOWN (false) or BUTTON_UP (true)
     wxString label;
     wxString label2;
+    wxString icon;
     wxPoint position;
     wxSize size;
     int value;
@@ -1804,6 +1815,11 @@ public:
     int rangeLow;
     int rangeHigh;
     int textSize;
+    int fontStyle;      // 0 = default bold sans, 1 = script/italic (logo)
+    int buttonFont;     // 0 = legacy default button font, 1 = keypad bold sans
+    int lineWidth;      // PANEL_LINE stroke width (0 = 1 px)
+    int lineRun;        // PANEL_LINE absolute y of the horizontal run
+    int lineRadius;     // PANEL_LINE corner radius (0 = 2 px)
     int systemColor1;
     int systemColor2;
     bool useImageDir;
@@ -1927,6 +1943,7 @@ public:
     CDP1863Configuration cdp1863Configuration;
     AY_3_8912Configuration ay_3_8912Configuration;
     BitSoundConfiguration bitSoundConfiguration;
+    InputSoundConfiguration inputSoundConfiguration;
     
     // Disk configurations
     Upd765Configuration upd765Configuration;

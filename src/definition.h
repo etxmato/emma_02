@@ -595,6 +595,8 @@ enum
     PANEL_TEXT,
     PANEL_BIT_TEXT,
     PANEL_PNG,
+    PANEL_RECTANGLE,
+    PANEL_LINE,
     LED_SMALL_RED,
     LED_REAL_RED,
     LED_REAL_GREEN,
@@ -608,6 +610,8 @@ enum
     TIL_313,
     TIL_313_ITALIC,
     LCD_CD4056,
+    TIL_LCD,
+    TIL_LCD_DOT,
     TIL_MAN2815
 };
 
@@ -1937,7 +1941,7 @@ private:
 class HexButton : public wxEvtHandler
 {
 public:
-    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize = wxSize(0, 0));
+    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize = wxSize(0, 0), wxString label2 = wxEmptyString, wxString icon = wxEmptyString, int labelFont = 0);
     ~HexButton();
     void onPaint(wxDC& dc);
     bool onMousePress(wxDC& dc, wxCoord x, wxCoord y);
@@ -1952,6 +1956,8 @@ protected:
     int buttonType_;
 
 private:
+    void drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon);
+
     wxBitmap *upBitmapPointer;
     wxBitmap *downBitmapPointer;
     wxBitmap *disabledBitmapPointer;
@@ -1960,6 +1966,7 @@ private:
     wxCoord y_;
 
     wxSize buttonSize_;
+    int labelFont_;
  
     bool enabled_;
 

@@ -33,6 +33,9 @@
 #define SAMPLE_RATE 44100
 #endif
 
+// INP-triggered speaker level: amplitudeFactor index, same default as the tone channels (8).
+#define INPUT_SPEAKER_LEVEL 8
+
 // 15 - 0.455 => 15.00
 // 14 - 0.440 => 14.51
 // 13 - 0.420 => 13.85
@@ -80,6 +83,10 @@ Sound::Sound()
     for (int i=0; i<2; i++)
         psaveSynthPointer[i] = new Blip_Synth<blip_high_quality,30>;
     tapeSynthPointer = new Blip_Synth<blip_high_quality,30>;
+    for (int i=0; i<2; i++)
+        inputSynthPointer[i] = new Blip_Synth<blip_high_quality,30>;
+    inputPulseCount_ = 0;
+    inputLevel_ = false;
 
     activeSoundType_ = SOUND_EXT_BEEPER;
     audioIn_ = false;
@@ -121,6 +128,8 @@ Sound::~Sound()
     for (int i=0; i<2; i++)
         delete psaveSynthPointer[i];
     delete tapeSynthPointer;
+    for (int i=0; i<2; i++)
+        delete inputSynthPointer[i];
     
 #if defined (__WXMSW__) || defined(__linux__)
     if (audioIn_)
@@ -192,6 +201,15 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
     tapeBufferPointer->clock_rate((soundClock_ * 1000000));
     tapeSynthPointer->volume(1);
     tapeSynthPointer->output(tapeBufferPointer);
+
+    inputPulseCount_ = 0;
+    inputLevel_ = false;
+    for (int i=0; i<2; i++)
+    {
+        inputSynthPointer[i]->treble_eq(treble);
+        inputSynthPointer[i]->volume(gain_);
+        inputSynthPointer[i]->output(i == 0 ? soundBufferPointerLeft : soundBufferPointerRight);
+    }
 
 #if defined (__WXMAC__)
     audioIn_ = false;
@@ -571,8 +589,35 @@ void Sound::soundCycle()
         if (noiseOn_[channel+1])
             noiseSoundCycle(channel+1, noisePeriod);
     }
+    inputSoundCycle();
     soundTime_+=8;
     playSound();
+}
+
+void Sound::inputSoundPulse(int clocks)
+{
+    // INP-triggered speaker (MAME brikett: each INP 1 read holds the output high for 8 clocks).
+    // soundCycle() runs once per machine cycle (8 clocks), so round the pulse up to whole cycles.
+    int cycles = (clocks + 7) / 8;
+    if (cycles < 1)
+        cycles = 1;
+    if (inputPulseCount_ < cycles)
+        inputPulseCount_ = cycles;
+}
+
+void Sound::inputSoundCycle()
+{
+    bool high = (inputPulseCount_ > 0);
+    if (high)
+        inputPulseCount_--;
+
+    if (high != inputLevel_)
+    {
+        inputLevel_ = high;
+        int level = high ? amplitudeFactor[INPUT_SPEAKER_LEVEL+15] : 0;
+        inputSynthPointer[0]->update(soundTime_, level);
+        inputSynthPointer[1]->update(soundTime_, level);
+    }
 }
 
 void Sound::toneSoundCycle(int channel)
@@ -1406,6 +1451,7 @@ void Sound::setVolume(int volume)
     {
         noiseSynthPointer[i]->volume(gain_);
         psaveSynthPointer[i]->volume(gain_);
+        inputSynthPointer[i]->volume(gain_);
     }
     audioPointer->setAudioInGain(gain_);
 }

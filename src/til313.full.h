@@ -32,6 +32,60 @@ private:
     wxMemoryDC dcCopy;
 };
 
+class TilLcd : public TilMultiDisplay
+{
+public:
+    TilLcd();
+    virtual ~TilLcd();
+
+    void init(wxDC& dc, int x, int p);
+    void onPaint(wxDC& dc);
+    void update(wxDC& dc, Word NewNumber, int segNumber);
+
+private:
+    void drawSegments(Byte segMask);
+    void drawRectSeg(int bit, int x, int y, int w, int h);
+
+    Byte segMask_;
+    int segNumber_;
+    wxColour onColor_;
+    wxColour offColor_;
+    wxColour backColor_;
+    wxColour borderColor_;
+
+    Word displayedNumber_;
+    int x_;
+    int y_;
+
+    wxBitmap *tilBitmapPointer;
+    wxMemoryDC dcMemory;
+};
+
+class TilLcdColon : public TilMultiDisplay
+{
+public:
+    TilLcdColon();
+    virtual ~TilLcdColon();
+
+    void init(wxDC& dc, int x, int p);
+    void onPaint(wxDC& dc);
+    void update(wxDC& dc, Word NewNumber, int segNumber);
+
+private:
+    void drawDots(bool on);
+
+    bool dotsOn_;
+    wxColour onColor_;
+    wxColour offColor_;
+    wxColour backColor_;
+
+    int x_;
+    int y_;
+
+    wxBitmap *tilBitmapPointer;
+    wxMemoryDC dcMemory;
+};
+
 class TilMan2815 : public TilMultiDisplay
 {
 public:

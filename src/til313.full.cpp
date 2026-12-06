@@ -153,6 +153,148 @@ void Tilfull::update(wxDC& dc, Word NewNumber, int segNumber)
     displayedNumber_ = NewNumber;
 }
 
+TilLcd::TilLcd()
+{
+    displayedNumber_ = 0xffff;
+    segMask_ = 0;
+    segNumber_ = -1;
+    x_ = 0;
+    y_ = 0;
+
+    // 7-segment LCD digit. Online photos of the Mephisto I show a neutral
+    // pale grey-green reflective LCD with near-black segments; the strong
+    // brown cast seen in one close-up is warm reflected light, not the glass.
+    // Deliberately not the red LED palette used by the TIL313 artwork.
+    backColor_ = wxColour(190, 196, 184);
+    borderColor_ = wxColour(190, 196, 184);
+    offColor_ = wxColour(168, 174, 160);
+    onColor_ = wxColour(44, 48, 40);
+
+    tilBitmapPointer = new wxBitmap(34, 44);
+    dcMemory.SelectObject(*tilBitmapPointer);
+    drawSegments(0);
+}
+
+TilLcd::~TilLcd()
+{
+    delete tilBitmapPointer;
+}
+
+void TilLcd::init(wxDC& dc, int x, int y)
+{
+    x_ = x;
+    y_ = y;
+    dc.Blit(x_, y_, 34, 44, &dcMemory, 0, 0);
+}
+
+void TilLcd::onPaint(wxDC& dc)
+{
+    dc.Blit(x_, y_, 34, 44, &dcMemory, 0, 0);
+}
+
+void TilLcd::drawRectSeg(int bit, int x, int y, int w, int h)
+{
+    dcMemory.SetBrush(wxBrush((segMask_ & (1 << bit)) ? onColor_ : offColor_));
+    dcMemory.SetPen(wxPen((segMask_ & (1 << bit)) ? onColor_ : offColor_));
+    dcMemory.DrawRectangle(x, y, w, h);
+}
+
+void TilLcd::drawSegments(Byte segMask)
+{
+    segMask_ = segMask;
+
+    dcMemory.SetBrush(wxBrush(backColor_));
+    dcMemory.SetPen(wxPen(borderColor_));
+    dcMemory.DrawRectangle(0, 0, 34, 44);
+
+    // Bit order matches the TIL313 full-digit artwork used by Tilfull:
+    // 0=A, 1=B, 2=C, 3=D, 4=E, 5=F, 6=G, 7=DP.
+    drawRectSeg(0,  8,  3, 18, 4);   // A top
+    drawRectSeg(1, 25,  5,  4, 15);  // B upper right
+    drawRectSeg(2, 25, 24,  4, 15);  // C lower right
+    drawRectSeg(3,  8, 37, 18, 4);   // D bottom
+    drawRectSeg(4,  4, 24,  4, 15);  // E lower left
+    drawRectSeg(5,  4,  5,  4, 15);  // F upper left
+    drawRectSeg(6,  8, 21, 18, 4);   // G middle
+
+    // On the Mephisto I the rightmost digit's DP is not a DP at all: the
+    // firmware uses that bit for the two-dot analysis colon, drawn by the
+    // separate TilLcdColon item.
+    if (segNumber_ != 3)
+        drawRectSeg(7, 27, 37,  4, 4);   // DP
+}
+
+void TilLcd::update(wxDC& dc, Word NewNumber, int segNumber)
+{
+    NewNumber &= 0xff;
+    if (displayedNumber_ == NewNumber && segNumber_ == segNumber)
+        return;
+
+    displayedNumber_ = NewNumber;
+    segNumber_ = segNumber;
+    drawSegments((Byte)NewNumber);
+    dc.Blit(x_, y_, 34, 44, &dcMemory, 0, 0);
+}
+
+TilLcdColon::TilLcdColon()
+{
+    dotsOn_ = false;
+    x_ = 0;
+    y_ = 0;
+
+    backColor_ = wxColour(190, 196, 184);
+    offColor_ = wxColour(168, 174, 160);
+    onColor_ = wxColour(44, 48, 40);
+
+    tilBitmapPointer = new wxBitmap(8, 24);
+    dcMemory.SelectObject(*tilBitmapPointer);
+    drawDots(false);
+}
+
+TilLcdColon::~TilLcdColon()
+{
+    delete tilBitmapPointer;
+}
+
+void TilLcdColon::init(wxDC& dc, int x, int y)
+{
+    x_ = x;
+    y_ = y;
+    dc.Blit(x_, y_, 8, 24, &dcMemory, 0, 0);
+}
+
+void TilLcdColon::onPaint(wxDC& dc)
+{
+    dc.Blit(x_, y_, 8, 24, &dcMemory, 0, 0);
+}
+
+void TilLcdColon::drawDots(bool on)
+{
+    dotsOn_ = on;
+
+    dcMemory.SetBrush(wxBrush(backColor_));
+    dcMemory.SetPen(wxPen(backColor_));
+    dcMemory.DrawRectangle(0, 0, 8, 24);
+
+    dcMemory.SetBrush(wxBrush(on ? onColor_ : offColor_));
+    dcMemory.SetPen(wxPen(on ? onColor_ : offColor_));
+    dcMemory.DrawRectangle(2, 6, 4, 4);
+    dcMemory.DrawRectangle(2, 14, 4, 4);
+}
+
+void TilLcdColon::update(wxDC& dc, Word NewNumber, int segNumber)
+{
+    (void)segNumber;
+
+    // The rightmost digit's DP bit drives the two analysis-colon dots.
+    bool on = (NewNumber & 0x80) != 0;
+    if (dotsOn_ == on)
+        return;
+
+    drawDots(on);
+    dc.Blit(x_, y_, 8, 24, &dcMemory, 0, 0);
+}
+
 TilMan2815::TilMan2815()
 {
     displayedNumber_ = 0xFFFF;

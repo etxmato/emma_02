@@ -512,6 +512,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.multiSegDisplayConfiguration.multitilAddressLineWait = -1;
     computerConfiguration.multiSegDisplayConfiguration.multitilAddressLineHigh = -1;
     computerConfiguration.multiSegDisplayConfiguration.man2815 = false;
+    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle = false;
 
     computerConfiguration.flipflopConfiguration.output = init_IoPort();
     computerConfiguration.flipflopConfiguration.ef = init_EfFlag();
@@ -521,6 +522,10 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.cvKeypadConfiguration.defined = false;
 
     computerConfiguration.bitSoundConfiguration.defined = false;
+
+    computerConfiguration.inputSoundConfiguration.defined = false;
+    computerConfiguration.inputSoundConfiguration.port = -1;
+    computerConfiguration.inputSoundConfiguration.pulse = 8;
     
     computerConfiguration.videoTerminalConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.videoTerminalConfiguration.defaultY = mainWindowY_;
@@ -1103,6 +1108,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                     parseXml_OutBitSound (*child);
                 if (child->GetAttribute("type", wxEmptyString) == "coin")
                     parseXml_CoinSound (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "input")
+                    parseXml_InputSound (*child);
                 if (child->GetAttribute("type", wxEmptyString) == "cdp1863" || child->GetAttribute("type", wxEmptyString) == "1863")
                     parseXml_Cdp1863Sound (*child);
                 if (child->GetAttribute("type", wxEmptyString) == "8912")
@@ -4518,7 +4525,11 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
         {
             case TAG_OUT:
                 if (child->GetAttribute("type", wxEmptyString) == "multitil")
+                {
                     computerConfiguration.multiSegDisplayConfiguration.segOutput = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT);
+                    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle =
+                        child->GetAttribute("polarity", wxEmptyString) == "toggle";
+                }
                 else if (child->GetAttribute("type", wxEmptyString) == "multitil_high")
                     computerConfiguration.multiSegDisplayConfiguration.segOutputHigh = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT_HIGH);
                 else if (child->GetAttribute("type", wxEmptyString) == "multitil_digit")
@@ -4923,6 +4934,11 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
         switch (tagTypeInt)
         {
             case TAG_TYPE:
+                if (child->HasAttribute("icon"))
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].icon = child->GetAttribute("icon", wxEmptyString);
+                if (child->GetAttribute("font", wxEmptyString) == "keypad")
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].buttonFont = 1;
+
                 if (child->GetNodeContent() == "switch")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
@@ -5118,6 +5134,33 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_PNG;
                 }
+
+                if (child->GetNodeContent() == "rect")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_RECTANGLE;
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = wxColour(190, 196, 184);
+                    if (child->HasAttribute("color"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
+                }
+
+                if (child->GetNodeContent() == "line")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_LINE;
+                    // Default to the theme text colour, matching the labels.
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = GUI_COL_BLACK;
+                    if (child->HasAttribute("color"))
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = textToColorCode(child->GetAttribute("color", wxEmptyString), true);
+                        if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 == -1)
+                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
+                    }
+                    if (child->HasAttribute("width"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineWidth = (int)parseXml_Number(*child, "width");
+                    if (child->HasAttribute("run"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineRun = (int)parseXml_Number(*child, "run");
+                    if (child->HasAttribute("radius"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineRadius = (int)parseXml_Number(*child, "radius");
+                }
                 
                 if (child->GetNodeContent() == "led")
                 {
@@ -5149,6 +5192,10 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_313_ITALIC;
                     if (child->GetAttribute("form", wxEmptyString) == "man2815")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_MAN2815;
+                    if (child->GetAttribute("form", wxEmptyString) == "lcd")
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_LCD;
+                    if (child->GetAttribute("form", wxEmptyString) == "lcd_colon")
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_LCD_DOT;
                 }
 
                 if (child->GetNodeContent() == "lcd")
@@ -5632,6 +5679,8 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label = xmlTextToNative(child->GetNodeContent());
                 if (child->HasAttribute("size"))
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = (int)parseXml_Number(*child, "size") + EMMA_LABEL_SIZE_ADJUST;
+                if (child->HasAttribute("font") && child->GetAttribute("font", wxEmptyString) == "script")
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].fontStyle = 1;
             break;
 
             case TAG_LABEL2:
@@ -10310,6 +10359,64 @@ void XmlParser::parseXml_OutBitSound(wxXmlNode &node)
         
         child = child->GetNext();
     }
+}
+
+void XmlParser::parseXml_InputSound(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "port",
+        "pulse",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_PORT,
+        TAG_PULSE,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+
+    int tagTypeInt;
+
+    computerConfiguration.inputSoundConfiguration.port = -1;
+    computerConfiguration.inputSoundConfiguration.pulse = 8;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+
+        switch (tagTypeInt)
+        {
+            case TAG_PORT:
+                computerConfiguration.inputSoundConfiguration.port = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_PULSE:
+                computerConfiguration.inputSoundConfiguration.pulse = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unknown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+
+        child = child->GetNext();
+    }
+
+    computerConfiguration.inputSoundConfiguration.defined = (computerConfiguration.inputSoundConfiguration.port >= 0);
 }
 
 void XmlParser::parseXml_CoinSound(wxXmlNode &node)

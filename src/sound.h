@@ -72,6 +72,8 @@ public:
     void toneSoundCycle(int channel);
     void envelopeSoundCycle(int channel);
     void noiseSoundCycle(int channel, int noisePeriod);
+    void inputSoundCycle();
+    void inputSoundPulse(int clocks);
 
     void playSound();
     void playSoundBuffer();
@@ -152,6 +154,9 @@ private:
     Blip_Synth<blip_high_quality,30> *noiseSynthPointer[MAX_NUMBER_OF_NOISE_CHANNELS];
     Blip_Synth<blip_high_quality,30> *psaveSynthPointer[2];
     Blip_Synth<blip_high_quality,30> *tapeSynthPointer;
+    Blip_Synth<blip_high_quality,30> *inputSynthPointer[2];
+    int inputPulseCount_;
+    bool inputLevel_;
     Sync_Audio *audioPointer;
 
     WaveWriter *psaveWavePointer;

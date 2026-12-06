@@ -226,6 +226,8 @@ protected:
     Til *addressPointer[MAX_ADDRESS_TIL];
     bool tilMultiPointerDefined[MAX_MULTI_TIL];
     TilMultiDisplay *multiPointer[MAX_MULTI_TIL];
+    bool lcdColonPointerDefined[MAX_MULTI_TIL];
+    TilLcdColon *lcdColonPointer[MAX_MULTI_TIL];
     Tilfull *segPointer[MAX_MULTI_TIL];
     bool tilOutPointerDefined[8][2];
     Til *tilOutPointer[8][2];

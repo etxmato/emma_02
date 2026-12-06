@@ -137,7 +137,7 @@ BEGIN_EVENT_TABLE(HexButton, wxEvtHandler )
 
 END_EVENT_TABLE()
 
-HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize)
+HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize, wxString label2, wxString icon, int labelFont)
 {
     wxBitmap *upBitmap;
     wxBitmap *downBitmap;
@@ -145,6 +145,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     wxSize buttonSize(30, 30);
     
     buttonType_ = type;
+    labelFont_ = labelFont;
     switch (buttonType_)
     {
         case PUSH_BUTTON_RED:
@@ -236,14 +237,11 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     downBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize);
     
     wxMemoryDC memDC(*upBitmapPointer);
-    wxSize labelSize = memDC.GetTextExtent(label);
-    wxCoord xPosition = (buttonSize.x - labelSize.x)/2;
-    wxCoord yPosition = (buttonSize.y - labelSize.y)/2;
     memDC.Clear();
     memDC.DrawBitmap(*upBitmap, 0, 0);
     if (buttonType_ >= PUSH_BUTTON_RED && buttonType_ <= PUSH_BUTTON_BLUE)
         memDC.SetTextForeground(*wxWHITE);
-    memDC.DrawText(label, xPosition, yPosition);
+    drawLabel(memDC, label, label2, icon);
     memDC.SelectObject(wxNullBitmap);
     
     memDC.SelectObject(*downBitmapPointer);
@@ -251,7 +249,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     memDC.DrawBitmap(*downBitmap, 0, 0);
     if (buttonType_ >= PUSH_BUTTON_RED && buttonType_ <= PUSH_BUTTON_BLUE)
         memDC.SetTextForeground(*wxWHITE);
-    memDC.DrawText(label, xPosition, yPosition);
+    drawLabel(memDC, label, label2, icon);
     memDC.SelectObject(wxNullBitmap);
     
     if (type == PUSH_BUTTON_PIO)
@@ -264,7 +262,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
         memDC.Clear();
         memDC.DrawBitmap(*disabledBitmap, 0, 0);
         memDC.SetTextForeground(*wxLIGHT_GREY);
-        memDC.DrawText(label, xPosition, yPosition);
+        drawLabel(memDC, label, label2, icon);
         memDC.SelectObject(wxNullBitmap);
 
         delete disabledBitmap;
@@ -282,6 +280,59 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     focusTimer = new wxTimer(this, wxID_ANY);
 
     dc.DrawBitmap(*upBitmapPointer, x, y);
+}
+
+static wxString mephistoPieceGlyph(const wxString& name)
+{
+    // Solid (black-series) Unicode chess glyphs; colour follows the button text colour.
+    wxUint32 code = 0;
+    if (name == "pawn")        code = 0x265F;
+    else if (name == "knight") code = 0x265E;
+    else if (name == "bishop") code = 0x265D;
+    else if (name == "rook")   code = 0x265C;
+    else if (name == "queen")  code = 0x265B;
+    else if (name == "king")   code = 0x265A;
+    else return name;
+
+    wxString glyph;
+    glyph += wxUniChar(code);
+    return glyph;
+}
+
+void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon)
+{
+    if (label2.IsEmpty())
+    {
+        if (labelFont_ == 1)
+        {
+            wxFont font(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+            dc.SetFont(font);
+            wxSize labelSize = dc.GetTextExtent(label);
+            dc.DrawText(label, (buttonSize_.x - labelSize.x) / 2, (buttonSize_.y - labelSize.y) / 2);
+            return;
+        }
+
+        wxSize labelSize = dc.GetTextExtent(label);
+        dc.DrawText(label, (buttonSize_.x - labelSize.x) / 2, (buttonSize_.y - labelSize.y) / 2);
+        return;
+    }
+
+    // Quadrant layout: letter top-left, digit bottom-right, piece glyph top-right.
+    wxFont quadrantFont(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+    dc.SetFont(quadrantFont);
+    dc.DrawText(label, 5, 5);
+
+    wxSize digitSize = dc.GetTextExtent(label2);
+    dc.DrawText(label2, buttonSize_.x - digitSize.x - 5, buttonSize_.y - digitSize.y - 4);
+
+    if (!icon.IsEmpty())
+    {
+        wxString glyph = mephistoPieceGlyph(icon);
+        wxFont iconFont(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+        dc.SetFont(iconFont);
+        wxSize iconSize = dc.GetTextExtent(glyph);
+        dc.DrawText(glyph, buttonSize_.x - iconSize.x - 4, 4);
+    }
 }
 
 HexButton::~HexButton()
@@ -927,6 +978,7 @@ Panel::Panel(wxWindow *parent, const wxSize& size)
         segStatus[i] = 0;
         updateSeg_[i] = false;
         tilMultiPointerDefined[i] = false;
+        lcdColonPointerDefined[i] = false;
         updateMulti_[i] = false;
     }
     updateAddress_ = false;
@@ -1119,12 +1171,26 @@ Panel::~Panel()
                 }
             break;
 
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                    delete multiPointer[button->value];
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                    delete lcdColonPointer[button->value];
+            break;
+
             case LCD_CD4056:
                 delete tilOutPointer[button->tilOutput.portNumber[0]][button->value];
             break;
 
             case PANEL_PNG:
                 delete button->bitmapPointer;
+            break;
+
+            case PANEL_RECTANGLE:
+            case PANEL_LINE:
             break;
         }
     }
@@ -1336,9 +1402,9 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             case PUSH_BUTTON_RECTANGLE_SMALL:
 //#if defined (__WXMAC__)
                 if (button->function == BUTTON_FUNC_COIN)
-                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, p_Main->getCoinLogText( button->value), button->size);
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, p_Main->getCoinLogText( button->value), button->size, button->label2, button->icon, button->buttonFont);
                 else
-                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size);
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont);
 //#else
 //                button->windowsButton = new wxButton(this, button->value, button->label, button->position, button->size, 0, wxDefaultValidator, "");
 //#endif
@@ -1353,7 +1419,7 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             case PUSH_BUTTON_YELLOW:
             case PUSH_BUTTON_GREEN:
             case PUSH_BUTTON_BLUE:
-                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size);
+                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont);
             break;
 
             case PUSH_BUTTON_PIO:
@@ -1557,11 +1623,35 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                 }
             break;
 
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                {
+                    multiPointer[button->value] = new TilLcd();
+                    multiPointer[button->value]->init(dc, button->position.x, button->position.y);
+                    tilMultiPointerDefined[button->value] = true;
+                    updateMulti_[button->value] = true;
+                }
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                {
+                    lcdColonPointer[button->value] = new TilLcdColon();
+                    lcdColonPointer[button->value]->init(dc, button->position.x, button->position.y);
+                    lcdColonPointerDefined[button->value] = true;
+                    updateMulti_[button->value] = true;
+                }
+            break;
+
             case PANEL_PNG:
                 if (button->useImageDir)
                     button->bitmapPointer = new wxBitmap(p_Main->getApplicationDir() + IMAGES_FOLDER + p_Main->getPathSep() + button->fileName, wxBITMAP_TYPE_PNG);
                 else
                     button->bitmapPointer = new wxBitmap(button->dirName + button->fileName, wxBITMAP_TYPE_PNG);
+            break;
+
+            case PANEL_RECTANGLE:
+            case PANEL_LINE:
             break;
         }
     }
@@ -1645,7 +1735,11 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
 
     for (std::vector<GuiItemConfiguration>::iterator button = guiItemConfiguration.begin (); button != guiItemConfiguration.end (); ++button)
     {
-        wxFont defaultFont(button->textSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
+        wxFont defaultFont;
+        if (button->fontStyle == 1)
+            defaultFont = wxFont(button->textSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL);
+        else
+            defaultFont = wxFont(button->textSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
         switch (button->type)
         {
             case PUSH_BUTTON_ROUND_RED:
@@ -1773,6 +1867,67 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                 dc.DrawBitmap(*button->bitmapPointer, button->position.x, button->position.y);
             break;
 
+            case PANEL_RECTANGLE:
+                dc.SetPen(wxPen(button->color1));
+                dc.SetBrush(wxBrush(button->color1));
+                dc.DrawRectangle(button->position.x, button->position.y, button->size.x, button->size.y);
+            break;
+
+            case PANEL_LINE:
+            {
+                // Rounded orthogonal leader: straight down from the label, across at
+                // lineRun, then down at the DP. Two quarter-circle corners of lineRadius.
+                int x1 = button->position.x, y1 = button->position.y;
+                int x2 = button->size.x, y2 = button->size.y;
+                int yr = button->lineRun;
+                if (yr == 0)
+                    yr = (y1 + y2) / 2;
+                int r = (button->lineRadius > 0) ? button->lineRadius : 2;
+                int dirX  = (x2 >= x1) ? 1 : -1;
+                int dirY1 = (yr >= y1) ? 1 : -1;
+                int dirY2 = (y2 >= yr) ? 1 : -1;
+                int lenY1 = (yr > y1) ? (yr - y1) : (y1 - yr);
+                int lenX  = (x2 > x1) ? (x2 - x1) : (x1 - x2);
+                int lenY2 = (y2 > yr) ? (y2 - yr) : (yr - y2);
+                if (r > lenY1) r = lenY1;
+                if (r > lenY2) r = lenY2;
+                if (r > lenX / 2) r = lenX / 2;
+
+                wxPoint pts[24];
+                int n = 0;
+                pts[n++] = wxPoint(x1, y1);
+                int ay = yr - dirY1 * r;
+                pts[n++] = wxPoint(x1, ay);
+                if (r > 0)
+                {
+                    int bx = x1 + dirX * r;
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        double t = (double)i / 6.0, mt = 1.0 - t;
+                        pts[n++] = wxPoint((int)(mt * mt * x1 + 2 * mt * t * x1 + t * t * bx + 0.5),
+                                           (int)(mt * mt * ay + 2 * mt * t * yr + t * t * yr + 0.5));
+                    }
+                }
+                int cx = x2 - dirX * r;
+                pts[n++] = wxPoint(cx, yr);
+                if (r > 0)
+                {
+                    int dy = yr + dirY2 * r;
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        double t = (double)i / 6.0, mt = 1.0 - t;
+                        pts[n++] = wxPoint((int)(mt * mt * cx + 2 * mt * t * x2 + t * t * x2 + 0.5),
+                                           (int)(mt * mt * yr + 2 * mt * t * yr + t * t * dy + 0.5));
+                    }
+                }
+                pts[n++] = wxPoint(x2, y2);
+                wxColour lineColour = (button->systemColor1 == -1) ? button->color1
+                                                                   : p_Main->getGuiTextColour(button->systemColor1);
+                dc.SetPen(wxPen(lineColour, button->lineWidth > 0 ? button->lineWidth : 1));
+                dc.DrawLines(n, pts);
+            }
+            break;
+
             case PANEL_TEXT:
             case THUMB_TEXT:
                 if (button->systemColor1 == -1)
@@ -1818,6 +1973,16 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                         multiPointer[button->value]->onPaint(dc);
                     break;
                 }
+            break;
+
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                    multiPointer[button->value]->onPaint(dc);
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                    lcdColonPointer[button->value]->onPaint(dc);
             break;
                 
             case LCD_CD4056:
@@ -2962,7 +3127,7 @@ void Panel::updateSeg(wxDC& dc, int number)
 
 void Panel::showMulti(int number, Word value)
 {
-    if (!tilMultiPointerDefined[number])
+    if (!tilMultiPointerDefined[number] && !lcdColonPointerDefined[number])
         return;
     
     if (multiStatus[number] != value)
@@ -2980,6 +3145,8 @@ void Panel::updateMulti(wxDC& dc, int number)
     {
         if (tilMultiPointerDefined[number])
             multiPointer[number]->update(dc, multiStatus[number], number);
+        if (lcdColonPointerDefined[number])
+            lcdColonPointer[number]->update(dc, multiStatus[number], number);
         updateMulti_[number] = false;
     }
 }

@@ -434,6 +434,7 @@ public:
     
     void switchBootStrap();
     Byte getTilHexFont(Word address, int segNumber);
+    void multiTilAddressWrite(Byte value);
 
     void setThumbSwitch(Byte value) {thumbSwitchValue_ = value;};
     bool serialDataOutput(int connection, Byte transmitterHoldingRegister, int uartNumber);
@@ -598,6 +599,10 @@ private:
 
     int multiTilCycleValue_;
     int multiTilCycleSize_;
+
+    unsigned int multiTilShift_;
+    int multiTilByteCount_;
+    Byte multiTilPolarity_;
 
     int multiSegWait_;
     int segLowByte_;
