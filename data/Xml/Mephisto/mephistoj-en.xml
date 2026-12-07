@@ -1,0 +1,439 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hegener + Glaser Mephisto Junior (1982 version), ROM set "mephistoj" (MAME 0.289, SMM2365C 8 KB ROM).
+  English notation variant (KQRBNP): init ef=4 is 0.
+  MAME brikett.cpp: mephistoj machine: CDP1802ACE @ 4.194304 MHz (single XTAL), ROM 0x0000-0x1FFF,
+  RAM 0xF400-0xF7FF (1 KB), display write 0xFB00, keypad read 0xFFF0, INP 1 speaker, no external port.
+  Interrupt every 0x10000 ticks at 4.194304 MHz (15.63 ms) = 8192 machine cycles.
+
+  ROM chip: smm2365c.7 (SMM2365C, 8 KB) @0x0000 (CRC f2f46583). Folder: Emma 02/Mephisto/mephistoj/
+
+  Keypad matrix and legends as set 1 (MAME mephistoj input ports). No RES key (none on mephisto_junior.lay).
+  SW/9 has a filled (black) square and WS/0 an empty (white) square, as on the III.
+  Panel: labels, LCD and leader lines as set 1 (LCD centred over the keypad); keypad below the LCD.
+  Not yet verified on Emma 02.
+-->
+
+<emmaconfig>
+
+    <system>
+        <name>Mephisto</name>
+        <config>Mephisto Junior, English notation, 4.19 MHz</config>
+        <clock>4.194</clock>
+        <cpu>1802</cpu>
+        <boot>0x0000</boot>
+
+        <!-- Interrupt: one INT every 0x10000 ticks at 4.194304 MHz (MAME, 15.63 ms). Emma 02 counts machine
+             cycles; at 4.194 MHz one machine cycle is 8 clocks, so the period is 0x10000 / 8 = 8192. -->
+        <int>8192</int>
+
+        <!-- EF wiring from MAME brikett.cpp (mephistoj machine): EF1 = constant 0 (external port, unused),
+             EF3 = constant 0, EF4 = PIECE port (hardwired; MAME default 0 = German, 1 = English).
+             Emma 02 init ef="4" is the opposite of the MAME value: 1 = German, 0 = English. -->
+        <init ef="1">0</init>
+        <init ef="2">0</init>
+        <init ef="3">0</init>
+        <init ef="4">0</init>
+
+        <dirname>Mephisto/mephistoj</dirname>
+    </system>
+
+    <memory>
+        <!-- ROM: SMM2365C (8 KB), 0x0000-0x1FFF. Single chip, the GUI entry. -->
+        <rom type="gui">
+            <start>0x0000</start>
+            <end>0x1FFF</end>
+            <filename>smm2365c.7</filename>
+        </rom>
+
+        <!-- 2nd model main PCB RAM, 1 KB at 0xF400-0xF7FF. Stack R2 = 0xF22D is set by the firmware at reset. -->
+        <ram type="gui">
+            <start>0xF400</start>
+            <end>0xF7FF</end>
+        </ram>
+    </memory>
+
+    <keyboard type="matrix">
+        <!-- Keypad read window 0xFFF0-0xFFFF. The firmware scans 4 address lines and reads the 4 data bits as columns.
+             addressmask 0x0F selects the line: keyValue_[address & 0x0F]. Data is active high (1 = pressed).
+
+             Scan order (ISR 0x0239-0x0259): 0xFFF7 (A3 low), 0xFFFB (A2 low), 0xFFFD (A1 low), 0xFFFE (A0 low).
+             Key index k = 4 * line + column, with line 0 = A0 (nibble E), line 1 = A1 (nibble D),
+             line 2 = A2 (nibble B), line 3 = A3 (nibble 7). Column = data bit 0-3.
+
+             k  Key    Line  Nibble  Bit      k  Key    Line  Nibble  Bit
+             0  CL     0     E       0        8  LIST   2     B       0
+             1  A/1    0     E       1        9  E/5    2     B       1
+             2  ENT    0     E       2       10  SW/9   2     B       2
+             3  B/2    0     E       3       11  F/6    2     B       3
+             4  STA    1     D       0       12  WS/0   3     7       0
+             5  C/3    1     D       1       13  G/7    3     7       1
+             6  LEV    1     D       2       14  REV    3     7       2
+             7  D/4    1     D       3       15  H/8    3     7       3
+
+             PC keys: a/A or 1 = A/1, b/B or 2 = B/2 ... h/H or 8 = H/8 (file letter and rank digit are the same physical key).
+             0 = WS/0, 9 = SW/9.
+             Esc = CL, Return = ENT, s = STA, v = LEV, l = LIST, r = REV.
+             Front panel hex buttons send the same values as their keydef (value = PC keycode). -->
+        <in addressmask="0x0F">0xFFF0</in>
+
+        <!-- k=0 CL: line 0 (0xE), bit 0 -->
+        <keydef address="0xE" bit="0">27</keydef>
+        <keydef type="text" address="0xE" bit="0">esc</keydef>
+
+        <!-- k=1 A/1: line 0 (0xE), bit 1 -->
+        <keydef address="0xE" bit="1">65</keydef>
+        <keydef address="0xE" bit="1">97</keydef>
+        <keydef address="0xE" bit="1">49</keydef>
+
+        <!-- k=2 ENT: line 0 (0xE), bit 2 -->
+        <keydef address="0xE" bit="2">13</keydef>
+        <keydef type="text" address="0xE" bit="2">return</keydef>
+
+        <!-- k=3 B/2: line 0 (0xE), bit 3 -->
+        <keydef address="0xE" bit="3">66</keydef>
+        <keydef address="0xE" bit="3">98</keydef>
+        <keydef address="0xE" bit="3">50</keydef>
+
+        <!-- k=4 STA: line 1 (0xD), bit 0 -->
+        <keydef address="0xD" bit="0">115</keydef>
+        <keydef address="0xD" bit="0">83</keydef>
+
+        <!-- k=5 C/3: line 1 (0xD), bit 1 -->
+        <keydef address="0xD" bit="1">67</keydef>
+        <keydef address="0xD" bit="1">99</keydef>
+        <keydef address="0xD" bit="1">51</keydef>
+
+        <!-- k=6 LEV: line 1 (0xD), bit 2 -->
+        <keydef address="0xD" bit="2">118</keydef>
+        <keydef address="0xD" bit="2">86</keydef>
+
+        <!-- k=7 D/4: line 1 (0xD), bit 3 -->
+        <keydef address="0xD" bit="3">68</keydef>
+        <keydef address="0xD" bit="3">100</keydef>
+        <keydef address="0xD" bit="3">52</keydef>
+
+        <!-- k=8 LIST: line 2 (0xB), bit 0 -->
+        <keydef address="0xB" bit="0">108</keydef>
+        <keydef address="0xB" bit="0">76</keydef>
+
+        <!-- k=9 E/5: line 2 (0xB), bit 1 -->
+        <keydef address="0xB" bit="1">69</keydef>
+        <keydef address="0xB" bit="1">101</keydef>
+        <keydef address="0xB" bit="1">53</keydef>
+
+        <!-- k=10 SW/9: line 2 (0xB), bit 2 -->
+        <keydef address="0xB" bit="2">57</keydef>
+
+        <!-- k=11 F/6: line 2 (0xB), bit 3 -->
+        <keydef address="0xB" bit="3">70</keydef>
+        <keydef address="0xB" bit="3">102</keydef>
+        <keydef address="0xB" bit="3">54</keydef>
+
+        <!-- k=12 WS/0: line 3 (0x7), bit 0 -->
+        <keydef address="0x7" bit="0">48</keydef>
+
+        <!-- k=13 G/7: line 3 (0x7), bit 1 -->
+        <keydef address="0x7" bit="1">71</keydef>
+        <keydef address="0x7" bit="1">103</keydef>
+        <keydef address="0x7" bit="1">55</keydef>
+
+        <!-- k=14 REV: line 3 (0x7), bit 2 -->
+        <keydef address="0x7" bit="2">114</keydef>
+        <keydef address="0x7" bit="2">82</keydef>
+
+        <!-- k=15 H/8: line 3 (0x7), bit 3 -->
+        <keydef address="0x7" bit="3">72</keydef>
+        <keydef address="0x7" bit="3">104</keydef>
+        <keydef address="0x7" bit="3">56</keydef>
+    </keyboard>
+
+    <!-- Speaker: the firmware clicks the piezo by reading INP 1. Each read holds the output
+         high for 8 CPU clocks (one machine cycle), as in MAME brikett.cpp. -->
+    <sound type="input">
+        <port>1</port>
+        <pulse>8</pulse>
+    </sound>
+
+    <frontpanel init="on">
+        <size>232, 392</size>
+
+        <!-- 4-digit LCD, left half of the front panel. The firmware writes four bytes per
+             interrupt to 0xFBFF (memory-mapped, mask 0xFF00). Each byte is one 7-segment
+             digit plus DP. polarity="toggle" undoes the per-refresh LCD phase inversion
+             (F52D is complemented every ISR and Q is toggled as the LCD common).
+
+             Dot use (operating manual, display section pp. 14-16):
+               value 0 (leftmost) DP, gap 1/2 = SCHACH (check) dot
+               value 1 DP, gap 2/3            = MATT (mate) dot; lit alone for stalemate
+               value 2 DP, gap 3/4            = 3rd dot, mate within the search horizon
+               value 3 (rightmost) DP         = two-dot analysis colon (blinks while analysing),
+                                                drawn by the separate lcd_colon item
+             The ROM drives all four bits directly (bit 7 of each display byte); the panel
+             only renders them. There is no 4th DP on the glass: bits 0-6 of the last byte
+             are its seven segments, bit 7 drives the two colon dots in parallel. Hence the
+             colon item uses value 3 and TilLcd hides the DP for segNumber 3. -->
+        <out type="multitil" addressmask="0xFF00" polarity="toggle">0xFB00</out>
+
+        <!-- Continuous LCD glass: the four digits are one green-grey window with no
+             white seams between the cells. Drawn first so the digit bitmaps sit on it. -->
+        <item>
+            <type color="190,196,184">rect</type>
+            <size>152, 48</size>
+            <pos>40, 66</pos>
+        </item>
+        <!-- Leader lines from the labels to the indicator dots, as on set 1 (shifted to centre the LCD). -->
+        <item>
+            <type width="1" run="55" radius="2">line</type>
+            <pos>56, 51</pos>
+            <size>76, 59</size>
+        </item>
+        <item>
+            <type width="1" run="55" radius="2">line</type>
+            <pos>96, 51</pos>
+            <size>80, 59</size>
+        </item>
+        <item>
+            <type width="1" run="55" radius="2">line</type>
+            <pos>102, 51</pos>
+            <size>114, 59</size>
+        </item>
+        <item>
+            <type width="1" run="55" radius="2">line</type>
+            <pos>166, 51</pos>
+            <size>118, 59</size>
+        </item>
+
+        <item>
+            <type>text</type>
+            <label size="7">SCHACH</label>
+            <pos>34, 38</pos>
+        </item>
+        <item>
+            <type>text</type>
+            <label size="7">MATT</label>
+            <pos>88, 38</pos>
+        </item>
+        <item>
+            <type>text</type>
+            <label size="7">PATT</label>
+            <pos>158, 38</pos>
+        </item>
+
+        <item>
+            <type form="lcd">til</type>
+            <function>multitil</function>
+            <value>0</value>
+            <pos>42, 68</pos>
+        </item>
+        <item>
+            <type form="lcd">til</type>
+            <function>multitil</function>
+            <value>1</value>
+            <pos>80, 68</pos>
+        </item>
+        <item>
+            <type form="lcd_colon">til</type>
+            <function>multitil</function>
+            <value>3</value>
+            <pos>112, 78</pos>
+        </item>
+        <item>
+            <type form="lcd">til</type>
+            <function>multitil</function>
+            <value>2</value>
+            <pos>118, 68</pos>
+        </item>
+        <item>
+            <type form="lcd">til</type>
+            <function>multitil</function>
+            <value>3</value>
+            <pos>156, 68</pos>
+        </item>
+
+        <!-- Logo: the real unit uses a light-grey flowing script. Reproduce the
+             impression with the system script font rather than the copyrighted artwork. -->
+
+        <!-- Keypad physical layout (original operating manual, p. 8). Square keys with a
+             quadrant legend: letter top-left, digit bottom-right, chess-piece glyph
+             top-right. Piece keys follow MAME's artwork (wk/wq/wr/wb/wn/wp):
+               B = pawn   C = knight   D = bishop   E = rook   F = queen   G = king
+             RES is a separate red reset key above the right column.
+             The matrix index k = 4 * line + column (see keydefs) is independent of this layout. -->
+
+        <!-- Row 0: CL (k=27), LIST (k=108), LEV (k=118), REV (k=114) -->
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>27</value>
+            <label>CL</label>
+            <size>38, 38</size>
+            <pos>16, 140</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>108</value>
+            <label>LIST</label>
+            <size>38, 38</size>
+            <pos>70, 140</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>118</value>
+            <label>LEV</label>
+            <size>38, 38</size>
+            <pos>124, 140</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>114</value>
+            <label>REV</label>
+            <size>38, 38</size>
+            <pos>178, 140</pos>
+        </item>
+
+        <!-- Row 1: A/1 (k=65), B/2 (k=66, pawn), C/3 (k=67, knight), STA (k=115) -->
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>65</value>
+            <label>A</label>
+            <label2>1</label2>
+            <size>38, 38</size>
+            <pos>16, 194</pos>
+        </item>
+        <item>
+            <type form="rectangle" icon="pawn" font="keypad">push</type>
+            <function>hex</function>
+            <value>66</value>
+            <label>B</label>
+            <label2>2</label2>
+            <size>38, 38</size>
+            <pos>70, 194</pos>
+        </item>
+        <item>
+            <type form="rectangle" icon="knight" font="keypad">push</type>
+            <function>hex</function>
+            <value>67</value>
+            <label>C</label>
+            <label2>3</label2>
+            <size>38, 38</size>
+            <pos>124, 194</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>115</value>
+            <label>STA</label>
+            <size>38, 38</size>
+            <pos>178, 194</pos>
+        </item>
+
+        <!-- Row 2: D/4 (k=68, bishop), E/5 (k=69, rook), F/6 (k=70, queen), ENT (k=13) -->
+        <item>
+            <type form="rectangle" icon="bishop" font="keypad">push</type>
+            <function>hex</function>
+            <value>68</value>
+            <label>D</label>
+            <label2>4</label2>
+            <size>38, 38</size>
+            <pos>16, 248</pos>
+        </item>
+        <item>
+            <type form="rectangle" icon="rook" font="keypad">push</type>
+            <function>hex</function>
+            <value>69</value>
+            <label>E</label>
+            <label2>5</label2>
+            <size>38, 38</size>
+            <pos>70, 248</pos>
+        </item>
+        <item>
+            <type form="rectangle" icon="queen" font="keypad">push</type>
+            <function>hex</function>
+            <value>70</value>
+            <label>F</label>
+            <label2>6</label2>
+            <size>38, 38</size>
+            <pos>124, 248</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>13</value>
+            <label>ENT</label>
+            <size>38, 38</size>
+            <pos>178, 248</pos>
+        </item>
+
+        <!-- Row 3: G/7 (k=71, king), H/8 (k=72), SW/9 (k=57), WS/0 (k=48) -->
+        <item>
+            <type form="rectangle" icon="king" font="keypad">push</type>
+            <function>hex</function>
+            <value>71</value>
+            <label>G</label>
+            <label2>7</label2>
+            <size>38, 38</size>
+            <pos>16, 302</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>72</value>
+            <label>H</label>
+            <label2>8</label2>
+            <size>38, 38</size>
+            <pos>70, 302</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>57</value>
+            <label>SW</label>
+            <label2>9</label2>
+            <size>38, 38</size>
+            <pos>124, 302</pos>
+        </item>
+        <item>
+            <type form="rectangle" font="keypad">push</type>
+            <function>hex</function>
+            <value>48</value>
+            <label>WS</label>
+            <label2>0</label2>
+            <size>38, 38</size>
+            <pos>178, 302</pos>
+        </item>
+        <item>
+            <type color="grey">text</type>
+            <label size="22" font="script">Mephisto Junior</label>
+            <pos>26, 354</pos>
+        </item>
+        <!-- Squares bottom-left of the keys: SW/9 filled (black), WS/0 empty (white), as on the III. -->
+        <item>
+            <type color="black_fixed">text</type>
+            <label size="22">&#x25A0;</label>
+            <pos>130, 316</pos>
+        </item>
+        <item>
+            <type color="black_fixed">text</type>
+            <label size="22">&#x25A1;</label>
+            <pos>184, 316</pos>
+        </item>
+    </frontpanel>
+
+
+    <debugger>
+        <scrt mode="on">
+            <call reg="4">0x3a</call>
+            <return reg="5">0x4a</return>
+        </scrt>
+        <assembler>
+            <code_start>0x0000</code_start>
+            <code_end>0x17FF</code_end>
+        </assembler>
+    </debugger>
+
+</emmaconfig>

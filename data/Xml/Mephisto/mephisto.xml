@@ -24,7 +24,7 @@
     <system>
         <name>Mephisto</name>
         <config>Mephisto (Brikett) set 1, 3.58 MHz</config>
-        <clock>3.579545</clock>
+        <clock>3.579</clock>
         <cpu>1802</cpu>
         <boot>0x0000</boot>
 
@@ -457,7 +457,7 @@
         <item>
             <type form="rectangle" font="keypad">push</type>
             <init>up</init>
-            <function>reset</function>
+            <function type="full">reset</function>
             <label>RES</label>
             <size>38, 38</size>
             <pos>384, 12</pos>
@@ -466,9 +466,9 @@
 
 
     <debugger>
-        <scrt mode="off">
-            <call reg="4">-1</call>
-            <return reg="5">-1</return>
+        <scrt mode="on">
+            <call reg="4">0x3a</call>
+            <return reg="5">0x4a</return>
         </scrt>
         <assembler>
             <code_start>0x0000</code_start>
