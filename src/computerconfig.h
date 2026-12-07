@@ -1388,6 +1388,7 @@ public:
 
     bool man2815;
     bool multitilPolarityToggle;
+    bool multitilPolarityStartInverted;
 
     wxString tilFontDirectory;
     wxString tilFontFile;

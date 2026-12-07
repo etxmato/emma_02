@@ -464,7 +464,7 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
 
     multiTilShift_ = 0;
     multiTilByteCount_ = 0;
-    multiTilPolarity_ = 0xff;
+    multiTilPolarity_ = currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted ? 0x00 : 0xff;
 
     powerButtonState_ = true;
     
@@ -7825,7 +7825,7 @@ void Computer::resetPressed()
     resetComputer();
     multiTilShift_ = 0;
     multiTilByteCount_ = 0;
-    multiTilPolarity_ = 0xff;
+    multiTilPolarity_ = currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted ? 0x00 : 0xff;
     if (currentComputerConfiguration.i8275Configuration.defined)
         i8275Pointer->cRegWrite(0x40);
     if (currentComputerConfiguration.vis1870Configuration.defined)

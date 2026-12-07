@@ -513,6 +513,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.multiSegDisplayConfiguration.multitilAddressLineHigh = -1;
     computerConfiguration.multiSegDisplayConfiguration.man2815 = false;
     computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle = false;
+    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted = false;
 
     computerConfiguration.flipflopConfiguration.output = init_IoPort();
     computerConfiguration.flipflopConfiguration.ef = init_EfFlag();
@@ -4527,8 +4528,15 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
                 if (child->GetAttribute("type", wxEmptyString) == "multitil")
                 {
                     computerConfiguration.multiSegDisplayConfiguration.segOutput = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT);
-                    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle =
-                        child->GetAttribute("polarity", wxEmptyString) == "toggle";
+                    {
+                        wxString polarity = child->GetAttribute("polarity", wxEmptyString);
+                        computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle =
+                            (polarity == "toggle" || polarity == "toggle-inverted");
+                        // toggle-inverted: same alternating LCD phase, but starts with the opposite
+                        // polarity (for firmware whose first frame is the un-complemented one).
+                        computerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted =
+                            (polarity == "toggle-inverted");
+                    }
                 }
                 else if (child->GetAttribute("type", wxEmptyString) == "multitil_high")
                     computerConfiguration.multiSegDisplayConfiguration.segOutputHigh = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT_HIGH);
