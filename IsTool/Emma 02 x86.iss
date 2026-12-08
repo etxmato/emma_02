@@ -158,6 +158,7 @@ Source: ..\data\HUG1802\*.*; DestDir: {app}\data\HUG1802; Components: MAIN
 Source: ..\data\Macbug\*.*; DestDir: {app}\data\Macbug; Components: MAIN
 Source: ..\data\MCDS\*.*; DestDir: {app}\data\MCDS; Components: MAIN
 Source: ..\data\Membership\*.*; DestDir: {app}\data\Membership; Components: MAIN
+Source: ..\data\Mephisto\*; DestDir: {app}\data\Mephisto; Flags: recursesubdirs createallsubdirs; Components: MAIN
 Source: ..\data\Microboard\*.*; DestDir: {app}\data\Microboard; Components: MAIN
 Source: ..\data\Microboard\BASIC\*.*; DestDir: {app}\data\Microboard\BASIC; Components: MAIN
 Source: ..\data\Microboard\MICRODOS\*.*; DestDir: {app}\data\Microboard\MICRODOS; Components: MAIN
@@ -233,6 +234,7 @@ Source: ..\data\Xml\JVIP\*.*; DestDir: {app}\data\Xml\JVIP; Components: MAIN
 Source: ..\data\Xml\Macbug\*.*; DestDir: {app}\data\Xml\Macbug; Components: MAIN
 Source: ..\data\Xml\MCDS\*.*; DestDir: {app}\data\Xml\MCDS; Components: MAIN
 Source: ..\data\Xml\Membership\*.*; DestDir: {app}\data\Xml\Membership; Components: MAIN
+Source: ..\data\Xml\Mephisto\*.*; DestDir: {app}\data\Xml\Mephisto; Components: MAIN
 Source: ..\data\Xml\Microboard\*.*; DestDir: {app}\data\Xml\Microboard; Components: MAIN
 Source: ..\data\Xml\Microtutor\*.*; DestDir: {app}\data\Xml\Microtutor; Components: MAIN
 Source: ..\data\Xml\MicrotutorII\*.*; DestDir: {app}\data\Xml\MicrotutorII; Components: MAIN

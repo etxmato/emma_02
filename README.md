@@ -22,6 +22,7 @@ FRED 1.5<br>
 Infinite UC1800<br>
 MCDS, Microboard Computer Development System<br>
 Membership Card<br>
+Mephisto<br>
 Microboard System, supporting CPU boards CDP18S600 to CDP18S610<br>
 Microtutor<br>
 Microtutor II<br>
