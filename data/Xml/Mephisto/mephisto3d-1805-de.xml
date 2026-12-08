@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Hegener + Glaser Mephisto III, ROM set "mephisto3b" (MAME 0.289, set 3, module s/n 00737xx, HN4827128G-25 EPROMs).
+  Hegener + Glaser Mephisto III, ROM set "mephisto3d" (MAME 0.289, set 5, module s/n 00711xx, HN4827128G-45 or D27128-4 EPROMs).
   MAME brikett.cpp: mephisto3 uses the mephistoe2() machine with mephisto3_map: ROM 0x0000-0x7FFF,
   RAM 0x8000-0x8FFF, inherited ROM 0x0000-0x17FF and RAM 0xF400-0xF7FF, display write 0xFB00,
   keypad read 0xFFF0, ESB 6000 chessboard on EF1 + OUT 2 CDP1852 (not emulated; EF1 hardwired 0), INP 1 speaker.
-  German notation variant (KDTLSB). Clock: the 3rd model (2 XTALs, Mains) runs the CPU at 6.144 MHz;
-  the interrupt XTAL stays 3.579545 MHz (MAME change_cpu_freq), so the IRQ period is 0x10000 ticks at 3.579545 MHz.
+  German notation variant (KDTLSB). Clock: special 3rd-model variant fitted by Hobby Computer Centrale with a CDP1805CE CPU and a 12.288 MHz
+  crystal (MAME brikett.cpp: "Mephisto III could be fitted with a 12MHz XTAL instead of 6.144MHz and a newer
+  CDP1805CE CPU ... tests show that it is indeed twice faster"). The interrupt XTAL stays 3.579545 MHz
+  (MAME change_cpu_freq), so the IRQ period is 0x10000 ticks at 3.579545 MHz.
   Piece notation: MAME PIECE port default 0 = German (KDTLSB); English (KQRBNP) = 1. See EF4 below.
 
-  ROM chips (16 KB each): 107 @0x0000 (CRC 52c072b8), 207 @0x4000 (CRC 9b45c350)
-  Folder: Emma 02/Mephisto/mephisto3b/
+  ROM chips (16 KB each): 101 @0x0000 (CRC 923de04f), 201 @0x4000 (CRC 0c3cb8fa)
+  Folder: Emma 02/Mephisto/mephisto3d/
 
   Front panel: same 16-key matrix as II/1X, cap legends differ (INFO/POS/MEM; 9/0 keys). Not yet verified on Emma 02.
 -->
@@ -18,16 +20,16 @@
 
     <system>
         <name>Mephisto</name>
-        <config>Mephisto III, German notation, 6.144 MHz</config>
-        <clock>6.144</clock>
-        <cpu>1802</cpu>
+        <config>Mephisto III set 5, German notation, CDP1805, 12.288 MHz</config>
+        <clock>12.288</clock>
+        <cpu>1805</cpu>
         <boot>0x0000</boot>
 
         <!-- Interrupt: ISR vector shape assumed identical to the base/1X/II (R1 -> 0x0201); III firmware R1 value not yet verified.
-             MAME: one INT every 0x10000 ticks of the 3.579545 MHz IRQ XTAL = 18.31 ms, also on the 3rd model.
-             Emma 02 counts machine cycles (cycleInt, xmlemu.cpp); at 6.144 MHz one machine cycle is 8 clocks
-             (768000 cycles/s), so the period is 65536 * 768000 / 3579545 = 14060.9 -> 14061 cycles. -->
-        <int>14061</int>
+             MAME: one INT every 0x10000 ticks of the 3.579545 MHz IRQ XTAL = 18.31 ms, also on the 3rd model with 12 MHz class crystal.
+             Emma 02 counts machine cycles (cycleInt, xmlemu.cpp); at 12.288 MHz one machine cycle is 8 clocks
+             (1536000 cycles/s), so the period is 65536 * 1536000 / 3579545 = 28121.8 -> 28122 cycles. -->
+        <int>28122</int>
 
         <!-- EF wiring from MAME brikett.cpp (mephisto3 machine = mephistoe2 parent):
              EF1 = constant 0 (external port); EF2 has no callback and defaults to 0;
@@ -38,20 +40,20 @@
         <init ef="3">0</init>
         <init ef="4">1</init>
 
-        <dirname>Mephisto/mephisto3b</dirname>
+        <dirname>Mephisto/mephisto3d</dirname>
     </system>
 
     <memory>
-        <!-- 2 x 16 KB EPROM (HN4827128G-25), 0x0000-0x7FFF. The first chip is the GUI entry. -->
+        <!-- 2 x 16 KB EPROM (27128-25), 0x0000-0x7FFF. The first chip is the GUI entry. -->
         <rom type="gui">
             <start>0x0000</start>
             <end>0x3FFF</end>
-            <filename>107</filename>
+            <filename>101</filename>
         </rom>
         <rom>
             <start>0x4000</start>
             <end>0x7FFF</end>
-            <filename>207</filename>
+            <filename>201</filename>
         </rom>
 
         <!-- Mephisto III main RAM: 4 KB at 0x8000-0x8FFF (3rd-model main PCB). The inherited
@@ -476,7 +478,7 @@
         </scrt>
         <assembler>
             <code_start>0x0000</code_start>
-            <code_end>0x17FF</code_end>
+            <code_end>0x7FFF</code_end>
         </assembler>
     </debugger>
 

@@ -18,7 +18,7 @@
 
     <system>
         <name>Mephisto</name>
-        <config>Mephisto III, English notation, 6.144 MHz</config>
+        <config>Mephisto III set 4, English notation, 6.144 MHz</config>
         <clock>6.144</clock>
         <cpu>1802</cpu>
         <boot>0x0000</boot>
