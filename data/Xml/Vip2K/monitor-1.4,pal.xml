@@ -59,8 +59,12 @@
  
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x9da</call>
-            <return reg="5">0x9ec</return>
+            <call reg="4" init="yes">0x9da</call>
+            <return reg="5" init="yes">0x9ec</return>
+            <call reg="4">0x210A</call>
+            <return reg="5">0x211A</return>
+            <call reg="4">39E8</call>
+            <return reg="5">2FF2</return>
         </scrt>
     </debugger>
 

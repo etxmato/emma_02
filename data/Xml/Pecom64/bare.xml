@@ -240,8 +240,10 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0xAFE8</call>
-            <return reg="5">0xA5F2</return>
+            <call reg="4" init="yes">0xAFE8</call>
+            <return reg="5" init="yes">0xA5F2</return>
+            <call reg="4">0x970A</call>
+            <return reg="5">0x971A</return>
         </scrt>
         
         <assembler>

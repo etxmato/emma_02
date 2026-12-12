@@ -110,8 +110,10 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x2301</call>
-            <return reg="5">0x2313</return>
+            <call reg="4" init="yes">0x2101</call>
+            <return reg="5" init="yes">0x2113</return>
+            <call reg="4">0x5FE8</call>
+            <return reg="5">0x55F2</return>
         </scrt>
         
         <assembler>
