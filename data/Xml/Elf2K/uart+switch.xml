@@ -30,6 +30,10 @@
     <hexmodem>
     </hexmodem>
 
+    <sound type="q">
+        <sw />
+    </sound>
+
     <locations>
         <elfosboot>0x892d</elfosboot>
         

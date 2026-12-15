@@ -3251,8 +3251,10 @@ void Computer::setCdp1863ColorToneLatch(Byte value)
  
     if (value == 0)  value = 128;
 
-    setTonePeriod(0, currentComputerConfiguration.cdp1863Configuration.toneFactor *(value + 1), false);
-    setTonePeriod(1, currentComputerConfiguration.cdp1863Configuration.toneFactor *(value + 1), false);
+    int period = currentComputerConfiguration.cdp1863Configuration.toneFactor *(value + 1);
+    // Latch write changes the period only; it must not cut a tone that Q/switch has turned on
+    setTonePeriod(0, period, isToneOn(0));
+    setTonePeriod(1, period, isToneOn(1));
 }
 
 void Computer::setCdp1864ColorToneLatch(Byte value, int showTrace)
@@ -3265,8 +3267,9 @@ void Computer::setCdp1864ColorToneLatch(Byte value, int showTrace)
     }
     else
         p_Main->setCdp1864Register(CDP1864_TONE_LATCH, value, showTrace);
-    setTonePeriod(0, 32 *(value + 1), false);
-    setTonePeriod(1, 32 *(value + 1), false);
+    // Latch write changes the period only; it must not cut a tone that Q/switch has turned on
+    setTonePeriod(0, 32 *(value + 1), isToneOn(0));
+    setTonePeriod(1, 32 *(value + 1), isToneOn(1));
 }
 
 void Computer::setClockRate(double clock)
@@ -7640,6 +7643,11 @@ void Computer::writeMemIo(Word address, Byte value, bool writeRom)
 
 void Computer::cpuInstruction()
 {
+    // Apply a beep-off requested by the GUI thread here, on the emulation thread: the tone-off of all
+    // channels then lands at one soundTime_ with the Blip buffers quiescent. Done from the GUI thread
+    // (wxTimer), the emulation thread could advance the buffers between the channel updates, which put
+    // the left and the right tone-off at different positions (audible L/R difference after the tone-off).
+    applyPendingBeepOff();
     if (clearResetPressed_)
     {
         resetCpu();
@@ -10110,6 +10118,25 @@ void Computer::ctrlvTextXml(wxString text)
 
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
         p_Computer->ctrlvText(text);
+
+    // 12.31: a video window (non-VT) takes the paste chord before the VT window sees it, so the SCN2671 keyboard
+    // paste has to be started here as well as from Vt100::charPressed().
+    ctrlvTextScn2671(text);
+}
+
+bool Computer::ctrlvTextScn2671(wxString text)
+{
+    // Returns true when an SCN2671 with a keyboard holding register took the paste (12.31).
+    // Instance pointers start after the CDP1854s (same indexing as the SCN2671 loops in ioGroup handling).
+    // No SCN2671 configured -> nothing to do; this is called for every paste, including SBC1802 without an SCN2671.
+    bool started = false;
+    for (int instance=numberOfCdp1854Instances_; instance<numberOfScn2671Instances_; instance++)
+    {
+        int config = instance - numberOfCdp1854Instances_;
+        if (config < (int) currentComputerConfiguration.scn2671Configuration.size() && currentComputerConfiguration.scn2671Configuration[config].khr.addressMode)
+            started = scn2671InstancePointer[instance]->startCtrlV(text) || started;
+    }
+    return started;
 }
 
 int Computer::getCtrlvChar()

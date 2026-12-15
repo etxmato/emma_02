@@ -28,6 +28,7 @@ public:
     Byte readReceiverHoldingRegister();
     void charEventKeyboardScn2671(wxKeyEvent& event, int keycode);
     Byte readKeyboardHoldingRegister();
+    bool startCtrlV(wxString text);
     void cycle();
     
     Byte threStatus();
@@ -58,6 +59,9 @@ private:
     bitset<8> keyboardModeRegister_;
     bitset<8> keyboardStatusRegister_;
     Byte KeyboardHoldingRegister_;
+    wxString ctrlvText_;
+    size_t ctrlvTextPos_;
+    void ctrlvLoadNext();
     
     Byte serialDataInputEf_;
     Byte interruptEf_;

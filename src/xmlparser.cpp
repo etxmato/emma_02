@@ -2733,6 +2733,7 @@ void XmlParser::parseXml_Gpio(wxXmlNode &node)
     computerConfiguration.gpioPs2KeyboardConfiguration.ef = init_EfFlag();
     
     computerConfiguration.gpioPs2KeyboardConfiguration.picInterrupt = 0;
+    computerConfiguration.gpioPs2KeyboardConfiguration.beepFrequency = 250;   // default, overridden by <frequency>
 
     for (int i=0; i<LAST_MATRIX_TEXT_KEY; i++)
         computerConfiguration.gpioPs2KeyboardConfiguration.textKey[i] = -1;

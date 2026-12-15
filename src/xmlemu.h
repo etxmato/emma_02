@@ -326,6 +326,7 @@ public:
     
     void ctrlvText(wxString text);
     void ctrlvTextXml(wxString text);
+    bool ctrlvTextScn2671(wxString text);
     int getCtrlvChar();
     int getCtrlvChar(bool increase);
     int getCtrlvCharTmc();

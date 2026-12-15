@@ -162,11 +162,13 @@
         <keydef address="0x7" bit="3">56</keydef>
     </keyboard>
 
-    <!-- Speaker: the firmware clicks the piezo by reading INP 1. Each read holds the output
-         high for 8 CPU clocks (one machine cycle), as in MAME brikett.cpp. -->
+    <!-- Speaker: the firmware reads INP 1 in a tight loop (~56 clocks between reads), far above
+         the sample rate. An 8-clock pulse aliases and clips at full scale, so the read holds the
+         output high for 96 clocks (12 cycles): the level stays high for the whole read burst and
+         the piezo only clicks at burst start and end, like real hardware. -->
     <sound type="input">
         <port>1</port>
-        <pulse>8</pulse>
+        <pulse>96</pulse>
     </sound>
 
     <frontpanel init="on">

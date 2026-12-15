@@ -2641,7 +2641,7 @@ void Main::readConfig()
 #endif
     }
    
-    psaveData_[0] = (int)configPointer->Read("/Main/Psave_Volume", 15l);
+    psaveData_[0] = (int)configPointer->Read("/Main/Psave_Volume", 6l);
     psaveData_[1] = (int)configPointer->Read("/Main/Psave_Bit_Rate", 1l);
     psaveData_[2] = (int)configPointer->Read("/Main/Psave_Bits_Per_Sample", 1l);
     psaveData_[3] = (int)configPointer->Read("/Main/Wav_Conversion_Type", 0l);
@@ -6254,7 +6254,13 @@ void Main::beepTimeout(wxTimerEvent& WXUNUSED(event))
 {
     if (!computerAlive())
         return;
-    p_Computer->toneBeep(-1, false);
+    // The tone-off must run on the emulation thread: from the GUI thread the emulation thread could
+    // advance the Blip buffers between the channel updates, which put the left and the right tone-off
+    // at different positions (audible L/R difference after the tone-off).
+    if (computerRunning_)
+        p_Computer->requestToneBeepOff();
+    else
+        p_Computer->toneBeep(-1, false);
 }
 
 void Main::guiSizeTimeout(wxTimerEvent&WXUNUSED(event))

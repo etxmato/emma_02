@@ -184,6 +184,7 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     setCycle();
     cycleBell_ = 0;
     cycleClick_ = 0;
+    clickPending_ = false;
 
     initScreen();
     videoScreenPointer->setRepeat(SetUpFeature_[VTREPEAT]);
@@ -419,6 +420,15 @@ void Vt100::out(Byte value)
 
 void Vt100::cycleVt()
 {
+    // Start a requested key click here: cycleVt() runs on the emulation thread, so both channel updates
+    // land at the same soundTime_ with the Blip buffers quiescent.
+    if (clickPending_)
+    {
+        clickPending_ = false;
+        p_Computer->setToneFrequency(0, 800, true);
+        p_Computer->setToneFrequency(1, 800, true);
+        cycleClick_ = cycleSizeClick_;
+    }
     cycleValue_--;
     if (cycleValue_ <= 0)
     {
@@ -595,6 +605,8 @@ Byte Vt100::readReceiverHoldingRegister()
         getTerminalLoadByte(&loadByte);
         return loadByte;
     }
+    else if (ctrlvText_ != 0)
+        return checkCtrlvTextUart();   // paste (Cmd/Ctrl+V): one byte per receiver read, as typed keys
     else
         return videoScreenPointer->getKey(0);
 }
@@ -3335,9 +3347,11 @@ void Vt100::getKey()
         }
         else
         {
+            // UART-attached terminals deliver paste through readReceiverHoldingRegister()/uartIn(); here only the
+            // memory-mapped (non-UART) paste is polled, and the keyboard is not polled while a UART paste is running.
             if (ctrlvText_ != 0)
             {
-                if (p_Computer->checkKeyInputAddress())
+                if (!uart1854_ && !uart16450_ && p_Computer->checkKeyInputAddress())
                     checkCtrlvText();
             }
             else if (vtOutCount_ == -1)
@@ -4222,8 +4236,20 @@ bool Vt100::charPressed(wxKeyEvent& event)
                 }
 #endif
                 wxTheClipboard->Close();
-                if (!uart1854_ && !uart16450_)
-                    return true;
+                if (commandText_.Len() == 0)
+                    ctrlvText_ = 0;
+                else if (!currentComputerConfiguration.scn2671Configuration.empty() && p_Computer->ctrlvTextScn2671(commandText_))
+                    ctrlvText_ = 0;   // SCN2671 keyboard paste (12.31): delivered through the KHR, not the receiver
+                else if (ctrlvText_ != 0 && (uart1854_ || uart16450_))
+                {
+                    // UART-attached terminal: the machine reads the paste bytes through the receiver register
+                    // (readReceiverHoldingRegister). Assert DA for the first byte; checkCtrlvTextUart() re-asserts it
+                    // for every following byte. Without this the paste is never read on an SBC1802-style 1854.
+                    uartStatus_[uart_da_bit_] = 1;
+                    p_Computer->dataAvailableUart(1, uartNumber_);
+                }
+                // The chord is consumed here, so no literal 'V' is queued for the machine.
+                return true;
             }
         }
     }
@@ -4639,9 +4665,11 @@ void Vt100::click()
 {
     if (SetUpFeature_[VTKEYCLICK])
     {
-        p_Computer->setToneFrequency(0, 800, true);
-        p_Computer->setToneFrequency(1, 800, true);
-        cycleClick_ = cycleSizeClick_;
+        // The key handler runs on the GUI thread. Starting the tone here would let the emulation thread
+        // advance the Blip buffers between the two channel updates, so the left and right channel land at
+        // a different buffer offset (run 18: 4 of 12 clicks with up to 6425 samples of L/R difference).
+        // Request the click instead; it is started by the emulation thread in cycleVt().
+        clickPending_ = true;
     }
 }
 

@@ -144,6 +144,8 @@ private:
     int cycleSizeBell_;
     int cycleClick_;
     int cycleSizeClick_;
+    // Set by the GUI thread in click(), consumed by the emulation thread in cycleVt()
+    volatile bool clickPending_;
 
     bool stretchDot_;
     bool graphicsMode_;

@@ -31,7 +31,7 @@
     </hexmodem>
 
     <sound type="q">
-        <hw>700</hw>
+        <sw />
     </sound>
 
     <frontpanel init="on">

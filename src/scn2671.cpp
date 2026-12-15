@@ -177,6 +177,8 @@ Scn2671Instance::Scn2671Instance(int scn2671Number)
     interruptMaskRegister_ = 0;
     interruptStatusRegister_ = 0;
     keyboardStatusRegister_ = 0;
+    ctrlvText_.Clear();
+    ctrlvTextPos_ = 0;
     keyboardModeRegister_ = 0;
     toneFrequency_ = 1000;
 
@@ -466,11 +468,59 @@ void Scn2671Instance::charEventKeyboardScn2671(wxKeyEvent& event, int keycode)
     interrupt(INTERRUPT_KRDY);
 }
 
+// Keyboard paste (12.31): the text is fed one character per KHR read. A character is loaded when the previous one
+// has been read, so the program sees KRDY/KHR exactly as for typed keys.
+bool Scn2671Instance::startCtrlV(wxString text)
+{
+    if (!scn2671Configuration_.khr.addressMode || text.Len() == 0)
+        return false;
+    ctrlvText_ = text;
+    ctrlvTextPos_ = 0;
+    if (!keyboardStatusRegister_[KEYBOARD_KRDY])
+        ctrlvLoadNext();
+    return true;
+}
+
+void Scn2671Instance::ctrlvLoadNext()
+{
+    while (ctrlvTextPos_ < ctrlvText_.Len())
+    {
+        int keycode = (int) ctrlvText_.GetChar(ctrlvTextPos_).GetValue();
+        ctrlvTextPos_++;
+        if (keycode == '\r' && ctrlvTextPos_ < ctrlvText_.Len() && ctrlvText_.GetChar(ctrlvTextPos_).GetValue() == '\n')
+            continue;               // CRLF clipboard: one CR, taken from the LF
+        if (keycode == '\n')
+            keycode = 13;
+        if (keycode <= 0 || keycode > 127)
+            continue;
+
+        if (keyboardModeRegister_[KEYBOARD_MODE_ENCODE])
+        {
+            if (scn2671Configuration_.vt4801coding)
+                KeyboardHoldingRegister_ = scn2671Vt4801KeyCodes[keycode&0x7f][KEYBOARD_CODE];
+            else
+                KeyboardHoldingRegister_ = scn2671KeyCodes[keycode&0x7f][KEYBOARD_CODE];
+        }
+        else
+            KeyboardHoldingRegister_ = keycode;
+        keyboardStatusRegister_[KEYBOARD_CONTROL] = scn2671Vt4801KeyCodes[keycode][KEYBOARD_MOD_CTRL] & 1;
+        keyboardStatusRegister_[KEYBOARD_SHIFT] = scn2671Vt4801KeyCodes[keycode][KEYBOARD_MOD_SHIFT] & 1;
+        keyboardStatusRegister_[KEYBOARD_KRDY] = 1;
+        interrupt(INTERRUPT_KRDY);
+        return;
+    }
+    ctrlvText_.Clear();
+    ctrlvTextPos_ = 0;
+}
+
 Byte Scn2671Instance::readKeyboardHoldingRegister()
 {
+    Byte value = KeyboardHoldingRegister_;
     clearInterrupt(INTERRUPT_KRDY);
     keyboardStatusRegister_[KEYBOARD_KRDY] = 0;
-    return KeyboardHoldingRegister_;
+    if (ctrlvTextPos_ < ctrlvText_.Len())
+        ctrlvLoadNext();
+    return value;
 }
 
 void Scn2671Instance::cycle()

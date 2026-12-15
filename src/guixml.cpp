@@ -212,7 +212,7 @@ void GuiXml::readXmlConfig()
     computerConfiguration.turboClock_ = configPointer->Read("Computer/Turbo_Clock_Speed", "15");
     computerConfiguration.videoTerminalConfiguration.packetSize = (int)configPointer->Read("Computer/Ymodem_PacketSize", 0l);
     configPointer->Read("Computer/Enable_Real_Cassette", &computerConfiguration.realCassetteLoad_, false);
-    computerConfiguration.soundConfiguration.volume = (int)configPointer->Read("Computer/Volume", 25l);
+    computerConfiguration.soundConfiguration.volume = (int)configPointer->Read("Computer/Volume", 50l);
 
     hwTapeState_ = HW_TAPE_STATE_PLAY;
         
