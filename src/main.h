@@ -1499,6 +1499,7 @@ public:
     void sysColourChangeEvent(wxSysColourChangedEvent& event);
     void setSysColours();
     void setMemDumpColours();
+    void setDebugListColours();
     void refreshSysColourDependents();
     void refreshComboColours();
 

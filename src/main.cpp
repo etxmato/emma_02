@@ -5846,6 +5846,37 @@ void Main::setSysColours()
     guiTextColour[GUI_COL_GREEN_FIXED] = wxColour(0, 0x89, 0x7B);
     guiTextColour[GUI_COL_WHITE_FIXED] = wxColour(colour.Find("WHITE"));
     setMemDumpColours();
+    setDebugListColours();
+}
+
+void Main::setDebugListColours()
+{
+    if (!mode_.gui)
+        return;
+
+#if defined (__linux__)
+    // Linux dark mode: the breakpoint lists (1802 and Pseudo tabs) keep the
+    // light system window colour as background while the GTK theme supplies
+    // light text, so the rows are unreadable. Paint them from the GUI palette
+    // in dark mode and hand the colours back to the system in light mode.
+    // The dark background is 0x30 (48,48,48), not the GTK frame colour
+    // (0x33, 51,51,51).
+    const wxColour background = darkMode_ ? wxColour(0x30, 0x30, 0x30) : wxNullColour;
+    const wxColour foreground = darkMode_ ? wxColour(0xdc, 0xdc, 0xdc) : wxNullColour;
+
+    if (breakPointAndTrapWindowPointer != NULL)
+    {
+        breakPointAndTrapWindowPointer->SetBackgroundColour(background);
+        breakPointAndTrapWindowPointer->SetForegroundColour(foreground);
+        breakPointAndTrapWindowPointer->Refresh();
+    }
+    if (chip8BreakPointWindowPointer != NULL)
+    {
+        chip8BreakPointWindowPointer->SetBackgroundColour(background);
+        chip8BreakPointWindowPointer->SetForegroundColour(foreground);
+        chip8BreakPointWindowPointer->Refresh();
+    }
+#endif
 }
 
 void Main::setMemDumpColours()
