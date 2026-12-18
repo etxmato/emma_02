@@ -599,6 +599,12 @@ void Video::changeScreenSize()
         else
             size = p_Main->eventGetClientSize(false, videoNumber_);
     }
+    int previousWidth = destinationWidth_;
+    int previousHeight = destinationHeight_;
+    int previousVideoWidth = videoWidth_;
+    int previousVideoHeight = videoHeight_;
+    double previousXZoomFactor = xZoomFactor_;
+    double previousZoom = zoom_;
     destinationWidth_ = size.x;
     destinationHeight_ = size.y;
 
@@ -634,6 +640,22 @@ void Video::changeScreenSize()
     else
         zoom_ = zoomy;
     wxASSERT(zoom_ > 0);
+
+    // A size event that carries an unchanged geometry must not rebuild
+    // anything: the rebuild recreates screenCopyPointer/dcMemory (blank
+    // bitmaps) and re-requests the size just read, and on GTK that request
+    // produces another size event for the same size. Keep the existing DC and
+    // stop there. A real resize, a zoom change or a video geometry change
+    // (e.g. PixieVip2K adjusting videoHeight_) falls through and rebuilds.
+    // Found while chasing the VIP II status-bar flicker (todo 12.27).
+    if (previousWidth > 0 && previousHeight > 0 &&
+        previousWidth == destinationWidth_ && previousHeight == destinationHeight_ &&
+        previousVideoWidth == videoWidth_ && previousVideoHeight == videoHeight_ &&
+        previousXZoomFactor == xZoomFactor_ && previousZoom == zoom_)
+    {
+        memoryDCvalid_ = true;
+        return;
+    }
     offsetX_ = (destinationWidth_/(zoom_*xZoomFactor_) - videoWidth_) / 2;
     offsetY_ = (destinationHeight_/zoom_ - videoHeight_) / 2;
 
@@ -666,6 +688,16 @@ void Video::changeScreenSize()
     reDraw_ = true;
     newBackGround_ = true;
 #endif
+    // A size change recreates screenCopyPointer/dcMemory (blank bitmaps) and
+    // nothing else marks the software framebuffer for re-flush, so on Linux the
+    // next paint blitted an empty black DC and stayed black until the emulated
+    // machine happened to draw again (12.27: VIP II screen black on Wayland
+    // whenever the VIP II status bar re-lays out the video window). Mark the
+    // planes dirty and re-arm the blit so the existing framebuffer is pushed
+    // into the new DC and a refresh is queued.
+    for (int plane = 0; plane < 3; plane++)
+        macPlaneDirty_[plane] = true;
+    reBlit_ = true;
 
     memoryDCvalid_ = true;
 

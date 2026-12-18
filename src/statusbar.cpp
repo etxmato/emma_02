@@ -24,13 +24,6 @@
 #include "statusbar.h"
 #include "pushbutton.h"
 
-#include <stdio.h>      // TEMP-LOG (todo 12.24); remove with the TEMP-LOG lines
-
-// TEMP-LOG (todo 12.24): bumped each time displayLeds() rebuilds the Cidelsa
-// LED buttons. A press/release pair that spans two generations means the
-// button was deleted and recreated while the press was still in flight.
-static int cidelsaDebugGeneration = 0;
-
 // Horizontal LED position: count pitches of (width + spacing), rounded to whole
 // pixels. Spacing may be fractional (e.g. /Bar/ledSpacingDiag=4.5).
 static int ledPitch(int count, int width, double spacing)
@@ -649,19 +642,11 @@ void CidelsaStatusBar::onButtonReleaseA(wxCommandEvent&WXUNUSED(event))
 
 void CidelsaStatusBar::onButtonPressB(wxCommandEvent&WXUNUSED(event))
 {
-    // TEMP-LOG (todo 12.24)
-    fprintf(stderr, "TEMP-LOG ShuteB press bar=%p btn=%p gen=%d ledsDefined=%d p_Computer=%p\n",
-            (void*)this, (void*)ledBitmapPointers[1], cidelsaDebugGeneration, (int)ledsDefined_, (void*)p_Computer);
-    fflush(stderr);
     p_Computer->cidelsaStatusBarDown('B');
 }
 
 void CidelsaStatusBar::onButtonReleaseB(wxCommandEvent&WXUNUSED(event))
 {
-    // TEMP-LOG (todo 12.24)
-    fprintf(stderr, "TEMP-LOG ShuteB release bar=%p btn=%p gen=%d ledsDefined=%d p_Computer=%p\n",
-            (void*)this, (void*)ledBitmapPointers[1], cidelsaDebugGeneration, (int)ledsDefined_, (void*)p_Computer);
-    fflush(stderr);
     p_Computer->cidelsaStatusBarUp('B');
 }
 
@@ -697,6 +682,8 @@ void CidelsaStatusBar::configure(int ledOut)
 
 void CidelsaStatusBar::updateLedStatus(bool status, int number, int WXUNUSED(i))
 {
+    if (!ledsDefined_)
+        return;
     if (status)
     {
         if (!status_[number])
@@ -762,51 +749,60 @@ void CidelsaStatusBar::displayText()
 
 void CidelsaStatusBar::displayLeds()
 {
-    deleteBitmaps();
-    cidelsaDebugGeneration++;      // TEMP-LOG (todo 12.24)
-    // TEMP-LOG (todo 12.24)
-    fprintf(stderr, "TEMP-LOG displayLeds bar=%p gen=%d\n", (void*)this, cidelsaDebugGeneration);
-    fflush(stderr);
+    // The buttons are created once and only moved afterwards, like the COMX
+    // bar. The previous version deleted and recreated them on every call, and
+    // displayLeds() is reached from reDrawBar() on every status-bar redraw.
+    // Recreating them while a press is still in flight is the crash candidate
+    // for the Cidelsa "Shute B" LED (todo 12.24): the button the press was
+    // delivered to is destroyed, and the matching release event is delivered
+    // to a window that no longer exists.
     wxRect rect;
     this->GetFieldRect (1, rect);
 
     for (int number = 0; number < 5; number++)
     {
-#if defined(__linux__)
-        ledBitmapPointers [number] = new PushBitmapButton(this, number, *ledOnPointer,
-                                     wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3+number*3, led_pos_y_), wxSize(-1, -1),
-                                     wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+        wxPoint position;
+#if defined(__linux__) || defined(__WXMAC__)
+        position = wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3+number*3, led_pos_y_);
+#else
+        position = wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3, led_pos_y_);
 #endif
-#if defined(__WXMAC__)
-        ledBitmapPointers [number] = new PushBitmapButton(this, number, *ledOnPointer,
-                                                          wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3+number*3, led_pos_y_), wxSize(-1, -1),
-                                                          wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+        if (!ledsDefined_)
+        {
+#if defined(__linux__) || defined(__WXMAC__)
+            ledBitmapPointers [number] = new PushBitmapButton(this, number, *ledOnPointer,
+                                         position, wxSize(-1, -1),
+                                         wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
 #endif
 #if defined(__WXMSW__)
-        // Y comes from /Bar/ledPosCidelsaY; the fixed 9 here made the key dead on
-        // Windows 2000 and XP (9 is still the Windows default when it is absent).
+            // Y comes from /Bar/ledPosCidelsaY; the fixed 9 here made the key dead on
+            // Windows 2000 and XP (9 is still the Windows default when it is absent).
 #if !defined(EMMA_LED_BITMAP_BUTTON_W28)
-        ledBitmapPointers [number] = new PushButton(this, number, wxEmptyString,
-                                     wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3, led_pos_y_), wxSize(CIDELSA_LED_SIZE_X, CIDELSA_LED_SIZE_Y),
-                                     wxBORDER_NONE);
+            ledBitmapPointers [number] = new PushButton(this, number, wxEmptyString,
+                                         position, wxSize(CIDELSA_LED_SIZE_X, CIDELSA_LED_SIZE_Y),
+                                         wxBORDER_NONE);
 #else
-        ledBitmapPointers [number] = new PushBitmapButton(this, number, *ledOffPointer,
-                                     wxPoint(ledPitch(number, rect.GetWidth(), ledSpacing_)+3, led_pos_y_), wxSize(CIDELSA_LED_SIZE_X, CIDELSA_LED_SIZE_Y),
-                                     wxBORDER_NONE);
+            ledBitmapPointers [number] = new PushBitmapButton(this, number, *ledOffPointer,
+                                         position, wxSize(CIDELSA_LED_SIZE_X, CIDELSA_LED_SIZE_Y),
+                                         wxBORDER_NONE);
 #endif
 #endif
-        if (status_[number])
+
+            if (status_[number])
 #if wxCHECK_VERSION(2, 9, 0)
-            ledBitmapPointers [number]->SetBitmap(*ledOnPointer);
+                ledBitmapPointers [number]->SetBitmap(*ledOnPointer);
 #else
-            ledBitmapPointers [number]->SetBitmapLabel(*ledOnPointer);
+                ledBitmapPointers [number]->SetBitmapLabel(*ledOnPointer);
 #endif
+            else
+#if wxCHECK_VERSION(2, 9, 0)
+                ledBitmapPointers [number]->SetBitmap(*ledOffPointer);
+#else
+                ledBitmapPointers [number]->SetBitmapLabel(*ledOffPointer);
+#endif
+        }
         else
-#if wxCHECK_VERSION(2, 9, 0)
-            ledBitmapPointers [number]->SetBitmap(*ledOffPointer);
-#else
-            ledBitmapPointers [number]->SetBitmapLabel(*ledOffPointer);
-#endif
+            ledBitmapPointers [number]->SetPosition(position);
     }
     ledsDefined_ = true;
 }
@@ -814,10 +810,6 @@ void CidelsaStatusBar::displayLeds()
 void CidelsaStatusBar::deleteBitmaps()
 {
     if (!ledsDefined_)  return;
-    // TEMP-LOG (todo 12.24)
-    fprintf(stderr, "TEMP-LOG deleteBitmaps bar=%p gen=%d btn1=%p\n",
-            (void*)this, cidelsaDebugGeneration, (void*)ledBitmapPointers[1]);
-    fflush(stderr);
     for (int number = 0; number <5; number++)
     {
         delete ledBitmapPointers [number];
@@ -827,11 +819,7 @@ void CidelsaStatusBar::deleteBitmaps()
 
 void CidelsaStatusBar::reDrawBar()
 {
-    // TEMP-LOG (todo 12.24)
-    fprintf(stderr, "TEMP-LOG reDrawBar bar=%p gen=%d\n", (void*)this, cidelsaDebugGeneration);
-    fflush(stderr);
     displayText();
-    deleteBitmaps();
     displayLeds();
 }
 
@@ -953,51 +941,53 @@ void DiagStatusBar::displayText()
 
 void DiagStatusBar::displayLeds()
 {
-    deleteBitmaps();
-
+    // The buttons are created once and only moved afterwards, like the COMX,
+    // Cidelsa and VIP II bars. Recreating them on every reDrawBar() made GTK
+    // relayout the frame on every redraw, which sent a size event to the video
+    // frame (todo 12.27).
     wxRect rect;
     this->GetFieldRect (1, rect);
 
     for (int led = 0; led < NUMBER_OF_DIAG_LEDS; led++)
     {
-#if defined(__linux__)
-       if (ledStatus_[led])
-           diagLedPointer [led] = new PushBitmapButton(this, led, *ledOnPointer, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
-        else
-            diagLedPointer [led] = new PushBitmapButton(this, led, *ledOffPointer, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
-#endif
-#if defined(__WXMAC__)
-        if (ledStatus_[led])
-            diagLedPointer [led] = new PushBitmapButton(this, led, *ledOnPointer, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
-        else
-            diagLedPointer [led] = new PushBitmapButton(this, led, *ledOffPointer, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+        wxPoint position = wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_);
+        if (!ledsDefined_)
+        {
+#if defined(__linux__) || defined(__WXMAC__)
+            if (ledStatus_[led])
+                diagLedPointer [led] = new PushBitmapButton(this, led, *ledOnPointer, position, wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+            else
+                diagLedPointer [led] = new PushBitmapButton(this, led, *ledOffPointer, position, wxSize(-1, -1), wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
 #endif
 #if defined(__WXMSW__)
-        // LED pitch = field width + ledSpacingDiag_ (/Bar/ledSpacingDiag, default 4,
-        // may be fractional, e.g. 4.5), the same on every platform.
+            // LED pitch = field width + ledSpacingDiag_ (/Bar/ledSpacingDiag, default 4,
+            // may be fractional, e.g. 4.5), the same on every platform.
 #if !defined(EMMA_LED_BITMAP_BUTTON_W28)
-        diagLedPointer [led] = new PushButton(this, led, wxEmptyString, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(DIAG_LED_SIZE_X, DIAG_LED_SIZE_Y), wxBORDER_NONE);
+            diagLedPointer [led] = new PushButton(this, led, wxEmptyString, position, wxSize(DIAG_LED_SIZE_X, DIAG_LED_SIZE_Y), wxBORDER_NONE);
 #else
-        diagLedPointer [led] = new PushBitmapButton(this, led, *ledOffPointer, wxPoint(diagLedX(led, (int)rect.GetWidth(), ledSpacingDiag_), led_pos_y_), wxSize(DIAG_LED_SIZE_X, DIAG_LED_SIZE_Y), wxBORDER_NONE);
+            diagLedPointer [led] = new PushBitmapButton(this, led, *ledOffPointer, position, wxSize(DIAG_LED_SIZE_X, DIAG_LED_SIZE_Y), wxBORDER_NONE);
 #endif
 #endif
 
-        if (ledStatus_[led])
-        {
-    #if wxCHECK_VERSION(2, 9, 0)
-            diagLedPointer [led]->SetBitmap(*ledOnPointer);
-    #else
-            diagLedPointer [led]->SetBitmapLabel(*ledOnPointer);
-    #endif
+            if (ledStatus_[led])
+            {
+        #if wxCHECK_VERSION(2, 9, 0)
+                diagLedPointer [led]->SetBitmap(*ledOnPointer);
+        #else
+                diagLedPointer [led]->SetBitmapLabel(*ledOnPointer);
+        #endif
+            }
+            else
+            {
+        #if wxCHECK_VERSION(2, 9, 0)
+                diagLedPointer [led]->SetBitmap(*ledOffPointer);
+        #else
+                diagLedPointer [led]->SetBitmapLabel(*ledOffPointer);
+        #endif
+            }
         }
         else
-        {
-    #if wxCHECK_VERSION(2, 9, 0)
-            diagLedPointer [led]->SetBitmap(*ledOffPointer);
-    #else
-            diagLedPointer [led]->SetBitmapLabel(*ledOffPointer);
-    #endif
-        }
+            diagLedPointer [led]->SetPosition(position);
     }
     ledsDefined_ = true;
 }
@@ -1064,6 +1054,8 @@ void VipIIStatusBar::updateLedStatus(bool status, int led, int WXUNUSED(i))
 {
     if (!ledsDefined_)
         return;
+    if (ledStatus[led] == status)
+        return;
 
     ledStatus[led] = status;
     if (status)
@@ -1109,63 +1101,70 @@ void VipIIStatusBar::displayText()
 
 void VipIIStatusBar::displayLeds()
 {
-    deleteBitmaps();
-
+    // The buttons are created once and only moved afterwards, like the COMX
+    // bar. The previous version deleted and recreated them on every call, and
+    // displayLeds() is reached from reDrawBar() on every status-bar redraw.
+    // Deleting and recreating three child windows per frame made GTK relayout
+    // the frame, which sent a size event to the video frame; that event armed
+    // changeScreenSize_, whose caller then queued another pixieBarSizeEvent ->
+    // reDrawBar(), so the EVT_SIZE loop sustained itself at a constant size and
+    // the LED buttons flashed (todo 12.27).
     wxRect rect;
     this->GetFieldRect (1, rect);
 
     for (int led = 0; led < 3; led++)
     {
-#if defined(__linux__)
-        if (ledStatus[led])
-            ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOnPointer,
-                                     wxPoint(ledPitch(led, (int)rect.GetWidth(), ledSpacing_)+2+(led*3), led_pos_y_), wxSize(-1, -1),
-                                     wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
-        else
-            ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOffPointer,
-                                     wxPoint(ledPitch(led, (int)rect.GetWidth(), ledSpacing_)+2+(led*3), led_pos_y_), wxSize(-1, -1),
-                                     wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+        wxPoint position;
+#if defined(__linux__) || defined(__WXMAC__)
+        position = wxPoint(ledPitch(led, (int)rect.GetWidth(), ledSpacing_)+2+(led*3), led_pos_y_);
+#else
+        position = wxPoint(ledPitch(led, rect.GetWidth(), ledSpacing_)+2, led_pos_y_);
 #endif
-#if defined(__WXMAC__)
-        if (ledStatus[led])
-            ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOnPointer,
-                                     wxPoint(ledPitch(led, (int)rect.GetWidth(), ledSpacing_)+2+(led*3), led_pos_y_), wxSize(-1, -1),
-                                     wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
-        else
-            ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOffPointer,
-                                     wxPoint(ledPitch(led, (int)rect.GetWidth(), ledSpacing_)+2+(led*3), led_pos_y_), wxSize(-1, -1),
-                                     wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+        if (!ledsDefined_)
+        {
+#if defined(__linux__) || defined(__WXMAC__)
+            if (ledStatus[led])
+                ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOnPointer,
+                                         position, wxSize(-1, -1),
+                                         wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
+            else
+                ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOffPointer,
+                                         position, wxSize(-1, -1),
+                                         wxNO_BORDER | wxBU_EXACTFIT | wxBU_TOP);
 #endif
 #if defined(__WXMSW__)
-        // Y must come from /Bar/ledPosVip2Y like the other platforms; the fixed 6
-        // here made the ini key dead on Windows 2000 and XP.
+            // Y must come from /Bar/ledPosVip2Y like the other platforms; the fixed 6
+            // here made the ini key dead on Windows 2000 and XP.
 #if !defined(EMMA_LED_BITMAP_BUTTON_W28)
-        ledBitmapPointers [led] = new PushButton(this, led, wxEmptyString,
-                                 wxPoint(ledPitch(led, rect.GetWidth(), ledSpacing_)+2, led_pos_y_), wxSize(12, 12),
-                                 wxBORDER_NONE);
+            ledBitmapPointers [led] = new PushButton(this, led, wxEmptyString,
+                                     position, wxSize(12, 12),
+                                     wxBORDER_NONE);
 #else
-        ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOffPointer,
-                                 wxPoint(ledPitch(led, rect.GetWidth(), ledSpacing_)+2, led_pos_y_), wxSize(12, 12),
-                                 wxBORDER_NONE);
+            ledBitmapPointers [led] = new PushBitmapButton(this, led, *ledOffPointer,
+                                     position, wxSize(12, 12),
+                                     wxBORDER_NONE);
 #endif
 #endif
 
-        if (ledStatus[led])
-        {
-    #if wxCHECK_VERSION(2, 9, 0)
-            ledBitmapPointers [led]->SetBitmap(*ledOnPointer);
-    #else
-            ledBitmapPointers [led]->SetBitmapLabel(*ledOnPointer);
-    #endif
+            if (ledStatus[led])
+            {
+        #if wxCHECK_VERSION(2, 9, 0)
+                ledBitmapPointers [led]->SetBitmap(*ledOnPointer);
+        #else
+                ledBitmapPointers [led]->SetBitmapLabel(*ledOnPointer);
+        #endif
+            }
+            else
+            {
+        #if wxCHECK_VERSION(2, 9, 0)
+                ledBitmapPointers [led]->SetBitmap(*ledOffPointer);
+        #else
+                ledBitmapPointers [led]->SetBitmapLabel(*ledOffPointer);
+        #endif
+            }
         }
         else
-        {
-    #if wxCHECK_VERSION(2, 9, 0)
-            ledBitmapPointers [led]->SetBitmap(*ledOffPointer);
-    #else
-            ledBitmapPointers [led]->SetBitmapLabel(*ledOffPointer);
-    #endif
-        }
+            ledBitmapPointers [led]->SetPosition(position);
     }
     ledsDefined_ = true;
 }
