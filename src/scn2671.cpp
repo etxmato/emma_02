@@ -485,9 +485,9 @@ void Scn2671Instance::ctrlvLoadNext()
 {
     while (ctrlvTextPos_ < ctrlvText_.Len())
     {
-        int keycode = (int) ctrlvText_.GetChar(ctrlvTextPos_).GetValue();
+        int keycode = (int) EMMA_CHAR_VALUE(ctrlvText_.GetChar(ctrlvTextPos_));
         ctrlvTextPos_++;
-        if (keycode == '\r' && ctrlvTextPos_ < ctrlvText_.Len() && ctrlvText_.GetChar(ctrlvTextPos_).GetValue() == '\n')
+        if (keycode == '\r' && ctrlvTextPos_ < ctrlvText_.Len() && EMMA_CHAR_VALUE(ctrlvText_.GetChar(ctrlvTextPos_)) == '\n')
             continue;               // CRLF clipboard: one CR, taken from the LF
         if (keycode == '\n')
             keycode = 13;

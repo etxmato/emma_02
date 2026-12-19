@@ -284,6 +284,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
 
 static wxString mephistoPieceGlyph(const wxString& name)
 {
+#if wxUSE_UNICODE
     // Solid (black-series) Unicode chess glyphs; colour follows the button text colour.
     wxUint32 code = 0;
     if (name == "pawn")        code = 0x265F;
@@ -297,6 +298,16 @@ static wxString mephistoPieceGlyph(const wxString& name)
     wxString glyph;
     glyph += wxUniChar(code);
     return glyph;
+#else
+    // wx 2.8 ANSI build (W2K line): chess glyphs are not available; use a piece letter.
+    if (name == "pawn")        return "P";
+    if (name == "knight")      return "N";
+    if (name == "bishop")      return "B";
+    if (name == "rook")        return "R";
+    if (name == "queen")       return "Q";
+    if (name == "king")        return "K";
+    return name;
+#endif
 }
 
 void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon)
