@@ -312,11 +312,26 @@ static wxString mephistoPieceGlyph(const wxString& name)
 
 void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon)
 {
+#if defined(__WXMSW__)
+    // Windows (including the wx 2.8 W2K build) renders this keypad font larger than macOS/Linux:
+    // the Mephisto 38x38 keys overflow and the two quadrant lines overlap. Use a 2 pt smaller
+    // font and move line 1 up / line 2 down by 2 px on Windows only.
+    const int keypadFontSize = 12;
+    const int labelY = 3;
+    const int iconY = 2;
+    const int digitBottomMargin = 2;
+#else
+    const int keypadFontSize = 14;
+    const int labelY = 5;
+    const int iconY = 4;
+    const int digitBottomMargin = 4;
+#endif
+
     if (label2.IsEmpty())
     {
         if (labelFont_ == 1)
         {
-            wxFont font(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+            wxFont font(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
             dc.SetFont(font);
             wxSize labelSize = dc.GetTextExtent(label);
             dc.DrawText(label, (buttonSize_.x - labelSize.x) / 2, (buttonSize_.y - labelSize.y) / 2);
@@ -329,20 +344,20 @@ void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label
     }
 
     // Quadrant layout: letter top-left, digit bottom-right, piece glyph top-right.
-    wxFont quadrantFont(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+    wxFont quadrantFont(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
     dc.SetFont(quadrantFont);
-    dc.DrawText(label, 5, 5);
+    dc.DrawText(label, 5, labelY);
 
     wxSize digitSize = dc.GetTextExtent(label2);
-    dc.DrawText(label2, buttonSize_.x - digitSize.x - 5, buttonSize_.y - digitSize.y - 4);
+    dc.DrawText(label2, buttonSize_.x - digitSize.x - 5, buttonSize_.y - digitSize.y - digitBottomMargin);
 
     if (!icon.IsEmpty())
     {
         wxString glyph = mephistoPieceGlyph(icon);
-        wxFont iconFont(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+        wxFont iconFont(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
         dc.SetFont(iconFont);
         wxSize iconSize = dc.GetTextExtent(glyph);
-        dc.DrawText(glyph, buttonSize_.x - iconSize.x - 4, 4);
+        dc.DrawText(glyph, buttonSize_.x - iconSize.x - 4, iconY);
     }
 }
 
