@@ -432,7 +432,9 @@
         </item>
         <!-- 9 / 0 keys (MAME mephisto_3.lay): digit bottom-right (label2), arrow across the top of the key,
              square bottom-left. 9 = left arrow + filled square (black), 0 = right arrow + empty square (white).
-             Glyph sizes and positions are first estimates; tune <label size> and <pos> on the panel. -->
+             Squares use the MAME layout geometry (0.6, 2.15 of a 3.7-unit key, 1.2 units) scaled to the
+             38x38 emulated key: rect at key +6/+22, 12x12. Rect items render identically on all platforms,
+             including the ANSI wx 2.8 W2K build where the Unicode square glyphs are not available. -->
         <item>
             <type color="black_fixed">text</type>
             <label size="26">&#x2190;</label>
@@ -444,14 +446,29 @@
             <pos>390, 226</pos>
         </item>
         <item>
-            <type color="black_fixed">text</type>
-            <label size="22">&#x25A0;</label>
-            <pos>336, 242</pos>
+            <type color="0,0,0">rect</type>
+            <size>12, 12</size>
+            <pos>336, 250</pos>
         </item>
         <item>
-            <type color="black_fixed">text</type>
-            <label size="22">&#x25A1;</label>
-            <pos>390, 242</pos>
+            <type color="0,0,0">rect</type>
+            <size>12, 1</size>
+            <pos>390, 250</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>12, 1</size>
+            <pos>390, 261</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>1, 12</size>
+            <pos>390, 250</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>1, 12</size>
+            <pos>401, 250</pos>
         </item>
 
         <!-- RES: hardware reset key, separate key above the right keypad column -->

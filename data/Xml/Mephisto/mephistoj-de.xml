@@ -411,18 +411,34 @@
         <item>
             <type color="grey">text</type>
             <label size="22" font="script">Mephisto Junior</label>
-            <pos>26, 354</pos>
+            <pos>23, 354</pos>
         </item>
-        <!-- Squares bottom-left of the keys: SW/9 filled (black), WS/0 empty (white), as on the III. -->
+        <!-- Squares bottom-left of the keys: SW/9 filled (black), WS/0 empty (white), as on the III.
+             Same MAME geometry as the III: rect at key +6/+22, 12x12. -->
         <item>
-            <type color="black_fixed">text</type>
-            <label size="22">&#x25A0;</label>
-            <pos>130, 316</pos>
+            <type color="0,0,0">rect</type>
+            <size>12, 12</size>
+            <pos>130, 324</pos>
         </item>
         <item>
-            <type color="black_fixed">text</type>
-            <label size="22">&#x25A1;</label>
-            <pos>184, 316</pos>
+            <type color="0,0,0">rect</type>
+            <size>12, 1</size>
+            <pos>184, 324</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>12, 1</size>
+            <pos>184, 335</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>1, 12</size>
+            <pos>184, 324</pos>
+        </item>
+        <item>
+            <type color="0,0,0">rect</type>
+            <size>1, 12</size>
+            <pos>195, 324</pos>
         </item>
     </frontpanel>
 
