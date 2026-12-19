@@ -289,7 +289,7 @@
              Physical artwork/panel of the III unit not verified. -->
         <!-- Row 0: CL (k=27), POS (k=108), LEV (k=118), MEM (k=114) -->
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>27</value>
             <label>CL</label>
@@ -297,7 +297,7 @@
             <pos>222, 66</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>108</value>
             <label>POS</label>
@@ -305,7 +305,7 @@
             <pos>276, 66</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>118</value>
             <label>LEV</label>
@@ -313,7 +313,7 @@
             <pos>330, 66</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>114</value>
             <label>MEM</label>
@@ -323,7 +323,7 @@
 
         <!-- Row 1: A/1 (k=65), B/2 (k=66, pawn), C/3 (k=67, knight), INFO (k=115) -->
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>65</value>
             <label>A</label>
@@ -332,7 +332,7 @@
             <pos>222, 120</pos>
         </item>
         <item>
-            <type form="rectangle" icon="pawn" font="keypad">push</type>
+            <type form="rectangle" icon="pawn" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_linux="10" iconsize_mac="20" iconmargin="4,0" iconmargin_linux="3,2" iconmargin_win="4,2">push</type>
             <function>hex</function>
             <value>66</value>
             <label>B</label>
@@ -341,7 +341,7 @@
             <pos>276, 120</pos>
         </item>
         <item>
-            <type form="rectangle" icon="knight" font="keypad">push</type>
+            <type form="rectangle" icon="knight" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_mac="20" iconmargin="4,0" iconmargin_win="4,2" iconmargin_linux="3,-1">push</type>
             <function>hex</function>
             <value>67</value>
             <label>C</label>
@@ -350,7 +350,7 @@
             <pos>330, 120</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>115</value>
             <label>INFO</label>
@@ -360,7 +360,7 @@
 
         <!-- Row 2: D/4 (k=68, bishop), E/5 (k=69, rook), F/6 (k=70, queen), ENT (k=13) -->
         <item>
-            <type form="rectangle" icon="bishop" font="keypad">push</type>
+            <type form="rectangle" icon="bishop" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_mac="20" iconmargin="4,0" iconmargin_win="4,2" iconmargin_linux="3,-1">push</type>
             <function>hex</function>
             <value>68</value>
             <label>D</label>
@@ -369,7 +369,7 @@
             <pos>222, 174</pos>
         </item>
         <item>
-            <type form="rectangle" icon="rook" font="keypad">push</type>
+            <type form="rectangle" icon="rook" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_mac="20" iconmargin="4,0" iconmargin_win="4,2" iconmargin_linux="3,-1">push</type>
             <function>hex</function>
             <value>69</value>
             <label>E</label>
@@ -378,7 +378,7 @@
             <pos>276, 174</pos>
         </item>
         <item>
-            <type form="rectangle" icon="queen" font="keypad">push</type>
+            <type form="rectangle" icon="queen" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_mac="20" iconmargin="4,0" iconmargin_win="4,2" iconmargin_linux="3,-1">push</type>
             <function>hex</function>
             <value>70</value>
             <label>F</label>
@@ -387,7 +387,7 @@
             <pos>330, 174</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>13</value>
             <label>ENT</label>
@@ -397,7 +397,7 @@
 
         <!-- Row 3: G/7 (k=71, king), H/8 (k=72), 9 (k=57), 0 (k=48) -->
         <item>
-            <type form="rectangle" icon="king" font="keypad">push</type>
+            <type form="rectangle" icon="king" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2" iconsize="12" iconsize_mac="24" iconmargin="4,0" iconmargin_mac="4,-3" iconmargin_win="4,2" iconmargin_linux="3,-2">push</type>
             <function>hex</function>
             <value>71</value>
             <label>G</label>
@@ -406,7 +406,7 @@
             <pos>222, 228</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>72</value>
             <label>H</label>
@@ -415,7 +415,7 @@
             <pos>276, 228</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>57</value>
             <label2>9</label2>
@@ -423,7 +423,7 @@
             <pos>330, 228</pos>
         </item>
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <function>hex</function>
             <value>48</value>
             <label2>0</label2>
@@ -437,12 +437,12 @@
              including the ANSI wx 2.8 W2K build where the Unicode square glyphs are not available. -->
         <item>
             <type color="black_fixed">text</type>
-            <label size="26">&#x2190;</label>
+            <label size="26" size_linux="18" dy_linux="-2">&#x2190;</label>
             <pos>336, 226</pos>
         </item>
         <item>
             <type color="black_fixed">text</type>
-            <label size="26">&#x2192;</label>
+            <label size="26" size_linux="18" dy_linux="-2">&#x2192;</label>
             <pos>390, 226</pos>
         </item>
         <item>
@@ -473,7 +473,7 @@
 
         <!-- RES: hardware reset key, separate key above the right keypad column -->
         <item>
-            <type form="rectangle" font="keypad">push</type>
+            <type form="rectangle" font="keypad" keypadsize="12" keypadsize_mac="14" labelpos="5,-1" labelpos_mac="5,5" labelpos_win="5,3" label2margin="5,0" label2margin_mac="5,4" label2margin_win="5,2">push</type>
             <init>up</init>
             <function type="full">reset</function>
             <label>RES</label>

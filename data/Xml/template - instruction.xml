@@ -213,6 +213,18 @@
 
             <label>: defines label name for push buttons and text string for text type.
             <label size="x">: defines text string for text type in font size x.
+                A platform suffix overrides for one OS only: size_mac, size_win, size_linux (used as-is).
+                <label dy="n"> (or dy_mac, dy_win, dy_linux): moves a text item vertically by n px.
+
+            Keypad push buttons (type push with font="keypad") accept optional layout attributes on <type>:
+                keypadsize    point size of label and label2
+                iconsize      point size of the piece glyph (icon attribute)
+                labelpos      "x,y" top-left position of the label inside the button
+                label2margin  "right,bottom" margins of the label2 digit
+                iconmargin    "right,top" margins of the piece glyph
+                Each attribute can carry a _mac, _win or _linux suffix which takes precedence on
+                that OS (e.g. iconsize_linux="10", iconmargin_mac="4,-3"). Without these
+                attributes the built-in platform defaults are used.
 
             <pos>: item postition x, y
 

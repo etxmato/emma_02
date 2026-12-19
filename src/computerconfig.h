@@ -1817,7 +1817,16 @@ public:
     int rangeHigh;
     int textSize;
     int fontStyle;      // 0 = default bold sans, 1 = script/italic (logo)
+    int textOffsetY;    // PANEL_TEXT vertical offset from <label dy="..."> (0 = none)
     int buttonFont;     // 0 = legacy default button font, 1 = keypad bold sans
+    // Optional keypad (font="keypad") layout overrides from the item <type> attributes:
+    // 0 = platform default size, -1000 = platform default position. A _mac/_win/_linux
+    // attribute suffix overrides the plain attribute on that OS.
+    int keypadSize;            // label/label2 point size (keypadsize)
+    int keypadIconSize;        // piece glyph point size (iconsize)
+    wxPoint keypadLabelPos;    // quadrant label top-left (labelpos)
+    wxPoint keypadLabel2Margin; // digit right/bottom margins (label2margin)
+    wxPoint keypadIconMargin;  // piece glyph right/top margins (iconmargin)
     int lineWidth;      // PANEL_LINE stroke width (0 = 1 px)
     int lineRun;        // PANEL_LINE absolute y of the horizontal run
     int lineRadius;     // PANEL_LINE corner radius (0 = 2 px)

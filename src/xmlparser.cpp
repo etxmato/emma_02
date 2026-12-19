@@ -41,6 +41,60 @@
 #define EMMA_LABEL_SIZE_ADJUST 0
 #endif
 
+// OS suffix for platform-specific front-panel attributes: e.g. iconsize_linux="10"
+// overrides iconsize="12" on Linux (iconsize_mac on macOS, iconsize_win on Windows).
+#if defined(__WXMAC__)
+#define EMMA_OS_ATTR_SUFFIX "_mac"
+#elif defined(__WXMSW__)
+#define EMMA_OS_ATTR_SUFFIX "_win"
+#else
+#define EMMA_OS_ATTR_SUFFIX "_linux"
+#endif
+
+// Reads an optional integer attribute; the platform-specific variant takes precedence.
+// Sets platformSpecific when the platform variant was the one found.
+static bool parseXml_PlatformNumber(wxXmlNode& node, const wxString& name, int &value, bool *platformSpecific = NULL)
+{
+    wxString attrName = name + EMMA_OS_ATTR_SUFFIX;
+    bool specific = node.HasAttribute(attrName);
+    if (!specific)
+        attrName = name;
+    if (platformSpecific)
+        *platformSpecific = specific;
+    if (!node.HasAttribute(attrName))
+        return false;
+    wxString text = node.GetAttribute(attrName, wxEmptyString);
+    text.Trim(true).Trim(false);
+    long number = 0;
+    if (!text.ToLong(&number))
+        return false;
+    value = (int)number;
+    return true;
+}
+
+// Reads an optional "x,y" point attribute; the platform-specific variant takes precedence.
+static bool parseXml_PlatformPoint(wxXmlNode& node, const wxString& name, wxPoint &point)
+{
+    wxString attrName = name + EMMA_OS_ATTR_SUFFIX;
+    if (!node.HasAttribute(attrName))
+        attrName = name;
+    if (!node.HasAttribute(attrName))
+        return false;
+    wxString text = node.GetAttribute(attrName, wxEmptyString);
+    int comma = text.Find(',');
+    if (comma == wxNOT_FOUND)
+        return false;
+    wxString first = text.Left(comma);
+    wxString second = text.Mid(comma + 1);
+    first.Trim(true).Trim(false);
+    second.Trim(true).Trim(false);
+    long x = 0, y = 0;
+    if (!first.ToLong(&x) || !second.ToLong(&y))
+        return false;
+    point = wxPoint((int)x, (int)y);
+    return true;
+}
+
 // wxXmlDocument keeps parsed text in the input encoding in an ANSI wxWidgets
 // build (UTF-8 by default). wxMSW ANSI text drawing expects the current Windows
 // code page, so convert panel labels before they reach wxDC::DrawText. Unicode
@@ -4924,6 +4978,12 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].position = wxPoint(0,0);
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].size = wxSize(0,0);
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = 12;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textOffsetY = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadSize = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadIconSize = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadLabelPos = wxPoint(-1000, -1000);
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadLabel2Margin = wxPoint(-1000, -1000);
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadIconMargin = wxPoint(-1000, -1000);
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].initup = BUTTON_DOWN;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].dirName = computerConfiguration.mainDir_;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].input = init_IoPort();;
@@ -4947,6 +5007,21 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].icon = child->GetAttribute("icon", wxEmptyString);
                 if (child->GetAttribute("font", wxEmptyString) == "keypad")
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].buttonFont = 1;
+                {
+                    GuiItemConfiguration &item = computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_];
+                    int numberValue;
+                    wxPoint pointValue;
+                    if (parseXml_PlatformNumber(*child, "keypadsize", numberValue))
+                        item.keypadSize = numberValue;
+                    if (parseXml_PlatformNumber(*child, "iconsize", numberValue))
+                        item.keypadIconSize = numberValue;
+                    if (parseXml_PlatformPoint(*child, "labelpos", pointValue))
+                        item.keypadLabelPos = pointValue;
+                    if (parseXml_PlatformPoint(*child, "label2margin", pointValue))
+                        item.keypadLabel2Margin = pointValue;
+                    if (parseXml_PlatformPoint(*child, "iconmargin", pointValue))
+                        item.keypadIconMargin = pointValue;
+                }
 
                 if (child->GetNodeContent() == "switch")
                 {
@@ -5686,16 +5761,28 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoin
             case TAG_LABEL:
             case TAG_LABEL1:
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label = xmlTextToNative(child->GetNodeContent());
-                if (child->HasAttribute("size"))
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = (int)parseXml_Number(*child, "size") + EMMA_LABEL_SIZE_ADJUST;
+                {
+                    int numberValue;
+                    bool platformSpecific = false;
+                    if (parseXml_PlatformNumber(*child, "size", numberValue, &platformSpecific))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize =
+                            numberValue + (platformSpecific ? 0 : EMMA_LABEL_SIZE_ADJUST);
+                    if (parseXml_PlatformNumber(*child, "dy", numberValue))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textOffsetY = numberValue;
+                }
                 if (child->HasAttribute("font") && child->GetAttribute("font", wxEmptyString) == "script")
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].fontStyle = 1;
             break;
 
             case TAG_LABEL2:
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label2 = xmlTextToNative(child->GetNodeContent());
-                if (child->HasAttribute("size"))
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = (int)parseXml_Number(*child, "size") + EMMA_LABEL_SIZE_ADJUST;
+                {
+                    int numberValue;
+                    bool platformSpecific = false;
+                    if (parseXml_PlatformNumber(*child, "size", numberValue, &platformSpecific))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize =
+                            numberValue + (platformSpecific ? 0 : EMMA_LABEL_SIZE_ADJUST);
+                }
             break;
                 
             case TAG_INIT:

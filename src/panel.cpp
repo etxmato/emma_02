@@ -25,6 +25,7 @@
 #include "wx/dir.h"
 #include "wx/graphics.h"
 #include "wx/image.h"
+#include "wx/fontenum.h"
 
 #include "main.h"
 #include "panel.h"
@@ -137,7 +138,8 @@ BEGIN_EVENT_TABLE(HexButton, wxEvtHandler )
 
 END_EVENT_TABLE()
 
-HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize, wxString label2, wxString icon, int labelFont)
+HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize, wxString label2, wxString icon, int labelFont,
+                     int keypadSize, int keypadIconSize, wxPoint keypadLabelPos, wxPoint keypadLabel2Margin, wxPoint keypadIconMargin)
 {
     wxBitmap *upBitmap;
     wxBitmap *downBitmap;
@@ -146,6 +148,11 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     
     buttonType_ = type;
     labelFont_ = labelFont;
+    keypadSize_ = keypadSize;
+    keypadIconSize_ = keypadIconSize;
+    keypadLabelPos_ = keypadLabelPos;
+    keypadLabel2Margin_ = keypadLabel2Margin;
+    keypadIconMargin_ = keypadIconMargin;
     switch (buttonType_)
     {
         case PUSH_BUTTON_RED:
@@ -312,20 +319,65 @@ static wxString mephistoPieceGlyph(const wxString& name)
 
 void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon)
 {
+    // Platform defaults for the keypad layout, used when the XML item does not override them
+    // with the <type> attributes keypadsize / iconsize / labelpos / label2margin / iconmargin
+    // (see parseXml_FrontPanelItem; the _mac / _win / _linux attribute suffix selects a value
+    // for one platform only).
 #if defined(__WXMSW__)
-    // Windows (including the wx 2.8 W2K build) renders this keypad font larger than macOS/Linux:
-    // the Mephisto 38x38 keys overflow and the two quadrant lines overlap. Use a 2 pt smaller
-    // font and move line 1 up / line 2 down by 2 px on Windows only.
-    const int keypadFontSize = 12;
-    const int labelY = 3;
-    const int iconY = 2;
-    const int digitBottomMargin = 2;
+    int keypadFontSize = 12;
+    int pieceFontSize = 12;
+    int labelY = 3;
+    int iconY = 2;
+    int digitBottomMargin = 2;
+#elif defined(__linux__)
+    int keypadFontSize = 12;
+    int pieceFontSize = 12;
+    int labelY = 1;
+    int iconY = 0;
+    int digitBottomMargin = 0;
 #else
-    const int keypadFontSize = 14;
-    const int labelY = 5;
-    const int iconY = 4;
-    const int digitBottomMargin = 4;
+    int keypadFontSize = 14;
+    int pieceFontSize = 20;
+    int labelY = 5;
+    int iconY = 0;
+    int digitBottomMargin = 4;
 #endif
+    int labelX = 5;
+    int digitRightMargin = 5;
+    int pieceRightMargin = 4;
+
+    // Platform / piece specific defaults (overridden by the XML attributes when present)
+#if defined(__linux__)
+    // The pawn glyph renders larger than the other pieces on Linux: 2 pt smaller, 2 px lower
+    if (icon == "pawn")
+    {
+        pieceFontSize -= 2;
+        iconY += 2;
+    }
+#elif defined(__WXMAC__)
+    // The king glyph renders smaller than the other pieces on macOS: 24 pt and 3 px higher
+    if (icon == "king")
+    {
+        pieceFontSize = 24;
+        iconY -= 3;
+    }
+#endif
+    if (keypadSize_ > 0)
+        keypadFontSize = keypadSize_;
+    if (keypadIconSize_ > 0)
+        pieceFontSize = keypadIconSize_;
+    if (keypadLabelPos_.x != -1000)
+        labelX = keypadLabelPos_.x;
+    if (keypadLabelPos_.y != -1000)
+        labelY = keypadLabelPos_.y;
+    if (keypadLabel2Margin_.x != -1000)
+        digitRightMargin = keypadLabel2Margin_.x;
+    if (keypadLabel2Margin_.y != -1000)
+        digitBottomMargin = keypadLabel2Margin_.y;
+    if (keypadIconMargin_.x != -1000)
+        pieceRightMargin = keypadIconMargin_.x;
+    if (keypadIconMargin_.y != -1000)
+        iconY = keypadIconMargin_.y;
 
     if (label2.IsEmpty())
     {
@@ -346,18 +398,42 @@ void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label
     // Quadrant layout: letter top-left, digit bottom-right, piece glyph top-right.
     wxFont quadrantFont(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
     dc.SetFont(quadrantFont);
-    dc.DrawText(label, 5, labelY);
+    dc.DrawText(label, labelX, labelY);
 
     wxSize digitSize = dc.GetTextExtent(label2);
-    dc.DrawText(label2, buttonSize_.x - digitSize.x - 5, buttonSize_.y - digitSize.y - digitBottomMargin);
+    dc.DrawText(label2, buttonSize_.x - digitSize.x - digitRightMargin, buttonSize_.y - digitSize.y - digitBottomMargin);
 
     if (!icon.IsEmpty())
     {
         wxString glyph = mephistoPieceGlyph(icon);
-        wxFont iconFont(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+#if defined(__linux__)
+        // Draw all chess piece glyphs with one installed family that covers U+265A..U+265F:
+        // the wxGTK default font's per-character fallback can pick a different (lighter and
+        // larger) font for the pawn (U+265F) than for the other pieces.
+        static wxString pieceFaceName;
+        static bool pieceFaceNameChecked = false;
+        if (!pieceFaceNameChecked)
+        {
+            pieceFaceNameChecked = true;
+            const wxChar* candidates[] = { wxT("Noto Sans"), wxT("DejaVu Sans"), wxT("Noto Sans Symbols2"),
+                                           wxT("Noto Sans Symbols"), wxT("FreeSerif"), NULL };
+            for (int i = 0; candidates[i] != NULL; i++)
+            {
+                if (wxFontEnumerator::IsValidFacename(candidates[i]))
+                {
+                    pieceFaceName = candidates[i];
+                    break;
+                }
+            }
+        }
+        wxFont iconFont(pieceFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL,
+                        false, pieceFaceName);
+#else
+        wxFont iconFont(pieceFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+#endif
         dc.SetFont(iconFont);
         wxSize iconSize = dc.GetTextExtent(glyph);
-        dc.DrawText(glyph, buttonSize_.x - iconSize.x - 4, iconY);
+        dc.DrawText(glyph, buttonSize_.x - iconSize.x - pieceRightMargin, iconY);
     }
 }
 
@@ -1428,9 +1504,11 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             case PUSH_BUTTON_RECTANGLE_SMALL:
 //#if defined (__WXMAC__)
                 if (button->function == BUTTON_FUNC_COIN)
-                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, p_Main->getCoinLogText( button->value), button->size, button->label2, button->icon, button->buttonFont);
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, p_Main->getCoinLogText( button->value), button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
                 else
-                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont);
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
 //#else
 //                button->windowsButton = new wxButton(this, button->value, button->label, button->position, button->size, 0, wxDefaultValidator, "");
 //#endif
@@ -1445,7 +1523,8 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             case PUSH_BUTTON_YELLOW:
             case PUSH_BUTTON_GREEN:
             case PUSH_BUTTON_BLUE:
-                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont);
+                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
             break;
 
             case PUSH_BUTTON_PIO:
@@ -1763,7 +1842,23 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
     {
         wxFont defaultFont;
         if (button->fontStyle == 1)
-            defaultFont = wxFont(button->textSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL);
+        {
+            int scriptSize = button->textSize;
+#if defined(__linux__)
+            // Linux maps wxFONTFAMILY_SCRIPT to a wider cursive face (Z003 / URW Chancery) than
+            // macOS Apple Chancery: the Mephisto Junior script label overflows the 232 px panel.
+            // Shrink script labels that would not fit the remaining panel width on Linux only.
+            if (button->type == PANEL_TEXT && button->position.x < panelSize_.x)
+            {
+                dc.SetFont(wxFont(scriptSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL));
+                int available = panelSize_.x - button->position.x;
+                int textWidth = dc.GetTextExtent(button->label).x;
+                if (textWidth > available && textWidth > 0)
+                    scriptSize = (scriptSize * available * 98) / (textWidth * 100);
+            }
+#endif
+            defaultFont = wxFont(scriptSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL);
+        }
         else
             defaultFont = wxFont(button->textSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
         switch (button->type)
@@ -1962,7 +2057,7 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                     dc.SetTextForeground(p_Main->getGuiTextColour(button->systemColor1));
                 dc.SetFont(defaultFont);
                 if (button->type == PANEL_TEXT)
-                    dc.DrawText(button->label, button->position.x, button->position.y);
+                    dc.DrawText(button->label, button->position.x, button->position.y + button->textOffsetY);
                 else
                 {
                     wxString value ="0";

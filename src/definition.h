@@ -1944,7 +1944,8 @@ private:
 class HexButton : public wxEvtHandler
 {
 public:
-    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize = wxSize(0, 0), wxString label2 = wxEmptyString, wxString icon = wxEmptyString, int labelFont = 0);
+    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize = wxSize(0, 0), wxString label2 = wxEmptyString, wxString icon = wxEmptyString, int labelFont = 0,
+              int keypadSize = 0, int keypadIconSize = 0, wxPoint keypadLabelPos = wxPoint(-1000, -1000), wxPoint keypadLabel2Margin = wxPoint(-1000, -1000), wxPoint keypadIconMargin = wxPoint(-1000, -1000));
     ~HexButton();
     void onPaint(wxDC& dc);
     bool onMousePress(wxDC& dc, wxCoord x, wxCoord y);
@@ -1970,6 +1971,11 @@ private:
 
     wxSize buttonSize_;
     int labelFont_;
+    int keypadSize_;
+    int keypadIconSize_;
+    wxPoint keypadLabelPos_;
+    wxPoint keypadLabel2Margin_;
+    wxPoint keypadIconMargin_;
  
     bool enabled_;
 
