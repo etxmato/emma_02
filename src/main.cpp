@@ -835,6 +835,7 @@ BEGIN_EVENT_TABLE(Main, DebugWindow)
     EVT_TIMER(909, Main::guiRedrawBarTimeOut)
     EVT_TIMER(910, Main::directAssTimeout)
     EVT_TIMER(911, Main::ct2425AutoRunTimeout)
+    EVT_TIMER(912, Main::guiSizeReapplyTimeout)
 
     EVT_KEY_DOWN(Main::onKeyDown)
     EVT_KEY_UP(Main::onKeyUp)
@@ -1799,6 +1800,8 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
 
     popupDialog_ = NULL;
     emmaClosing_ = false;
+    guiSizeReapplyPointer = NULL;
+    guiSizeReapplyStarted_ = false;
     
     xmlLoaded_ = false;
     configurationMenuOn_ = false;
@@ -2020,7 +2023,9 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     guiRedrawBarTimeOutPointer = new wxTimer(this, 909);
     directAssPointer = new wxTimer(this, 910);
     ct2425AutoRunPointer = new wxTimer(this, 911);
+    guiSizeReapplyPointer = new wxTimer(this, 912);
     guiSizeTimerStarted_ = false;
+    guiSizeReapplyStarted_ = false;
     
     this->connectKeyEvent(this);
 
@@ -2054,6 +2059,7 @@ Main::~Main()
     delete keyDebounceTimeoutPointer;
     delete guiSizeTimeoutPointer;
     delete guiRedrawBarTimeOutPointer;
+    delete guiSizeReapplyPointer;
     delete help_;
 #if wxCHECK_VERSION(2, 9, 0)
     if (codeTagModule_)
@@ -2776,6 +2782,12 @@ void Main::adjustGuiSize()
         }
         XRCCTRL(*this, "DebuggerChoiceBook", wxNotebook)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
         XRCCTRL(*this, "IoChoiceBook", wxNotebook)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
+#if defined(__linux__)
+        // wxGTK2 (openSUSE Leap 15.6): the outer Panels notebook is not resized with the
+        // frame (the Main_GUI sizer item is wxALIGN_LEFT without proportion), so size
+        // it explicitly like the inner notebooks.
+        XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSize(mainWindowSize);
+#endif
         XRCCTRL(*this, "PanelDirectAssembler", wxPanel)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
         XRCCTRL(*this, "PanelProfiler", wxPanel)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
 
@@ -2811,6 +2823,17 @@ void Main::adjustGuiSize()
         XRCCTRL(*this,"DmaButton",wxToggleButton)->SetLabel("DMA");
 
         changeNumberOfDebugLines(mainWindowSize.y - BORDER_COR_DEBUGGER_Y);
+#if defined(__linux__)
+        // wxGTK2: the page sizers run after the notebook resize has been allocated
+        // (asynchronously) and clamp the text controls back to their XRC best size.
+        // Run a second sizing pass once GTK has allocated, so the explicit sizes win.
+        // macOS and wxGTK3 allocate synchronously within the calls above.
+        if (guiSizeReapplyPointer != NULL && !guiSizeReapplyStarted_)
+        {
+            guiSizeReapplyStarted_ = true;
+            guiSizeReapplyPointer->Start(50, wxTIMER_ONE_SHOT);
+        }
+#endif
     }
 }
 
@@ -4794,6 +4817,8 @@ void Main::stopComputer()
         beepTimerPointer->Stop();
         keyDebounceTimeoutPointer->Stop();
         guiSizeTimeoutPointer->Stop();
+        guiSizeReapplyPointer->Stop();
+        guiSizeReapplyStarted_ = false;
         guiRedrawBarTimeOutPointer->Stop();
 //        cpuPointer->Stop();
        
@@ -6298,6 +6323,13 @@ void Main::guiSizeTimeout(wxTimerEvent&WXUNUSED(event))
 {
     adjustGuiSize();
     guiSizeTimerStarted_ = false;
+}
+
+void Main::guiSizeReapplyTimeout(wxTimerEvent&WXUNUSED(event))
+{
+    // Keep the flag set during this pass so adjustGuiSize() does not re-arm the timer.
+    adjustGuiSize();
+    guiSizeReapplyStarted_ = false;
 }
 
 void Main::guiRedrawBarTimeOut(wxTimerEvent&WXUNUSED(event))

@@ -1543,6 +1543,7 @@ public:
     void beepTimeout(wxTimerEvent& event);
 
     void guiSizeTimeout(wxTimerEvent& event);
+    void guiSizeReapplyTimeout(wxTimerEvent& event);
  
     void guiRedrawBarTimeOut(wxTimerEvent& event);
 

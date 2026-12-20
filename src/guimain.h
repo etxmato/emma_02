@@ -449,6 +449,8 @@ protected:
     wxTimer *guiSizeTimeoutPointer;
     wxTimer *guiRedrawBarTimeOutPointer;
     bool guiSizeTimerStarted_;
+    wxTimer *guiSizeReapplyPointer;
+    bool guiSizeReapplyStarted_;
 
     bool slotLedUpdate_;
     bool statusLedUpdate_;
