@@ -361,6 +361,13 @@ Video::Video(const wxString& title, const wxPoint& pos, const wxSize& size)
     colourIndex_ = 0;
     offsetX_ = 0;
     offsetY_ = 0;
+    // Must start at 0: the first changeScreenSize() uses destinationWidth_/Height_
+    // as the "previous" size for the unchanged-geometry guard (todo 12.27). Left
+    // uninitialised they can hold a stale value from a previous Video object on
+    // the same heap address, which made the guard skip the first offset
+    // computation and left the TMS9918 picture at (0,0) on some runs.
+    destinationWidth_ = 0;
+    destinationHeight_ = 0;
 
 // Software framebuffer state (see video.h). All per-pixel drawing
     // funnels through it; there is no fallback draw path and no graphics
@@ -648,6 +655,8 @@ void Video::changeScreenSize()
     // stop there. A real resize, a zoom change or a video geometry change
     // (e.g. PixieVip2K adjusting videoHeight_) falls through and rebuilds.
     // Found while chasing the VIP II status-bar flicker (todo 12.27).
+    // previousWidth/Height are 0 until the first successful geometry pass (the
+    // ctor initialises them), so this can never skip the offset calculation.
     if (previousWidth > 0 && previousHeight > 0 &&
         previousWidth == destinationWidth_ && previousHeight == destinationHeight_ &&
         previousVideoWidth == videoWidth_ && previousVideoHeight == videoHeight_ &&
