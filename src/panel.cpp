@@ -616,8 +616,11 @@ SwitchButton::SwitchButton(wxDC& dc, int type, wxColour bkgrClr, bool state, wxC
             disabledUpBitmapPointer = new wxBitmap (p_Main->getApplicationDir() + IMAGES_FOLDER + linuxExtension + "/swdisabledup.png", wxBITMAP_TYPE_PNG);
             disabledDownBitmapPointer = new wxBitmap (p_Main->getApplicationDir() + IMAGES_FOLDER + linuxExtension + "/swdisableddown.png", wxBITMAP_TYPE_PNG);
             
-            maskDisabledUp = new wxMask (*upBitmapPointer, maskColour);
-            maskDisabledDown = new wxMask (*downBitmapPointer, maskColour);
+            // Mask each disabled bitmap from its own artwork: the images_linux
+            // disabled PNGs are alpha-keyed (no magenta key), and the enabled
+            // bitmaps are not the disabled silhouette anyway.
+            maskDisabledUp = new wxMask (*disabledUpBitmapPointer, maskColour);
+            maskDisabledDown = new wxMask (*disabledDownBitmapPointer, maskColour);
             disabledUpBitmapPointer->SetMask(maskDisabledUp);
             disabledDownBitmapPointer->SetMask(maskDisabledDown);
         break;
