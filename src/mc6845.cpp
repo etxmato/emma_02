@@ -777,7 +777,10 @@ void MC6845::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, rows_*scanLine_*videoM_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, rows_*scanLine_*videoM_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {
@@ -803,12 +806,15 @@ void MC6845::resetScreenCopyPointer()
     if (rows_ == 0 || scanLine_ == 0 || videoM_ == 0 || videoWidth_ == 0)
         return;
     
-    dcMemory.SelectObject(wxNullBitmap);
-    delete screenCopyPointer;
-    
-    screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+rows_*scanLine_*videoM_));
-//    screenCopyPointer = new wxBitmap(videoWidth_, rows_*scanLine_*videoM_);
-    dcMemory.SelectObject(*screenCopyPointer);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dcMemory.SelectObject(wxNullBitmap);
+        delete screenCopyPointer;
+        
+        screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+rows_*scanLine_*videoM_));
+    //    screenCopyPointer = new wxBitmap(videoWidth_, rows_*scanLine_*videoM_);
+        dcMemory.SelectObject(*screenCopyPointer);
+    }
 
 }
 

@@ -685,30 +685,37 @@ void Video::changeScreenSize()
             p_Main->eventSetClientSize(destinationWidth_, destinationHeight_, DON_T_CALL_CHANGE_SCREEN_SIZE, false, videoNumber_);
     }
 
-    dcMemory.SelectObject(wxNullBitmap);
-    delete screenCopyPointer;
-    screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
-    
-    dcMemory.SelectObject(*screenCopyPointer);
+    {
+        // Hold the dcMemory lock while replacing the selected bitmap and any
+        // auxiliary plane surfaces: the GUI paint handler may be blitting
+        // from dcMemory on another thread right now (todo 17).
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
 
-    onScreenSizeChanged();
-    
+        dcMemory.SelectObject(wxNullBitmap);
+        delete screenCopyPointer;
+        screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+        
+        dcMemory.SelectObject(*screenCopyPointer);
+
+        onScreenSizeChanged();
+        
 #ifndef __linux__ // Looks like reDrawing on zooming will (sometimes) crash on linux
-    reDraw_ = true;
-    newBackGround_ = true;
+        reDraw_ = true;
+        newBackGround_ = true;
 #endif
-    // A size change recreates screenCopyPointer/dcMemory (blank bitmaps) and
-    // nothing else marks the software framebuffer for re-flush, so on Linux the
-    // next paint blitted an empty black DC and stayed black until the emulated
-    // machine happened to draw again (12.27: VIP II screen black on Wayland
-    // whenever the VIP II status bar re-lays out the video window). Mark the
-    // planes dirty and re-arm the blit so the existing framebuffer is pushed
-    // into the new DC and a refresh is queued.
-    for (int plane = 0; plane < 3; plane++)
-        macPlaneDirty_[plane] = true;
-    reBlit_ = true;
+        // A size change recreates screenCopyPointer/dcMemory (blank bitmaps) and
+        // nothing else marks the software framebuffer for re-flush, so on Linux the
+        // next paint blitted an empty black DC and stayed black until the emulated
+        // machine happened to draw again (12.27: VIP II screen black on Wayland
+        // whenever the VIP II status bar re-lays out the video window). Mark the
+        // planes dirty and re-arm the blit so the existing framebuffer is pushed
+        // into the new DC and a refresh is queued.
+        for (int plane = 0; plane < 3; plane++)
+            macPlaneDirty_[plane] = true;
+        reBlit_ = true;
 
-    memoryDCvalid_ = true;
+        memoryDCvalid_ = true;
+    }
 
     if (wxIsMainThread())
     {
@@ -810,7 +817,10 @@ void Video::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {
@@ -1067,6 +1077,7 @@ void Video::ensureFramebuffer(int plane)
 
 void Video::flushFramebuffer()
 {
+    wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
     for (int plane = 0; plane < 3; plane++)
     {
         if (!macPlaneDirty_[plane] || macFrameImage_[plane] == NULL)

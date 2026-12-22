@@ -482,9 +482,6 @@ void VIS1870::out5_1870(Word address)
             changeScreenSize();
         else
         {
-            dcMemory.SelectObject(wxNullBitmap);
-            delete screenCopyPointer;
-            
             int height;
             if (linesPerCharacters_ != 16)
                 height = linesPerCharacters_*rowsPerScreen_*pixelHeight_;
@@ -495,9 +492,18 @@ void VIS1870::out5_1870(Word address)
                 videoWidth_ = height;
             else
                 videoHeight_ = height;
-            
-            screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
-            dcMemory.SelectObject(*screenCopyPointer);
+
+            {
+                // R5 bit 3 can change on the emulation thread while the GUI
+                // paint handler is blitting from dcMemory; hold the lock while
+                // replacing the selected bitmap (todo 17).
+                wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+                dcMemory.SelectObject(wxNullBitmap);
+                delete screenCopyPointer;
+                
+                screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+                dcMemory.SelectObject(*screenCopyPointer);
+            }
 
             setScreenSize();
         }
@@ -1295,7 +1301,10 @@ void VIS1870::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
 
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
 
     if (extraBackGround_ && newBackGround_)
     {

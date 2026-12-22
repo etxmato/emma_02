@@ -1,6 +1,7 @@
 #ifndef VIDEO_H
 #define VIDEO_H
 
+#include "wx/thread.h"
 #include "splash.h"
 #include "definition.h"
 
@@ -197,6 +198,13 @@ protected:
     int borderYNew_[VIDEOXMLMAX];
 
     wxMemoryDC dcMemory;
+    // Protects dcMemory and the plane memory DCs/bitmaps against concurrent
+    // use by the emulation thread (blits, bitmap replacement, framebuffer
+    // flush) and the GUI paint thread (reBlit in onPaint). During a config
+    // switch or a VIS1870 R5 bit-3 change the emulation thread deletes and
+    // recreates screenCopyPointer; without this lock the GUI thread could
+    // blit from a freed GdkPixmap (todo 17).
+    wxCriticalSection dcMemoryCriticalSection_;
     wxImage *screenImage;
 
     wxMemoryDC dcMemoryMainAndSpritePlane;

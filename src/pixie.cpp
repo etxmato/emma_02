@@ -782,7 +782,10 @@ void Pixie::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {

@@ -767,10 +767,13 @@ void Tms9918::copyScreen()
     if (reBlit_ || reDraw_ || reDrawSprites_)
     {
         flushFramebuffer();
-        dcMemoryMainAndSpritePlane.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainPlane, 0, 0);
-        if (mode_ != TMS_TEXT)
-            dcMemoryMainAndSpritePlane.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
-        dcMemory.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainAndSpritePlane, 0, 0);
+        {
+            wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+            dcMemoryMainAndSpritePlane.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainPlane, 0, 0);
+            if (mode_ != TMS_TEXT)
+                dcMemoryMainAndSpritePlane.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
+            dcMemory.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainAndSpritePlane, 0, 0);
+        }
         if (videoPaintFromPaintHandler_)
         {
             p_Main->guiRefreshVideo(false, videoNumber_);
@@ -1557,7 +1560,10 @@ void Tms9918::reBlit(wxDC &dc)
         return;
     }
 
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
 
     if (extraBackGround_ && newBackGround_)
     {

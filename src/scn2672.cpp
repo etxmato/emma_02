@@ -1439,7 +1439,10 @@ void Scn2672::reBlit(wxDC &dc)
     
     memoryDCBeingUsed_ = true;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {
@@ -1467,13 +1470,16 @@ void Scn2672::resetScreenCopyPointer()
     while (memoryDCBeingUsed_)
         wxThread::This()->Sleep(1);
 
-    memoryDCvalid_ = false;
-    dcMemory.SelectObject(wxNullBitmap);
-    delete screenCopyPointer;
-    
-    screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
-    dcMemory.SelectObject(*screenCopyPointer);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        memoryDCvalid_ = false;
+        dcMemory.SelectObject(wxNullBitmap);
+        delete screenCopyPointer;
+        
+        screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+        dcMemory.SelectObject(*screenCopyPointer);
 
-    memoryDCvalid_ = true;
+        memoryDCvalid_ = true;
+    }
 }
 
