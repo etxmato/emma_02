@@ -2312,6 +2312,10 @@ void GuiMain::setCdp1852Pos(wxPoint position, int number)
 
 wxPoint GuiMain::getFrontPanelPos(int number)
 {
+    // Guard against a panel count that does not match the front-panel config (matches setFrontPanelPos).
+    if (number < 0 || number >= (int)computerConfiguration.frontPanelConfiguration.size())
+        return wxPoint(-1, -1);
+
     return wxPoint(computerConfiguration.frontPanelConfiguration[number].pos.x, computerConfiguration.frontPanelConfiguration[number].pos.y);
 }
 
