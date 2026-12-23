@@ -316,19 +316,20 @@
 <object class="wxBoxSizer">
 <orient>wxHORIZONTAL</orient>
 <object class="sizeritem">
-<object class="wxChoice" name="MainDirXml">
+<object class="wxOwnerDrawnComboBox" name="MainDirXml">
 <size>226,-1</size>
 <tooltip>Select Computer</tooltip>
 <font>
 <size>12</size>
 </font>
+<style>wxCB_READONLY</style>
 </object>
 </object>
 </object>
 </object>
 <object class="sizeritem">
 <flag>wxALIGN_LEFT|wxBOTTOM</flag>
-<border>2</border>
+<border>4</border>
 <object class="wxFlexGridSizer">
 <cols>2</cols>
 <rows>15</rows>

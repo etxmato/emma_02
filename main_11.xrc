@@ -333,12 +333,13 @@
 <flag>wxGROW</flag>
 <border>8</border>
 <option>20</option>
-<object class="wxChoice" name="MainDirXml">
+<object class="wxOwnerDrawnComboBox" name="MainDirXml">
 <tooltip>Select Computer</tooltip>
 <font>
 <sysfont>wxSYS_DEFAULT_GUI_FONT</sysfont>
 <size>-1</size>
 </font>
+<style>wxCB_READONLY</style>
 </object>
 </object>
 </object>

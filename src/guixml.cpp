@@ -25,6 +25,7 @@
 #include "wx/xrc/xmlres.h"
 #include "xrc_compat.h"
 #include "wx/spinctrl.h"
+#include "wx/odcombo.h"
 
 #include "main.h"
 #include "guixml.h"
@@ -43,7 +44,7 @@ BEGIN_EVENT_TABLE(GuiXml, GuiVipII)
     EVT_COMBOBOX(XRCID("MainXmlXml"), GuiXml::onMainXmlComboXml)
     EVT_BUTTON(XRCID("XmlButtonXml"), GuiXml::onMainXmlXml)
 
-    EVT_CHOICE(XRCID("MainDirXml"), GuiXml::onMainDirComboXml)
+    EVT_COMBOBOX(XRCID("MainDirXml"), GuiXml::onMainDirComboXml)
 
     EVT_TEXT(XRCID("KeyFileXml"), GuiXml::onKeyFileText)
     EVT_BUTTON(XRCID("KeyFileButtonXml"), GuiXml::onKeyFile)
@@ -1501,7 +1502,15 @@ void GuiXml::setXmlDirDropDown()
 {    
     dropdownUpdateOngoing_ = true;
     if (mode_.gui)
-        XRCCTRL(*this, "MainDirXml", wxChoice)->Clear();
+    {
+#if defined(__linux__)
+        // wxGTK3 grows a wxOwnerDrawnComboBox to its widest item once the strings are
+        // appended, which widens the column past the XML field grid below it. Cap the
+        // minimum width so the sizer stretches it to the grid column instead.
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetMinSize(wxSize(80, -1));
+#endif
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->Clear();
+    }
 
     wxString dirName;
     dirNameList_.Clear();
@@ -1568,7 +1577,7 @@ void GuiXml::setXmlDirDropDown()
         dirNameListDefaultFile_[number] = configPointer->Read("/Computer/XmlFile/"+dirNameList_[number], defaultComputerList_[defaultNumber+1]);
 
         if (mode_.gui)
-            XRCCTRL(*this, "MainDirXml", wxChoice)->Append(dirNameListGui_[number]);
+            XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->Append(dirNameListGui_[number]);
     }
     
     if (dirNameList_.GetCount() > 0)
@@ -1579,7 +1588,7 @@ void GuiXml::setXmlDirDropDown()
     if (mode_.gui)
     {
         if (dirNameListGui_.GetCount() > 0)
-            XRCCTRL(*this, "MainDirXml", wxChoice)->SetSelection((int)xmlDirComboSelection);
+            XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetSelection((int)xmlDirComboSelection);
    //     else
    //        XRCCTRL(*this, "MainDirXml", wxComboBox)->SetString("");
     }
@@ -1606,7 +1615,7 @@ void GuiXml::setXmlSubDir(wxString directory)
     computerConfiguration.xmlFileConfiguration.subDirectory = dirNameList_[xmlDirComboSelection];
 
     if (mode_.gui)
-        XRCCTRL(*this, "MainDirXml", wxChoice)->SetSelection((int)xmlDirComboSelection);
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetSelection((int)xmlDirComboSelection);
 }
 
 void GuiXml::setPrintModeXml()

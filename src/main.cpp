@@ -36,6 +36,7 @@
 #include "wx/stdpaths.h"
 #include "wx/platinfo.h"
 #include "wx/tglbtn.h"
+#include "wx/odcombo.h"
 #include "wx/fileconf.h"
 #include "wx/cmdline.h"
 #include "wx/sstream.h"
@@ -5023,7 +5024,7 @@ void Main::enableGui(bool status)
      setRealCas2();
      
      XRCCTRL(*this, "BatchConvertButtonXml", wxButton)->Enable(computerConfiguration.useBatchWav_ && !status);
-     XRCCTRL(*this,"MainDirXml", wxChoice)->Enable(status);
+     XRCCTRL(*this,"MainDirXml", wxOwnerDrawnComboBox)->Enable(status);
      XRCCTRL(*this,"MainXmlXml", wxComboBox)->Enable(status);
      XRCCTRL(*this,"XmlButtonXml", wxButton)->Enable(status);
     
