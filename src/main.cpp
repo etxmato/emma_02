@@ -114,6 +114,18 @@ static wxFont* createGuiFont(int fontSize)
         font->SetPointSize(pointSize);
         return font;
     }
+#elif defined(__linux__)
+    // wxGTK resolves wxFONTFAMILY_DEFAULT to the fontconfig generic "Sans" family,
+    // which need not be the desktop UI font used by the XRC wxSYS_DEFAULT_GUI_FONT
+    // controls: on openSUSE Leap 15.6 (wxGTK2) "Sans" is Roboto while the UI font
+    // is Cantarell, so the Panels tab strip and menu bar looked different from the
+    // rest of the GUI. Use the system UI font at its own size (Standard) so menu,
+    // tabs and controls match; Large adds 3 pt. Windows keeps the family-less
+    // 9/12 pt wxFont: its fonts look correct as they are.
+    wxFont* font = new wxFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
+    if (pointSize == 12)
+        font->SetPointSize(font->GetPointSize() + 3);
+    return font;
 #endif
     return new wxFont(pointSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
 }
