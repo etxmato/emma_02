@@ -5761,7 +5761,7 @@ void Computer::startComputer()
         powerOff();
     }
 
-    if (currentComputerConfiguration.hwTapeConfiguration.startOnReset)
+    if (currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
     {
         tapeActivated_ =  p_Main->startCassetteLoad(0);
         if (tapeActivated_)
@@ -7926,7 +7926,7 @@ void Computer::resetPressed()
     if (currentComputerConfiguration.fredVideoConfiguration.defined)
         fredVideoPointer->initPixie();
 
-    if (currentComputerConfiguration.hwTapeConfiguration.startOnReset)
+    if (currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
         startLoad(0, false);
 
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
