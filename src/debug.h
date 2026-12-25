@@ -8,6 +8,19 @@
 
 #include "guidebugger.h"
 
+#if defined(__linux__) && defined(__WXGTK3__)
+// wxWindow::GTKApplyCssStyle is protected in wxGTK and the build machines do
+// not install the GTK development headers, so expose it through a layout-free
+// derived accessor instead of including <gtk/gtk.h>.
+struct wxWindowGtkCssAccess : public wxWindow
+{
+    static void ApplyCssStyle(wxWindow* window, const char* style)
+    {
+        static_cast<wxWindowGtkCssAccess*>(window)->GTKApplyCssStyle(style);
+    }
+};
+#endif
+
 class InsertPointer
 {
 public:
@@ -459,6 +472,10 @@ public:
     void setMemoryType(int id, int setType);
     void memoryDisplaySetGuiSize(int offset);
     void setW2kDebugEditSizes();
+#if defined(__linux__)
+    void setLinuxDebugButtonLabels();
+    void setLinuxDebugEditSizes();
+#endif
     void memoryDisplay();
     Word getAddressMask();
     void DebugDisplayRtcRam();

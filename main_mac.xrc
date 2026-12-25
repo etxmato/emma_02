@@ -1019,16 +1019,16 @@
                                                                                         <label>0 Files selected</label>
                                                                                     </object>
                                                                                 </object>
-                                                                                <object class="sizeritem">
-                                                                                    <flag>wxALIGN_CENTER_VERTICAL|wxTOP</flag>
-                                                                                    <border>0</border>
-                                                                                    <object class="wxStaticText" name="ComputerBottomLeft">
-                                                                                        <size>-1,1</size>
-                                                                                        <label></label>
-                                                                                    </object>
-                                                                                </object>
                                                                             </object>
                                                                         </object>
+                                                                    </object>
+                                                                </object>
+                                                                <object class="sizeritem">
+                                                                    <flag>wxALIGN_RIGHT|wxTOP</flag>
+                                                                    <border>0</border>
+                                                                    <object class="wxStaticText" name="ComputerBottomLeft">
+                                                                        <size>-1,1</size>
+                                                                        <label></label>
                                                                     </object>
                                                                 </object>
                                                             </object>
@@ -1118,6 +1118,14 @@
                                                                                 </font>
                                                                                 <label>Interlace</label>
                                                                                 <checked>0</checked>
+                                                                            </object>
+                                                                        </object>
+                                                                        <object class="sizeritem">
+                                                                            <flag>wxALIGN_CENTER_VERTICAL|wxTOP</flag>
+                                                                            <border>0</border>
+                                                                            <object class="wxStaticText" name="ComputerTopRight">
+                                                                                <size>-1,1</size>
+                                                                                <label></label>
                                                                             </object>
                                                                         </object>
                                                                     </object>

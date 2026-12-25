@@ -855,6 +855,9 @@ void DebugWindow::readDebugConfig()
     XRCCTRL(*this, "ProfilerBitmap", DebugBitmapView)->SetMinSize(wxSize(profilerWidth_, debugAreaHeight(windowInfo.profilerOffset)));
     XRCCTRL(*this, "AssBitmap", DebugBitmapView)->SetMinSize(wxSize(assWidth_, debugAreaHeight(windowInfo.assemblerOffset)));
     setW2kDebugEditSizes();
+#if defined(__linux__)
+    setLinuxDebugEditSizes();
+#endif
     Layout();   // sizers honour SetMinSize only after a layout pass
 
     XRCCTRL(*this, "ProfilerType", wxChoice)->SetSelection(profilerType_);
@@ -15049,6 +15052,104 @@ static void setW2kBorderlessTextCtrlHeights(wxWindow* parent)
         }
         setW2kBorderlessTextCtrlHeights(child);
     }
+}
+#endif
+
+#if defined(__linux__)
+static void setLinuxCompactTextCtrlHeights(wxWindow* parent)
+{
+    wxWindowList& children = parent->GetChildren();
+    for (wxWindowList::compatibility_iterator node = children.GetFirst();
+         node; node = node->GetNext())
+    {
+        wxWindow* child = node->GetData();
+        wxTextCtrl* textCtrl = wxDynamicCast(child, wxTextCtrl);
+        if (textCtrl != NULL &&
+            (textCtrl->GetWindowStyle() & wxNO_BORDER) != 0 &&
+            (textCtrl->GetWindowStyle() & wxTE_MULTILINE) == 0)
+        {
+            wxSize size = textCtrl->GetSize();
+            int textHeight = textCtrl->GetCharHeight();
+            if (size.x > 0 && textHeight >= 4)
+            {
+                // Keep the XRC width. GTK's entry minimum height (theme/CSR)
+                // otherwise stretches the Memory Dump 256-byte grid and the
+                // 1802/Pseudo debugger register, flag and I/O fields to
+                // 29-33 px per row instead of the 22 px seen on Windows, macOS
+                // and Fedora.
+                textCtrl->SetMinSize(wxSize(size.x, textHeight + 3));
+            }
+        }
+        setLinuxCompactTextCtrlHeights(child);
+    }
+}
+
+void DebugWindow::setLinuxDebugEditSizes()
+{
+    wxPanel* pages[3] =
+    {
+        XRCCTRL(*this, "MemoryDump", wxPanel),
+        XRCCTRL(*this, "PanelTrace", wxPanel),
+        XRCCTRL(*this, "PanelChip8", wxPanel)
+    };
+    for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
+    {
+        if (pages[i] != NULL)
+        {
+            setLinuxCompactTextCtrlHeights(pages[i]);
+            pages[i]->Layout();
+        }
+    }
+}
+
+void DebugWindow::setLinuxDebugButtonLabels()
+{
+    // The shared Windows/Linux XRC keeps padding spaces around some Debugger
+    // 1802 button labels so the Windows wxBU_EXACTFIT buttons get the intended
+    // width. Leave those XRC labels untouched and trim only on Linux, where
+    // wxGTK sizes the buttons from the label text. Run this before
+    // defaultGuiSize_ is measured so the default window width uses the compact
+    // trace row, and update the trace page layout so the DebugRight marker
+    // moves with it.
+    wxToggleButton* traceButton = XRCCTRL(*this, "TraceButton", wxToggleButton);
+    if (traceButton != NULL)
+        traceButton->SetLabel("Trace");
+    wxToggleButton* traceTrapButton = XRCCTRL(*this, "TraceTrapButton", wxToggleButton);
+    if (traceTrapButton != NULL)
+        traceTrapButton->SetLabel("Break");
+    wxToggleButton* dmaButton = XRCCTRL(*this, "DmaButton", wxToggleButton);
+    if (dmaButton != NULL)
+        dmaButton->SetLabel("DMA");
+
+    wxWindow* buttons[] =
+    {
+        traceButton,
+        XRCCTRL(*this, "TraceBackButton", wxToggleButton),
+        traceTrapButton,
+        dmaButton,
+        XRCCTRL(*this, "IntButton", wxToggleButton),
+        XRCCTRL(*this, "SyncButton", wxToggleButton),
+        XRCCTRL(*this, "ClearButton", wxButton),
+        XRCCTRL(*this, "DebugRunButton", wxButton)
+    };
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++)
+    {
+        if (buttons[i] == NULL)
+            continue;
+        buttons[i]->InvalidateBestSize();
+#if defined(__WXGTK3__)
+        // wxGTK3 honors wxBU_EXACTFIT in wxButton (Clear/RUN) by zeroing the
+        // button CSS padding, but wxToggleButton ignores it and keeps the GTK
+        // theme padding (~16 px per side). Give the row buttons Windows-like
+        // tight spacing around the text instead of the wide default padding.
+        wxWindowGtkCssAccess::ApplyCssStyle(buttons[i],
+            "button { padding-left: 2px; padding-right: 2px; }");
+#endif
+    }
+
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace != NULL)
+        panelTrace->Layout();
 }
 #endif
 

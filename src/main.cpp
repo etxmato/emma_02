@@ -319,6 +319,7 @@ wxString guiSizers[] =
 {
     "ComputerBottomLeft",
     "ComputerBottomRight",
+    "ComputerTopRight",
     "AssBottomRight",
     "DebugRight",
     "DebugRight2",
@@ -1571,8 +1572,23 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                     line3=inputFile.GetNextLine(); // border line
                     line3.Trim(false);
 
-                    line4=inputFile.GetNextLine(); // object line
+                    line4=inputFile.GetNextLine(); // object or option line
                     line4.Trim(false);
+
+                    // wxFormBuilder emits <option> (proportion) between <border>
+                    // and <object>. Consume it here so the read-ahead below still
+                    // finds the object line and the _12/_14 outputs keep the
+                    // flag, border and option.
+                    wxString optionLine;
+                    bool hasOption = false;
+
+                    if (line4.Left(8) == "<option>")
+                    {
+                        optionLine = line4;
+                        hasOption = true;
+                        line4=inputFile.GetNextLine(); // object line
+                        line4.Trim(false);
+                    }
 
                     markup2 = getMarkup(line4);
 
@@ -1599,12 +1615,23 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                         //        outputApplicationFile14.AddLine("<flag>wxGROW|"+flagLine);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
 
                                 outputFile12.AddLine(line3);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile12.AddLine(optionLine);
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
 
                                 outputFile12.AddLine(line4);
                                 outputFile14.AddLine(line4);
@@ -1616,11 +1643,18 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile11.AddLine(line2);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
                               
                                 outputFile12.AddLine(line2);
                                 outputFile12.AddLine(line3);
+                                if (hasOption)
+                                    outputFile12.AddLine(optionLine);
                                 outputFile12.AddLine(line4);
                                 
                                 line5=inputFile.GetNextLine(); // orient line
@@ -1659,6 +1693,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile14.AddLine(line2);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
                                 outputFile14.AddLine(line4);
                                 outputApplicationFile14.AddLine(line4);
                                 outputFile14.AddLine(line5);
@@ -1672,6 +1711,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile11.AddLine(line2);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
 
@@ -1682,6 +1726,12 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputFile12.AddLine(line3);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile12.AddLine(optionLine);
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
 
                                 outputFile12.AddLine(line4);
                                 outputFile14.AddLine(line4);
@@ -1695,6 +1745,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                        outputApplicationFile11.AddLine(line2);
                        outputFile11.AddLine(line3);
                        outputApplicationFile11.AddLine(line3);
+                       if (hasOption)
+                       {
+                           outputFile11.AddLine(optionLine);
+                           outputApplicationFile11.AddLine(optionLine);
+                       }
                        outputFile11.AddLine(line4);
                        outputApplicationFile11.AddLine(line4);
                     }
@@ -1815,6 +1870,7 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     emmaClosing_ = false;
     guiSizeReapplyPointer = NULL;
     guiSizeReapplyStarted_ = false;
+    guiSizeStartupReapply_ = false;
     
     xmlLoaded_ = false;
     configurationMenuOn_ = false;
@@ -1841,6 +1897,33 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     {
         SetMenuBar(wxXmlResource::Get()->LoadMenuBar("Main_Menu"));
         wxXmlResource::Get()->LoadPanel(this, "Main_GUI");
+#if defined(__linux__)
+        // Trim the Debugger 1802 button labels and apply the compact borderless
+        // field heights before measuring the default GUI size, so the default
+        // width/height reflect the compact Linux Debugger and Memory Dump pages
+        // instead of the taller XRC/GTK metrics.
+        setLinuxDebugButtonLabels();
+        setLinuxDebugEditSizes();
+#endif
+#if defined(__linux__) && defined(__WXGTK3__)
+        // GTK3 default button padding leaves only a few pixels for the 16x16
+        // cassette icons inside the 12,12d bitmap buttons, so the icons render
+        // as thin bars. Use the same tight padding as the Debugger 1802 buttons.
+        const char* casButtons[] =
+        {
+            "CasStopXml", "CasSaveXml", "CasRewindXml", "CasLoadXml",
+            "CasPauseXml", "CasForwardXml", "RealCasLoadXml",
+            "CasStop1Xml", "CasSave1Xml", "CasLoad1Xml",
+            "EjectCasXml", "EjectCas1Xml"
+        };
+        for (size_t i = 0; i < sizeof(casButtons) / sizeof(casButtons[0]); i++)
+        {
+            wxWindow* casButton = FindWindow(XRCID(casButtons[i]));
+            if (casButton != NULL)
+                wxWindowGtkCssAccess::ApplyCssStyle(casButton,
+                    "button { padding-left: 2px; padding-right: 2px; }");
+        }
+#endif
         
         defaultGuiSize_ = getDefaultGuiSize();
         
@@ -1857,6 +1940,13 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         }
 
         this->SetSize(wxSize(windowInfo.mainwX, windowInfo.mainwY));
+#if defined(__linux__)
+        // wxGTK X11 adds the WM title bar height to the frame size after the
+        // first show (_NET_FRAME_EXTENTS). Writing GetSize() back then grows
+        // the saved Window_Size_Y_133 by the title bar height on every start.
+        // Re-apply the configured size once the decorations are known.
+        guiSizeStartupReapply_ = true;
+#endif
     }
 
     updateMemory_ = false;
@@ -2690,6 +2780,17 @@ void Main::windowSizeChanged(wxSizeEvent& WXUNUSED(event))
 #elif defined(__linux__)
 void Main::windowSizeChanged(wxSizeEvent& event)
 {
+    if (guiSizeStartupReapply_)
+    {
+        wxSize current = GetSize();
+        if (current.x != windowInfo.mainwX || current.y != windowInfo.mainwY)
+        {
+            guiSizeStartupReapply_ = false;
+            SetSize(wxSize(windowInfo.mainwX, windowInfo.mainwY));
+            event.Skip();
+            return;
+        }
+    }
     // wxGTK runs the sizer layout during the size event; a synchronous
     // adjustGuiSize() is then overwritten by the sizer (seen on Leap 15.6
     // with wxGTK2, where the Startup Message_Window stayed at its 329x274

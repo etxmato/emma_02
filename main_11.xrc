@@ -977,15 +977,15 @@
 <label>0 Files selected </label>
 </object>
 </object>
+</object>
+</object>
+</object>
+</object>
 <object class="sizeritem">
-<flag>wxALIGN_CENTER_VERTICAL|wxALL</flag>
+<flag>wxALIGN_RIGHT|wxALL</flag>
 <border>0</border>
 <object class="wxStaticText" name="ComputerBottomLeft">
 <label> </label>
-</object>
-</object>
-</object>
-</object>
 </object>
 </object>
 </object>
@@ -1081,6 +1081,14 @@
 </font>
 <label>Interlace</label>
 <checked>0</checked>
+</object>
+</object>
+<object class="sizeritem">
+<flag>wxALIGN_CENTER_VERTICAL|wxTOP</flag>
+<border>0</border>
+<object class="wxStaticText" name="ComputerTopRight">
+<size>-1,1d</size>
+<label> </label>
 </object>
 </object>
 </object>

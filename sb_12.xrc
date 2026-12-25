@@ -198,6 +198,9 @@
 <object class="wxBoxSizer">
 <orient>wxVERTICAL</orient>
 <object class="sizeritem">
+<flag>wxGROW|wxTOP|wxBOTTOM</flag>
+<border>5</border>
+<option>30</option>
 <object class="wxTextCtrl" name="OnlineBM">
 <size>276,-1</size>
 <font>

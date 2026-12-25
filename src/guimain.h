@@ -451,6 +451,7 @@ protected:
     bool guiSizeTimerStarted_;
     wxTimer *guiSizeReapplyPointer;
     bool guiSizeReapplyStarted_;
+    bool guiSizeStartupReapply_;
 
     bool slotLedUpdate_;
     bool statusLedUpdate_;

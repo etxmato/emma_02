@@ -231,7 +231,8 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
     windowInfoFile = distInfo.Id + "_" + fontSizeString + ".ini";
 
     returnValue.suse = false;
-    if (distInfo.Id == "")
+    if (distInfo.Id.IsEmpty() || distInfo.Id.CmpNoCase("opensuse-leap") == 0 ||
+        distInfo.Id.CmpNoCase("opensuse-tumbleweed") == 0)
     {
         distInfo.Id = wxPlatformInfo::Get().GetOperatingSystemDescription();
         

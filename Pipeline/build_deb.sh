@@ -56,6 +56,13 @@ if [ "$ARCH" = "amd64" ]; then BIN="Release_x86"; DEBARCH="amd64";
 else BIN="Release"; DEBARCH="arm64"; fi
 
 [ -x "$SRCROOT/$BIN/emma_02" ] || { echo "missing binary: $SRCROOT/$BIN/emma_02 (build first: make -C $BIN)" >&2; exit 1; }
+# Stale-binary guard (2026-12-24): packaging with --no-build after a GUI/source
+# change ships an old binary against new XRC files, which trips wxStaticCast
+# assertions on wx builds with runtime XRCCTRL type checks (Ubuntu wx 3.2).
+STALE="$({ find "$SRCROOT/src" -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.c' -o -name '*.xrc' \) -newer "$SRCROOT/$BIN/emma_02"; find "$SRCROOT" -maxdepth 1 -type f -name '*.xrc' -newer "$SRCROOT/$BIN/emma_02"; } | head -5)"
+if [ -n "$STALE" ]; then
+  echo "WARNING: $BIN/emma_02 is older than source files: $(echo $STALE | tr '\n' ' ') -- packaging a stale binary (use without --no-build)" >&2
+fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
