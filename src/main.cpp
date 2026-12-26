@@ -1871,6 +1871,7 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     guiSizeReapplyPointer = NULL;
     guiSizeReapplyStarted_ = false;
     guiSizeStartupReapply_ = false;
+    debuggerWidthChecked_ = false;
     
     xmlLoaded_ = false;
     configurationMenuOn_ = false;
@@ -1903,6 +1904,7 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         // width/height reflect the compact Linux Debugger and Memory Dump pages
         // instead of the taller XRC/GTK metrics.
         setLinuxDebugButtonLabels();
+        setLinuxDebugChoiceSizes();
         setLinuxDebugEditSizes();
 #endif
 #if defined(__linux__) && defined(__WXGTK3__)
@@ -6444,7 +6446,44 @@ void Main::guiSizeReapplyTimeout(wxTimerEvent&WXUNUSED(event))
     // Keep the flag set during this pass so adjustGuiSize() does not re-arm the timer.
     adjustGuiSize();
     guiSizeReapplyStarted_ = false;
+#if defined(__linux__)
+    checkLinuxDebuggerWidth();
+#endif
 }
+
+#if defined(__linux__)
+void Main::checkLinuxDebuggerWidth()
+{
+    if (debuggerWidthChecked_)
+        return;
+    debuggerWidthChecked_ = true;
+
+    // The marker based defaultGuiSize() measures the markers relative to their
+    // page panels. wxGTK adds frame and notebook page borders between the frame
+    // and the page (about 18 px on wxGTK2/openSUSE) which the 4 px SizeX margin
+    // does not cover, leaving the Debugger 1802 page slightly too narrow and
+    // squeezing the Clear button. Once the page has been allocated, grow the
+    // frame by the shortfall so the whole page fits. Runs once at startup so a
+    // stale saved window size is corrected as well.
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace == NULL)
+        return;
+    wxSizer* sizer = panelTrace->GetSizer();
+    if (sizer == NULL)
+        return;
+    int required = sizer->CalcMin().x;
+    int actual = panelTrace->GetSize().x;
+    if (required > actual && actual > 0)
+    {
+        wxSize frameSize = GetSize();
+        int newWidth = frameSize.x + (required - actual);
+        windowInfo.mainwX = newWidth;
+        if (defaultGuiSize_.x < newWidth)
+            defaultGuiSize_.x = newWidth;
+        SetSize(newWidth, frameSize.y);
+    }
+}
+#endif
 
 void Main::guiRedrawBarTimeOut(wxTimerEvent&WXUNUSED(event))
 {

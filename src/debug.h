@@ -474,6 +474,7 @@ public:
     void setW2kDebugEditSizes();
 #if defined(__linux__)
     void setLinuxDebugButtonLabels();
+    void setLinuxDebugChoiceSizes();
     void setLinuxDebugEditSizes();
 #endif
     void memoryDisplay();

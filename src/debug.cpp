@@ -15151,6 +15151,48 @@ void DebugWindow::setLinuxDebugButtonLabels()
     if (panelTrace != NULL)
         panelTrace->Layout();
 }
+
+void DebugWindow::setLinuxDebugChoiceSizes()
+{
+    // wxGTK's wxChoice best size carries much more padding and arrow space
+    // than the item text needs (~62 px extra on GTK2, ~40 px on GTK3). That
+    // makes the first three Debugger 1802 grid columns (Log/Reset/Read,
+    // Gen. INT/ADC and D/Rx) far wider than their text. Give the four trap
+    // register/command and memory type choices a minimum width based on the
+    // widest item text plus the GTK arrow/padding, so the columns shrink but
+    // longer selections (CNTR, DSMB, Write) still fit. Run this before
+    // defaultGuiSize_ is measured so the DebugRight marker and the default
+    // window width follow the narrower grid.
+    static const char* choiceIds[] =
+    {
+        "TregRegister",
+        "TrapCommand",
+        "TrapRegister",
+        "TmemType"
+    };
+    for (size_t i = 0; i < sizeof(choiceIds) / sizeof(choiceIds[0]); i++)
+    {
+        wxChoice* choice = XRCCTRL(*this, choiceIds[i], wxChoice);
+        if (choice == NULL)
+            continue;
+        int widest = 0;
+        for (unsigned int j = 0; j < choice->GetCount(); j++)
+        {
+            wxSize extent = choice->GetTextExtent(choice->GetString(j));
+            if (extent.x > widest)
+                widest = extent.x;
+        }
+        int target = widest + 38;
+        if (widest > 0 && target < choice->GetBestSize().x)
+        {
+            choice->SetMinSize(wxSize(target, -1));
+            choice->InvalidateBestSize();
+        }
+    }
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace != NULL)
+        panelTrace->Layout();
+}
 #endif
 
 void DebugWindow::setW2kDebugEditSizes()
