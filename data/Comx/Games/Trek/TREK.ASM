@@ -11235,7 +11235,7 @@ T_TITLE  TEXT    "STAR TREK"
         BYTE    0
 T_SUB    TEXT    "STARSHIP SIMULATOR"
         BYTE    0
-T_BY     TEXT    "(C) 1983 I.GRAY"
+T_BY     TEXT    "BY IAN GRAY '83"
         BYTE    0
 T_M0     TEXT    "0  INSTRUCTIONS"
         BYTE    0
