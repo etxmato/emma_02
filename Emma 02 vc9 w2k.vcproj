@@ -708,6 +708,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\pecomnet.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\pixie.cpp"
 				>
 			</File>
@@ -1157,6 +1161,10 @@
 			</File>
 			<File
 				RelativePath=".\src\panel.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\pecomnet.h"
 				>
 			</File>
 			<File

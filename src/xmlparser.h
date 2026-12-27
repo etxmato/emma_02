@@ -58,6 +58,7 @@ private:
     void parseXml_Scn2671Vt(wxXmlNode &node);
     void parseXml_UartVt(wxXmlNode &node, bool uart16450);
     void parseXml_Printer(wxXmlNode &node, int printerType);
+    void parseXml_PecomNet(wxXmlNode &node);
     void parseXml_SwCassette(wxXmlNode &node);
     void parseXml_HwCassette(wxXmlNode &node);
     void parseXml_Xmodem(wxXmlNode &node);

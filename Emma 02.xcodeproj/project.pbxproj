@@ -12,6 +12,8 @@
 		9903EB892BDAFBE9001FC910 /* guisb.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9903EB872BDAFBDB001FC910 /* guisb.cpp */; };
 		99048D702B76B72E00F2F648 /* cd4536b.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 99048D6F2B76B72000F2F648 /* cd4536b.cpp */; };
 		99048D712B76B72F00F2F648 /* cd4536b.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 99048D6F2B76B72000F2F648 /* cd4536b.cpp */; };
+		99A1B2C22E9A121000F2F648 /* pecomnet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 99A1B2C12E9A120000F2F648 /* pecomnet.cpp */; };
+		99A1B2C32E9A121000F2F648 /* pecomnet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 99A1B2C12E9A120000F2F648 /* pecomnet.cpp */; };
 		99090B0F2118CFD7008B16DA /* FPL-2.syntax in Resources */ = {isa = PBXBuildFile; fileRef = 99090B0E2118CFD7008B16DA /* FPL-2.syntax */; };
 		99090B112118D720008B16DA /* GPL-A_RAM.syntax in Resources */ = {isa = PBXBuildFile; fileRef = 99090B102118D720008B16DA /* GPL-A_RAM.syntax */; };
 		991199441E92ECC30074ADAA /* splash.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 991199421E92ECC30074ADAA /* splash.cpp */; };
@@ -378,6 +380,8 @@
 		9903EB872BDAFBDB001FC910 /* guisb.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = guisb.cpp; path = src/guisb.cpp; sourceTree = "<group>"; };
 		99048D6E2B76B72000F2F648 /* cd4536b.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = cd4536b.h; path = src/cd4536b.h; sourceTree = "<group>"; };
 		99048D6F2B76B72000F2F648 /* cd4536b.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = cd4536b.cpp; path = src/cd4536b.cpp; sourceTree = "<group>"; };
+		99A1B2C02E9A120000F2F648 /* pecomnet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = pecomnet.h; path = src/pecomnet.h; sourceTree = "<group>"; };
+		99A1B2C12E9A120000F2F648 /* pecomnet.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = pecomnet.cpp; path = src/pecomnet.cpp; sourceTree = "<group>"; };
 		99090B0E2118CFD7008B16DA /* FPL-2.syntax */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = "FPL-2.syntax"; sourceTree = "<group>"; };
 		99090B102118D720008B16DA /* GPL-A_RAM.syntax */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = "GPL-A_RAM.syntax"; sourceTree = "<group>"; };
 		9909A2151F2144B200B17E58 /* Emma 02.pjd */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "Emma 02.pjd"; sourceTree = "<group>"; };
@@ -1055,6 +1059,8 @@
 				999DCB7E2F689D960049B922 /* other_config.h */,
 				997647151A61D5EE00FB9B33 /* panel.cpp */,
 				997647161A61D5EE00FB9B33 /* panel.h */,
+				99A1B2C12E9A120000F2F648 /* pecomnet.cpp */,
+				99A1B2C02E9A120000F2F648 /* pecomnet.h */,
 				9976474E1A61D5EE00FB9B33 /* pixie.cpp */,
 				997647621A61D5EE00FB9B33 /* pixie.h */,
 				996C01BB2E74B39E0082E008 /* pixie_config.cpp */,
@@ -1404,6 +1410,7 @@
 				99E0418D2A22955000146D04 /* wxcurl_ftp.cpp in Sources */,
 				997648071A61D5EF00FB9B33 /* keyboard.cpp in Sources */,
 				99048D702B76B72E00F2F648 /* cd4536b.cpp in Sources */,
+				99A1B2C22E9A121000F2F648 /* pecomnet.cpp in Sources */,
 				997647CE1A61D5EF00FB9B33 /* video.cpp in Sources */,
 				997647BE1A61D5EE00FB9B33 /* guimain.cpp in Sources */,
 				997647D61A61D5EF00FB9B33 /* Sync_Audio.cpp in Sources */,
@@ -1519,6 +1526,7 @@
 				99F37E69285D1D9200C57417 /* keyboard.cpp in Sources */,
 				99F37E6A285D1D9200C57417 /* video.cpp in Sources */,
 				99048D712B76B72F00F2F648 /* cd4536b.cpp in Sources */,
+				99A1B2C32E9A121000F2F648 /* pecomnet.cpp in Sources */,
 				99F37E6B285D1D9200C57417 /* guimain.cpp in Sources */,
 				99F37E6D285D1D9200C57417 /* Sync_Audio.cpp in Sources */,
 				99F37E70285D1D9200C57417 /* wxcurl_http.cpp in Sources */,

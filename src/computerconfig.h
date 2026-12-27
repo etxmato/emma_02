@@ -223,6 +223,8 @@ enum
     INFO_VISICOM_BUILD_IN_GAME,
     INFO_SET_PSEUDO_AM4KBAS2020,
     INFO_SET_PSEUDO_AM4KBAS1978,
+    INFO_START_NET,
+    INFO_STOP_NET,
 };
 
 class WriteAddress
@@ -1174,6 +1176,16 @@ public:
     EfFlag ef;
 };
 
+// Pecom 64 network file server (PecomNet) configuration:
+class PecomNetConfiguration : public IoGroupDefineConfiguration
+{
+public:
+    EfFlag ef;            // EF line driven by the server (Pecom RX line), registered on ioGroupVector
+    wxString dirname;     // server root directory (default "PecomFiles")
+    wxString lockfile;    // lock file name inside dirname (default ".pecom_locks.json")
+    wxString printlog;    // PRINT/LPRINT/LLIST capture file (empty = off)
+};
+
 class CentronicsPrinterConfiguration : public IoGroupDefineConfiguration
 {
 public:
@@ -2002,6 +2014,9 @@ public:
     CentronicsPrinterConfiguration centronicsPrinterConfiguration;
     ThermalPrinterConfiguration thermalPrinterConfiguration;
     Cdp1851PrinterConfiguration cdp1851PrinterConfiguration;
+    
+    // Pecom 64 network file server configuration:
+    PecomNetConfiguration pecomNetConfiguration;
     
     // Memory configurations:
     MemoryMapperConfiguration memoryMapperConfiguration;

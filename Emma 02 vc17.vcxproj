@@ -560,6 +560,7 @@
     <ClCompile Include="src\keybmatrix.cpp" />
     <ClCompile Include="src\keypadfred.cpp" />
     <ClCompile Include="src\panel.cpp" />
+    <ClCompile Include="src\pecomnet.cpp" />
     <ClCompile Include="src\rtc.cpp" />
     <ClCompile Include="src\sn76430n.cpp" />
     <ClCompile Include="src\statusbar.cpp" />
@@ -674,6 +675,7 @@
     <ClInclude Include="src\keybmatrix.h" />
     <ClInclude Include="src\keypadfred.h" />
     <ClInclude Include="src\panel.h" />
+    <ClInclude Include="src\pecomnet.h" />
     <ClInclude Include="src\rtc.h" />
     <ClInclude Include="src\sn76430n.h" />
     <ClInclude Include="src\statusbar.h" />

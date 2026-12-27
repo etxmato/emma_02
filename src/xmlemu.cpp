@@ -710,6 +710,11 @@ Computer::~Computer()
         delete p_PrinterThermal;
         p_PrinterThermal = NULL;
     }
+    if (currentComputerConfiguration.pecomNetConfiguration.defined)
+    {
+        delete p_PecomNet;
+        p_PecomNet = NULL;
+    }
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
     {
@@ -1484,6 +1489,7 @@ void Computer::resetComputer()
     nvramWriteProtected_ = currentComputerConfiguration.nvRamMpConfiguration.defined;
 
     printerStatus_ = PRIDLE;
+    pecomNetQ_ = false;
     batchInProgress_ = false;
 
     if (currentComputerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_CV)
@@ -1684,6 +1690,47 @@ Byte Computer::ef(int flag)
                 return true;
             else
                 return cassetteEf_;
+        break;
+
+        case PECOM_NET_EF:
+        {
+            int efValue;
+            if (p_PecomNet == NULL)
+                efValue = cassetteEf_;
+            else if (p_PecomNet->isLineActive())
+                efValue = p_PecomNet->ef();
+            else if ((isLoading() || isSaving()) && currentComputerConfiguration.swTapeConfiguration.defined)
+            {
+                if (tapeFinished_ > 0)
+                {
+                    if ((tapeFinished_ & 0xff) == 0)
+                        cassetteEf_ = !cassetteEf_;
+                    tapeFinished_--;
+                    if (tapeFinished_ == 0)
+                        cassetteEf_ = 0;
+                }
+                efValue = cassetteEf_;
+            }
+            else
+                efValue = p_PecomNet->ef();
+
+#if PECOM_NET_DEBUG
+            if (p_PecomNet != NULL)
+            {
+                static int lastNetEf = -1;
+                static int netEfChanges = 0;
+                if (efValue != lastNetEf && netEfChanges < 200)
+                {
+                    wxString message;
+                    message.Printf("PecomNet: EF%u (PECOM_NET_EF, group %d, q %d) = %d", (unsigned int)flag, (int)ioGroup_, (int)qState_, efValue);
+                    p_Main->guiShowTextMessage(message);
+                    lastNetEf = efValue;
+                    netEfChanges++;
+                }
+            }
+#endif
+            return efValue;
+        }
         break;
 
         case CENTRONICS_PRINTER_EF:
@@ -2429,7 +2476,27 @@ void Computer::out(Byte port, Word address, Byte value)
     if (currentComputerConfiguration.ioGroupConfiguration.defined)
     {
         if  (currentComputerConfiguration.ioGroupConfiguration.output.portNumber[0] == port)
+        {
+#if PECOM_NET_DEBUG
+            int oldIoGroup = ioGroup_;
+#endif
             ioGroup_ = value & currentComputerConfiguration.ioGroupConfiguration.output.mask;
+#if PECOM_NET_DEBUG
+            if (currentComputerConfiguration.pecomNetConfiguration.defined && p_PecomNet != NULL && ioGroup_ != oldIoGroup)
+            {
+                static int outLogCount = 0;
+                if (outLogCount < 100)
+                {
+                    wxString message;
+                    message.Printf("PecomNet: OUT %d=0x%02X -> ioGroup=%d", (int)port, (int)value, (int)ioGroup_);
+                    p_Main->guiShowTextMessage(message);
+                }
+                outLogCount++;
+                if (outLogCount == 100)
+                    p_Main->guiShowTextMessage("PecomNet: (further ioGroup change messages suppressed)");
+            }
+#endif
+        }
     }
 
     if (currentComputerConfiguration.bootstrapConfiguration.defined)
@@ -3281,6 +3348,9 @@ void Computer::setClockRate(double clock)
 
 void Computer::printOutPecom(int q)
 {
+    if (pecomNetQ_)
+        return;
+
     if (!currentComputerConfiguration.qSerialPrinterConfiguration.defined)
         return;
     
@@ -3514,6 +3584,11 @@ void Computer::cycle(int type)
 
         case RTC_CYCLE:
             cycleRtcCdp1879(systemTime_, xmlComputerTime_);
+        break;
+
+        case PECOM_NET_CYCLE:
+            if (p_PecomNet != NULL)
+                p_PecomNet->cycle();
         break;
 
         case MDU_CYCLE:
@@ -4080,6 +4155,10 @@ void Computer::autoBoot()
 
 void Computer::switchQ(int value)
 {
+    pecomNetQ_ = false;
+    if (currentComputerConfiguration.pecomNetConfiguration.defined && p_PecomNet != NULL)
+        pecomNetQ_ = p_PecomNet->switchQ(value, instructionAddress_);
+
     if (qState_ != value)
     {
         if (currentComputerConfiguration.statusBarType == STATUSBAR_VIP2)
@@ -5553,6 +5632,7 @@ void Computer::startComputer()
 
     configureTapeExtensions(); // tape extensions need to be defined first so tape EF can be overwritten by other EF functions
     configurePrinterExtensions(); // printer extensions need to be defined second so printer EF can be overwritten by other EF functions
+    configurePecomNet(); // Pecom network extensions need to be defined after printer/cassette so the network EF can overwrite them while in network mode
     configureExtensions();
     configureVideoExtensions();
     configureV1870Extension();
@@ -8967,6 +9047,15 @@ void Computer::configureSoundExtensions()
     }
 }
 
+void Computer::configurePecomNet()
+{
+    if (currentComputerConfiguration.pecomNetConfiguration.defined)
+    {
+        p_PecomNet = new PecomNet();
+        p_PecomNet->configure(currentComputerConfiguration.pecomNetConfiguration, computerClockSpeed_);
+    }
+}
+
 void Computer::configureTapeExtensions()
 {
     if (currentComputerConfiguration.swTapeConfiguration.defined)
@@ -9878,6 +9967,14 @@ void Computer::executeFunction(int function, Word additionalAddress)
             
         case INFO_STOP_MODEM:
             p_Main->stopAutoTerminal();
+        break;
+
+        case INFO_START_NET:
+            p_Main->startNet();
+        break;
+
+        case INFO_STOP_NET:
+            p_Main->stopNet();
         break;
 
         case INFO_CORRECT_CAPS:

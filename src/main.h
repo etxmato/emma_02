@@ -1657,5 +1657,6 @@ EXT Printer *p_PrinterParallel;
 EXT Printer *p_PrinterSerial;
 EXT Printer *p_PrinterThermal;
 EXT Printer *p_Printer;
+EXT PecomNet *p_PecomNet;
 EXT wxPrintData *PrintDataPointer;
 EXT wxPageSetupDialogData *p_PageSetupData;

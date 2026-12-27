@@ -68,6 +68,7 @@ CPP_SRCS += \
 ../src/network.cpp \
 ../src/other_config.cpp \
 ../src/panel.cpp \
+../src/pecomnet.cpp \
 ../src/pixie.cpp \
 ../src/pixie_config.cpp \
 ../src/portext.cpp \
@@ -187,6 +188,7 @@ OBJS += \
 ./src/network.o \
 ./src/other_config.o \
 ./src/panel.o \
+./src/pecomnet.o \
 ./src/pixie.o \
 ./src/pixie_config.o \
 ./src/portext.o \
@@ -298,6 +300,7 @@ CPP_DEPS += \
 ./src/network.d \
 ./src/other_config.d \
 ./src/panel.d \
+./src/pecomnet.d \
 ./src/pixie.d \
 ./src/pixie_config.d \
 ./src/portext.d \

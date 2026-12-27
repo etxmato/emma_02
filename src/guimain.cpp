@@ -148,6 +148,7 @@ GuiMain::GuiMain(const wxString& title, const wxPoint& pos, const wxSize& size, 
 
     tapeState_ = TAPE_STOP;
     turboOn_ = false;
+    netTurboActive_ = false;
     oldXmlFileName_ = "";
     batchConvertActive_ = false;
 }
@@ -2602,7 +2603,7 @@ void GuiMain::setRealCas()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
     if (computerConfiguration.realCassetteLoad_)
     {
@@ -2669,7 +2670,7 @@ void GuiMain::setRealCas2()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
     if (computerConfiguration.realCassetteLoad_)
     {
@@ -2720,7 +2721,7 @@ void GuiMain::setRealCasOff()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
 #if defined(__WXMSW__)
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapLabel(realCasOffBitmap);
@@ -2999,6 +3000,21 @@ void GuiMain::startYsTerminalSave(int protocol)
     p_Computer->terminalYsSave(filePath, protocol);
 }
 
+void GuiMain::startNet()
+{
+    if (computerConfiguration.autoCassetteLoad_)
+    {
+        turboOn();
+        netTurboActive_ = turboOn_;
+    }
+}
+
+void GuiMain::stopNet()
+{
+    if (netTurboActive_)
+        turboOff();
+}
+
 void GuiMain::turboOn()
 {
     if (turboOn_)
@@ -3026,6 +3042,7 @@ void GuiMain::turboOn()
 
 void GuiMain::turboOff()
 {
+    netTurboActive_ = false;
     if (!turboOn_)  return;
     if (computerConfiguration.turbo_)
     {

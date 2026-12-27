@@ -294,6 +294,8 @@ public:
     void stopAutoTerminal();
     void stopTerminal();
     void startYsTerminalSave(int protocol);
+    void startNet();
+    void stopNet();
     void turboOn();
     void turboOff();
     void enableStartButtonGui(bool status);
@@ -501,6 +503,7 @@ protected:
     wxBitmap recPressedBitmap;
 
     bool turboOn_;
+    bool netTurboActive_;
 
 private:
     wxBitmap realCasOffBitmap;

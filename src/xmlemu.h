@@ -30,6 +30,7 @@
 #include "keyblatch.h"
 #include "keybmatrix.h"
 #include "printer.h"
+#include "pecomnet.h"
 #include "keypad.h"
 #include "joycard.h"
 #include "usb.h"
@@ -245,6 +246,7 @@ public:
     void configureKeyboardExtensions();
     void configureDiskExtensions();
     void configurePrinterExtensions();
+    void configurePecomNet();
     void configureSoundExtensions();
     void configureTapeExtensions();
     void configureCdp1863();
@@ -627,6 +629,7 @@ private:
     int printerStatus_;
     int printBit_;
     int printValue_;
+    bool pecomNetQ_;
 
     bool ramGroupAtV1870_;
     bool visRunning_;

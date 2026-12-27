@@ -1103,6 +1103,10 @@ enum
     TAPE_CV_WRITE_DATA_OUT,
     TAPE_CV_READ_DATA_IN,
 
+    // Pecom 64 network file server I/O
+    PECOM_NET_EF,
+    PECOM_NET_CYCLE,
+
     // MDU I/O
     MDU_X,
     MDU_Y,
@@ -1257,6 +1261,7 @@ enum
     CYCLE_TYPE_RTC,
     CYCLE_TYPE_MDU,
     CYCLE_TYPE_TIMER,
+    CYCLE_TYPE_PECOM_NET,
     CYCLE_TYPE_MAX,
 };
 

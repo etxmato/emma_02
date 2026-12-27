@@ -26,6 +26,7 @@
 #include "xrc_compat.h"
 #include "wx/spinctrl.h"
 #include "wx/statbox.h"
+#include "wx/filefn.h"
 
 #include "main.h"
 #include "xmlparser.h"
@@ -203,6 +204,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         "scn2671",
         "ad_convertor",
         "ami_int_controller",
+        "pecomnet",
         "debugger",
         "comment",
         "undefined"
@@ -255,6 +257,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         TAG_SCN2671,
         TAG_AD_CONVERTOR,
         TAG_AMI_INT_CONTROLLER,
+        TAG_PECOMNET,
         TAG_DEBUGGER,
         TAG_COMMENT,
         TAG_UNDEFINED
@@ -485,6 +488,12 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.serialPrinterConfiguration.defined = false;
     computerConfiguration.thermalPrinterConfiguration.defined = false;
     computerConfiguration.qSerialPrinterConfiguration.defined = false;
+    computerConfiguration.pecomNetConfiguration.defined = false;
+    computerConfiguration.pecomNetConfiguration.ioGroupVector.clear();
+    computerConfiguration.pecomNetConfiguration.ef = init_EfFlag();
+    computerConfiguration.pecomNetConfiguration.dirname = "PecomFiles";
+    computerConfiguration.pecomNetConfiguration.lockfile = ".pecom_locks.json";
+    computerConfiguration.pecomNetConfiguration.printlog = "";
     computerConfiguration.cdp1851PrinterConfiguration.defined = false;
     computerConfiguration.cdp1851PrinterConfiguration.busyCycleTime = 10;
     computerConfiguration.cdp1851PrinterConfiguration.ackCycleTime = 0.5;
@@ -996,6 +1005,10 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
 
             case TAG_AMI_INT_CONTROLLER:
                 parseXml_AmiIntController (*child);
+            break;
+
+            case TAG_PECOMNET:
+                parseXml_PecomNet (*child);
             break;
 
             case TAG_KEYPAD:
@@ -1834,6 +1847,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
         "vis_buildin_game",
         "set_pseudo_am4kbas2020",
         "set_pseudo_am4kbas1978",
+        "start_net",
+        "stop_net",
         "comment",
         "undefined"
     };
@@ -1888,6 +1903,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
         TAG_VISICOM_BUILD_IN_GAME,
         TAG_SET_PSEUDO_AM4KBAS2020,
         TAG_SET_PSEUDO_AM4KBAS1978,
+        TAG_START_NET,
+        TAG_STOP_NET,
         TAG_COMMENT,
         TAG_UNDEFINED,
     };
@@ -2018,6 +2035,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
             case TAG_VISICOM_BUILD_IN_GAME:
             case TAG_SET_PSEUDO_AM4KBAS2020:
             case TAG_SET_PSEUDO_AM4KBAS1978:
+            case TAG_START_NET:
+            case TAG_STOP_NET:
                 newInfo.type = tagTypeInt-TAG_RESET_STATE;
 
                 newInfo.additionalAddress = getHexDec(child->GetAttribute("info", wxEmptyString));
@@ -8912,6 +8931,100 @@ void XmlParser::parseXml_Printer(wxXmlNode &node, int printerType)
                     computerConfiguration.serialPrinterConfiguration.parity = PRINTER_PARITY_ODD;
                 if (child->GetNodeContent() == "even")
                     computerConfiguration.serialPrinterConfiguration.parity = PRINTER_PARITY_EVEN;
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+}
+
+void XmlParser::parseXml_PecomNet(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "iogroup",
+        "ef",
+        "dirname",
+        "lockfile",
+        "printlog",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_IOGROUP,
+        TAG_EF,
+        TAG_DIRNAME,
+        TAG_LOCKFILE,
+        TAG_PRINTLOG,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+
+    int tagTypeInt, ioValue;
+    wxString iogroup;
+    size_t ioGroupNumber = 0;
+
+    computerConfiguration.pecomNetConfiguration.defined = true;
+    computerConfiguration.pecomNetConfiguration.ioGroupVector.clear();
+    computerConfiguration.pecomNetConfiguration.ef = init_EfFlag();
+    computerConfiguration.pecomNetConfiguration.dirname = "PecomFiles";
+    computerConfiguration.pecomNetConfiguration.lockfile = ".pecom_locks.json";
+    computerConfiguration.pecomNetConfiguration.printlog = "";
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+
+        switch (tagTypeInt)
+        {
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    ioValue = (int)getNextHexDec(&iogroup) & 0xff;
+                    computerConfiguration.pecomNetConfiguration.ioGroupVector.resize(ioGroupNumber+1);
+                    computerConfiguration.pecomNetConfiguration.ioGroupVector[ioGroupNumber++] = ioValue;
+                }
+            break;
+
+            case TAG_EF:
+                computerConfiguration.pecomNetConfiguration.ef = parseXml_EfFlag(*child, PECOM_NET_EF);
+            break;
+
+            case TAG_DIRNAME:
+                if (wxIsAbsolutePath(child->GetNodeContent()))
+                    computerConfiguration.pecomNetConfiguration.dirname = child->GetNodeContent();
+                else
+                {
+                    wxString pecomNetDir = dataDir_ + child->GetNodeContent();
+                    if (pecomNetDir.Right(1) != pathSeparator_)
+                        pecomNetDir += pathSeparator_;
+                    computerConfiguration.pecomNetConfiguration.dirname = pecomNetDir;
+                }
+            break;
+
+            case TAG_LOCKFILE:
+                computerConfiguration.pecomNetConfiguration.lockfile = child->GetNodeContent();
+            break;
+
+            case TAG_PRINTLOG:
+                computerConfiguration.pecomNetConfiguration.printlog = child->GetNodeContent();
             break;
 
             case TAG_COMMENT:
