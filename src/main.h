@@ -1353,6 +1353,9 @@ public:
     wxSize getDefaultGuiSize();
     void windowSizeChanged(wxSizeEvent& event);
     void adjustGuiSize();
+#if defined(__linux__)
+    void checkLinuxDebuggerWidth();
+#endif
     void pageSetup();
     void onClose(wxCloseEvent&event );
 
@@ -1585,6 +1588,7 @@ private:
 
     bool emuClosing_;
     bool emmaClosing_;
+    bool debuggerWidthChecked_;
     int bass_;
     int treble_;
 
