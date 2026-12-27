@@ -1,0 +1,146 @@
+README.1ST - STELLAR AND LTOS 0.6 FOR THE RCA COSMAC 1802
+=========================================================
+
+The best parts, and what to type to see each one.
+
+Suppose your 1802 had a disk, a Unix-style shell, a C compiler that runs
+on the chip itself, and four programs going at once. That is what this
+package is. It was written for the Elf 2000 (the "Elf2K"): an 1802, a chip
+from 1976, at 2 to 3 MHz, with 32 KB of RAM and a CompactFlash card.
+
+  LTOS     a disk operating system. The kernel is under 11 KB of 1802
+           code, and everything else is a program on the card.
+  STELLAR  a virtual machine in 12 KB of firmware, written by hand in
+           hex. It adds what the 1802 lacks (call and return, stacks,
+           multiply, divide), and runs four programs at the same time.
+
+TRY IT NOW, WITH NOTHING TO INSTALL:   https://stellar-1802.dev/ltos
+The real LTOS boots there in your browser, on an emulated 1802. Click the
+terminal and type any of the lines below. Esc leaves nearly everything.
+
+
+1. SEE INSIDE THE CHIP                                               XRAY
+-------------------------------------------------------------------------
+If you try only one thing, try this. XRAY runs a program in slow motion
+and shows the inside of the 1802: all sixteen registers, D and DF, P and
+X, the ALU, and each byte on its way to or from memory. Every
+instruction is explained in words, with the numbers it is using.
+
+    XRAY            the menu: nine lessons, and an empty 1802 to fill
+    XRAY 9          Lesson 9 shows "6 x 7" on a chip that cannot multiply
+
+Space goes on one beat, B goes BACK one, R runs. Press N in the menu to
+type in your own bytes. On a real Elf2K, its switches and IN button work
+in XRAY too, and the O key brings in the lights and Q.
+
+
+2. COMPILE C ON THE 1802, INTO 1802 CODE                         CC, ASM
+-------------------------------------------------------------------------
+This is not a cross-compiler. The compiler and the assembler both run on
+the 1802, and what comes out is real 1802 machine code.
+
+    TYPE /SRC/MEMV.C      the source: 48 lines
+    CC /SRC/MEMV          C into 1,503 lines of 1802 assembly
+    ASM /SRC/MEMV         the assembly into a 2,100-byte program
+    /SRC/MEMV             run it
+
+Read MEMV.ASM in the middle to see what the compiler made of each line.
+ASM takes ordinary 1802 source, so you can also write your own. There is
+MAKE, a debugger (DBG), and IDE, a screen to edit, build and run from.
+
+
+3. FOUR PROGRAMS AT ONCE, ON ONE 1802                            STELLAR
+-------------------------------------------------------------------------
+STELLAR shares the chip between four virtual machines, each with its own
+registers, stacks and program. They can watch, signal and stop each
+other. You can see it happen:
+
+    MAZERACE        one VM builds a maze, two others race through it
+    ORBIT           fly Apollo 7 to orbit and home, on three VMs
+    MANDEL4         the Mandelbrot set, all four VMs drawing
+                    (on the Emma 02 card, not the web one)
+
+The website goes further: it shows a VM's memory live as it runs, and
+lets you step through a program one command at a time.
+
+
+4. A REAL SHELL                                           PIPES, SCRIPTS
+-------------------------------------------------------------------------
+New in 0.6: pipes. With GREP, SORT, SED, AWK, TR, UNIQ and WC on the
+card, an 1802 prompt starts to feel like Unix.
+
+    DIR /BIN | GREP PRG | WC
+    DIR /BIN | GREP PRG | AWK '$3 > 9000 { print $1, $3 }'
+    DEMO            a script: loops, functions, $(command)
+
+The second line lists every command bigger than 9,000 bytes. AWK here
+is itself about 13 KB of 1802 code.
+
+
+5. ZORK, AND GAMES MADE FOR THE 1802
+-------------------------------------------------------------------------
+    ZPLAY /GAMES/ZORK1      all of Zork I, on a Z-machine in 1802 code
+    COSMO                   a platform game: run, jump, coins
+    DESCEND                 a dungeon crawl, ten levels down
+    GALAXIA                 a Galaxian-style shooter, on STELLAR
+
+Zork II and III are there too. SAVE keeps your place on the card.
+
+
+6. WORK YOU COULD REALLY DO ON IT
+-------------------------------------------------------------------------
+    LTWRITER /DOCS/CHRISTMS.TXT    a word processor: undo, outlines, and
+                                   a 45,000-word spelling check (Alt-S)
+    LTCALC                         a spreadsheet: formulas, CSV in and out
+    LC                             a two-pane file manager
+    LTPLAN                         a real project planning app
+    SNAP                           Document versioning
+
+The card is plain FAT16. Take it out, put it in a PC, Mac or Linux
+machine, and your files are simply there.
+
+
+7. PROGRAMMING
+-------------------------------------------------------------------------
+    TINY C                         a powerful enough C implementation
+    Shell programming              Use shell commands on the 1802
+    Awk and Awk2C                  Write and run awk code
+    RCBASIC                        The actual RCBASIC language
+
+
+WHAT TO EXPECT
+-------------------------------------------------------------------------
+It is still an 1802, and part of the fun is seeing how far it goes.
+
+  * LTOS runs one program at a time. Running four at once is STELLAR's
+    job. A pipe runs its commands in turn, through hidden files.
+  * At real speed, the C example above takes about 2 1/2 minutes to
+    build. The website starts at 10 times real speed; choose Elf2K there
+    to feel the real machine.
+  * The voice sounds like an old toy.
+
+
+GET IT
+-------------------------------------------------------------------------
+All of it is at https://stellar-1802.dev/ltos
+
+  No hardware      LTOS-for-Emma02.zip: a card and settings for the
+                   Emma 02 emulator (version 2.00 or later).
+  An Elf 2000      Elf2K-Card-Tool.zip: sets up a CompactFlash card over
+                   the serial port, from a Mac, Windows or Linux. You
+                   need the Disk/UART/RTC card. FORMATTING ERASES THE
+                   CARD, so start with a spare one.
+  The source       LTOS-source.zip, or github.com/craigled/STELLAR
+  Another 1802     Not ready-made. LTOS/DESIGN.md, part 18, lists what
+                   to change for another board with a CF card.
+
+It is free software under the GNU GPL, version 3 or later. A few parts
+have their own terms: Rc/Basic is Mike Riley's, and the text adventures
+have theirs in LTOS/stories/README.TXT. Programs you compile are yours.
+
+Once you are in:  HELP lists every command, MAN lists the manuals, and
+TYPE /ABOUT.TXT is the tour of the card.
+
+Start with XRAY 9 and press R.
+
+                                                        Craig Ledbetter

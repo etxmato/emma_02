@@ -1,6 +1,6 @@
 LTOS for Emma 02
 ================
-LTOS 0.5 (with STELLAR V0061.37) on a CompactFlash card image, for the COSMAC Elf 2000 in Emma 02 V2.00.
+LTOS 0.6 (with STELLAR V0061.37) on a CompactFlash card image, for the COSMAC Elf 2000 in Emma 02 V2.00.
 Older versions of Emma 02 start the card but stop at "LTOS: loading the kernel ?? FAILED (read/sum)":
 update Emma 02 to V2.00 (Help, About Emma 02 shows the version).
 
@@ -25,3 +25,5 @@ Delete any hidden files the computer leaves there before you unmount it.
 More: https://stellar-1802.dev
 
 LTOS, STELLAR and Stellar C are free software under GPL-3.0-or-later: see LICENSE.txt.
+RCBASIC (Mike Riley's Rc/Basic Level II) keeps its author's own terms, not the GPL: see RCBASIC-LICENSE.txt
+(on the card: /RCBASIC.TXT).
