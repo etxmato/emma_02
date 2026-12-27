@@ -1247,8 +1247,8 @@ void GuiMain::onDataSaveButton(wxCommandEvent& WXUNUSED(event) )
             buffer [0] = 5;
             buffer [1] = computerConfiguration.basicConfiguration.pLoadSaveName[0];
             buffer [2] = computerConfiguration.basicConfiguration.pLoadSaveName[1];
-            buffer [3] = (dataLength >> 8) &0xff;
-            buffer [4] = dataLength &0xff;
+            buffer [3] = computerConfiguration.basicConfiguration.pLoadSaveName[2];
+            buffer [4] = computerConfiguration.basicConfiguration.pLoadSaveName[3];
             buffer [5] = (arrayLength >> 8) &0xff;
             buffer [6] = arrayLength &0xff;
             address = arrayStart;

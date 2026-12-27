@@ -49,6 +49,64 @@ static wxString addSlash(const wxString &path)
     return path;
 }
 
+static bool isPecomFileName(const wxString &path)
+{
+    return path.Right(6).Upper() == ".PECOM";
+}
+
+// Map a Pecom file name to its disk name. A name ending in ".pecom" (or the 3-char ".pec"
+// extension the Pecom name parser can carry) is stored with a lowercase ".pecom" extension;
+// any other name is used as-is.
+static bool pecomDiskName(const wxString &filename, wxString &diskName)
+{
+    int dot = filename.Find('.', true);
+    if (dot != wxNOT_FOUND)
+    {
+        wxString stem = filename.Left(dot);
+        wxString ext = filename.Mid(dot + 1).Upper();
+        if (ext == "PECOM" || ext == "PEC")
+        {
+            diskName = stem + ".pecom";
+            return true;
+        }
+    }
+    diskName = filename;
+    return false;
+}
+
+// Size of the emulator .pecom header, following the file types handled by GuiMain::pload().
+static size_t pecomHeaderLength(const std::vector<Byte> &file)
+{
+    if (file.empty())
+        return 0;
+
+    size_t length;
+    switch (file[0])
+    {
+        case 1:                 // machine code LOAD: start/end/exec addresses
+            length = 11;
+        break;
+
+        case 2:                 // regular LOAD
+        case 3:                 // F&M BASIC LOAD
+        case 6:                 // new regular LOAD
+            length = 15;
+        break;
+
+        case 4:                 // old, incorrect data only LOAD
+            length = 5;
+        break;
+
+        case 5:                 // data only LOAD
+            length = 7;
+        break;
+
+        default:
+            return 0;
+    }
+    return (file.size() >= length) ? length : 0;
+}
+
 // All PecomNet callbacks (switchQ, cycle, receivedByte, ...) run on the emulation thread.
 // The message window must only be modified on the GUI thread: calling AppendText from the
 // emulation thread races with AppKit's text checking and crashes in NSTextCheckingController.
@@ -96,6 +154,7 @@ PecomNet::PecomNet()
     rxRemaining_ = 0;
     loggedIn_ = false;
     msgEnabled_ = true;
+    writeMode_ = 0;
     writeTotalLen_ = 0;
     locksRlock_ = false;
     locksPlock_ = false;
@@ -684,7 +743,26 @@ void PecomNet::handleRead(const std::vector<Byte> &hdr)
         return;
     }
 
-    message.Printf("PecomNet: READ/%s%s '%s' (%d B)", modeName(modeFlag).c_str(), channelInfo.c_str(), filename.c_str(), (int)data.size());
+    size_t headerLength = 0;
+    if (isPecomFileName(path))
+    {
+        headerLength = pecomHeaderLength(data);
+        if (headerLength > 0)
+            data.erase(data.begin(), data.begin() + headerLength);
+    }
+
+    if (data.empty())
+    {
+        message.Printf("PecomNet: READ/%s%s '%s' -> empty", modeName(modeFlag).c_str(), channelInfo.c_str(), filename.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    if (headerLength > 0)
+        message.Printf("PecomNet: READ/%s%s '%s' (%d B, skipped %d B .pecom header)", modeName(modeFlag).c_str(), channelInfo.c_str(), filename.c_str(), (int)data.size(), (int)headerLength);
+    else
+        message.Printf("PecomNet: READ/%s%s '%s' (%d B)", modeName(modeFlag).c_str(), channelInfo.c_str(), filename.c_str(), (int)data.size());
     pecomMessage(message);
 
     // Editor (0x03) needs time to prepare memory; BASIC/MONITOR only a short pause.
@@ -711,6 +789,7 @@ void PecomNet::handleWrite(const std::vector<Byte> &hdr)
     }
 
     writeFilename_ = filename;
+    writeMode_ = modeFlag;
     writeTotalLen_ = totalLen;
     rxFrame_.clear();
     rxMode_ = PECOM_RX_WRITE;
@@ -757,16 +836,22 @@ void PecomNet::processWriteData()
         fileData.assign(payload.begin() + 1, payload.end());
 
     wxString existing = resolveFile(writeFilename_, -1);
-    wxString outPath = existing.IsEmpty() ? rootDir_ + writeFilename_ : existing;
+    wxString diskName;
+    bool isPecom = pecomDiskName(writeFilename_, diskName);
+    wxString outPath = existing.IsEmpty() ? rootDir_ + diskName : existing;
+
+    std::vector<Byte> saveData = fileData;
+    if (isPecom)
+        saveData = pecomAddHeader(fileData, writeMode_);
 
     bool written = false;
     wxFFile file(outPath, "wb");
     if (file.IsOpened())
     {
-        if (fileData.empty())
+        if (saveData.empty())
             written = true;
         else
-            written = (file.Write(fileData.data(), fileData.size()) == fileData.size());
+            written = (file.Write(saveData.data(), saveData.size()) == saveData.size());
     }
 
     wxString message;
@@ -778,9 +863,58 @@ void PecomNet::processWriteData()
         return;
     }
 
-    message.Printf("PecomNet: WRITE saved '%s' (%d B)", outPath.c_str(), (int)fileData.size());
+    if (saveData.size() != fileData.size())
+        message.Printf("PecomNet: WRITE saved '%s' (%d B payload, %d B with .pecom header)", outPath.c_str(), (int)fileData.size(), (int)saveData.size());
+    else
+        message.Printf("PecomNet: WRITE saved '%s' (%d B)", outPath.c_str(), (int)saveData.size());
     pecomMessage(message);
     sendAck();
+}
+
+std::vector<Byte> PecomNet::pecomAddHeader(const std::vector<Byte> &data, Byte mode)
+{
+    if (mode != 0x01 && mode != 0x81)
+        return data;
+
+    ComputerConfiguration configuration = p_Main->getConfiguration();
+    std::vector<Byte> out;
+
+    if (mode == 0x01)
+    {
+        // Basic program: same type 6 "New Regular LOAD" header as GuiMain::onPsave().
+        Word ram = configuration.basicConfiguration.ramAddress.value;
+        Byte highRam = (Byte)((ram >> 8) & 0xFF);
+        Word defus = (Word)(ram + 0x0C);
+        Word eop = (Word)(ram + data.size());
+        Word extra = (Word)(eop + 9);
+
+        out.reserve(15 + data.size());
+        out.push_back(6);
+        for (int i = 0; i < 4; i++)
+            out.push_back((Byte)configuration.basicConfiguration.pLoadSaveName[i]);
+        out.push_back((Byte)(((defus >> 8) & 0xFF) - highRam));
+        out.push_back((Byte)(defus & 0xFF));
+        out.push_back((Byte)(((eop >> 8) & 0xFF) - highRam));
+        out.push_back((Byte)(eop & 0xFF));
+        for (int i = 0; i < 3; i++)             // string, array, eod
+        {
+            out.push_back((Byte)(((extra >> 8) & 0xFF) - highRam));
+            out.push_back((Byte)(extra & 0xFF));
+        }
+        out.insert(out.end(), data.begin(), data.end());
+        return out;
+    }
+
+    // Data file: [5] + name (P-64) + array length (type 5 "Data only LOAD", 7-byte header).
+    size_t arrayLength = data.size();
+    out.reserve(7 + data.size());
+    out.push_back(5);
+    for (int i = 0; i < 4; i++)
+        out.push_back((Byte)configuration.basicConfiguration.pLoadSaveName[i]);
+    out.push_back((Byte)((arrayLength >> 8) & 0xFF));
+    out.push_back((Byte)(arrayLength & 0xFF));    // array length: treat payload as arrays
+    out.insert(out.end(), data.begin(), data.end());
+    return out;
 }
 
 void PecomNet::handleMsg(const std::vector<Byte> &hdr)
@@ -1031,7 +1165,9 @@ wxString PecomNet::channelDir(int channel)
 wxString PecomNet::resolveFile(const wxString &filename, int channel)
 {
     wxString searchDir = channelDir(channel);
-    wxString target = filename.Upper();
+    wxString diskName;
+    pecomDiskName(filename, diskName);
+    wxString target = diskName.Upper();
     std::vector<wxString> files = listDirFiles(searchDir);
     for (size_t i = 0; i < files.size(); i++)
     {

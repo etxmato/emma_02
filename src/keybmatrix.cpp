@@ -187,9 +187,31 @@ bool KeybMatrix::keyDownExtended(int keycode, wxKeyEvent& event)
         break;
 
         case WXK_BACK:
+            // Only claim Backspace when the machine defines a "back" matrix key (e.g. PTC-701).
+            // Otherwise let the char event through so keydef entries for ASCII 8 (Pecom CTRL-H) work.
+            if (matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].bitMaskPressed == 0)
+            {
+                keyboardCode_ = 0;
+                return false;
+            }
             keyValue_[matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].keyValue] |= matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].bitMaskPressed;
             keyDown_ = true;
-            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_TEXT_BACK_KEY]] = 0;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_SHIFT_KEY]] = shiftPressed;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_CTRL_KEY]] = matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].ctrlValue;
+            return true;
+        break;
+
+        case WXK_DELETE:
+            // Only claim Delete when the machine defines a "del" matrix key (e.g. Pecom DEL).
+            if (matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].bitMaskPressed == 0)
+            {
+                keyboardCode_ = 0;
+                return false;
+            }
+            keyValue_[matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].keyValue] |= matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].bitMaskPressed;
+            keyDown_ = true;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_SHIFT_KEY]] = shiftPressed;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_CTRL_KEY]] = matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].ctrlValue;
             return true;
         break;
 
@@ -278,9 +300,22 @@ void KeybMatrix::keyUpExtended(int keycode)
         break;
 
         case WXK_BACK:
+            if (matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].bitMaskPressed == 0)
+                break;
             keyValue_[matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].keyValue] &= matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].bitMaskNotPressed;
             keyDown_ = false;
-            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_TEXT_BACK_KEY]] = 1;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_SHIFT_KEY]] = 1;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_CTRL_KEY]] = matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_BACK_KEY].ctrlValue ^ 1;
+            return;
+        break;
+
+        case WXK_DELETE:
+            if (matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].bitMaskPressed == 0)
+                break;
+            keyValue_[matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].keyValue] &= matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].bitMaskNotPressed;
+            keyDown_ = false;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_SHIFT_KEY]] = 1;
+            efKeyValue_[matrixKeyboardConfiguration_.efKey[MATRIX_CTRL_KEY]] = matrixKeyboardConfiguration_.textKey[MATRIX_TEXT_DEL_KEY].ctrlValue ^ 1;
             return;
         break;
             

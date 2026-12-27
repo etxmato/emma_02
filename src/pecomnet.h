@@ -112,6 +112,7 @@ protected:
     void processWriteData();
     void handleMsg(const std::vector<Byte> &hdr);
     void handleSend(const std::vector<Byte> &hdr);
+    std::vector<Byte> pecomAddHeader(const std::vector<Byte> &data, Byte mode);
 
     // File system helpers
     void loadLocks();
@@ -159,6 +160,7 @@ protected:
     bool loggedIn_;
     bool msgEnabled_;
     wxString writeFilename_;
+    Byte writeMode_;
     int writeTotalLen_;
     std::vector<wxString> locksDlock_;
     bool locksRlock_;

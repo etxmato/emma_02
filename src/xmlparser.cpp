@@ -142,6 +142,7 @@ wxString textKeyList[]=
     "F12",
     "CTRL_F1",
     "CTRL_F2",
+    "del",
     "undefined"
 };
 
@@ -3341,7 +3342,13 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
         computerConfiguration.matrixKeyboardConfiguration.efKeyRev[i] = false;
     }
     for (int i=0; i<LAST_MATRIX_TEXT_KEY; i++)
+    {
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].keyValue = 0;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].bitMaskPressed = 0;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].bitMaskNotPressed = 0xff;
         computerConfiguration.matrixKeyboardConfiguration.textKey[i].ctrlValue = 1;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].shiftValue = 1;
+    }
     
     computerConfiguration.matrixKeyboardConfiguration.useAddress = false;
     computerConfiguration.matrixKeyboardConfiguration.addressIndexed = false;

@@ -52,7 +52,8 @@ inline int minSize(int value) { return value < 1 ? 1 : value; }
 #define MATRIX_TEXT_F12_KEY 24
 #define MATRIX_TEXT_CTRL_F1_KEY 25
 #define MATRIX_TEXT_CTRL_F2_KEY 26
-#define LAST_MATRIX_TEXT_KEY 27
+#define MATRIX_TEXT_DEL_KEY 27
+#define LAST_MATRIX_TEXT_KEY 28
 
 #define TAPE_FORMAT_AUTO 0
 #define TAPE_FORMAT_PM 1
