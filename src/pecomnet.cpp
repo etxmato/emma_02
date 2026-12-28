@@ -127,7 +127,7 @@ static bool jsonBool(const wxString &content, const wxString &key)
         return false;
     for (size_t i = colon + 1; i < content.Len(); i++)
     {
-        wxUniChar c = content[i];
+        EMMA_UNICHAR c = content[i];
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
             continue;
         return c == 't';
@@ -777,7 +777,7 @@ void PecomNet::handleRead(const std::vector<Byte> &hdr)
         if (length > 0)
         {
             data.resize((size_t)length);
-            if (file.Read(data.data(), (size_t)length) != (size_t)length)
+            if (file.Read(&data[0], (size_t)length) != (size_t)length)
                 data.clear();
         }
     }
@@ -898,7 +898,7 @@ void PecomNet::processWriteData()
         if (saveData.empty())
             written = true;
         else
-            written = (file.Write(saveData.data(), saveData.size()) == saveData.size());
+            written = (file.Write(&saveData[0], saveData.size()) == saveData.size());
     }
 
     wxString message;
@@ -1080,8 +1080,9 @@ void PecomNet::handleDir(const std::vector<Byte> &hdr)
     std::vector<Byte> data;
     for (size_t i = 0; i < text.Len(); i++)
     {
-        wxUniChar c = text[i];
-        data.push_back((Byte)(c.GetValue() < 128 ? (unsigned int)c.GetValue() : '?'));
+        EMMA_UNICHAR c = text[i];
+        unsigned int value = EMMA_CHAR_VALUE(c);
+        data.push_back((Byte)(value < 128 ? value : '?'));
     }
 
     double delay = 350.0 + data.size() * 0.08;  // 0.35 s + 80 us per byte
