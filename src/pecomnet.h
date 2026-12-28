@@ -50,6 +50,7 @@
 #define PECOM_RX_MSG     2
 #define PECOM_RX_MSG_XOR 3
 #define PECOM_RX_WRITE   4
+#define PECOM_RX_PRINT   5
 
 // Set to 1 to log PecomNet line-level diagnostics (Q events, TX frames, RX bytes, EF2 and
 // ioGroup changes) to the Emma 02 message window; set to 0 to disable. Keep 0 for normal use:
@@ -110,6 +111,14 @@ protected:
     void handleRead(const std::vector<Byte> &hdr);
     void handleWrite(const std::vector<Byte> &hdr);
     void processWriteData();
+    void handleDel(const std::vector<Byte> &hdr);
+    void handleRen(const std::vector<Byte> &hdr);
+    void handleCopy(const std::vector<Byte> &hdr);
+    void handleDlock(const std::vector<Byte> &hdr, bool lock);
+    void handleGlobalLock(Byte op);
+    void handlePrint();
+    void processPrintData();
+    void appendPrintLog(const wxString &text);
     void handleMsg(const std::vector<Byte> &hdr);
     void handleSend(const std::vector<Byte> &hdr);
     std::vector<Byte> pecomAddHeader(const std::vector<Byte> &data, Byte mode);
@@ -118,6 +127,7 @@ protected:
     void loadLocks();
     void saveLocks();
     bool isDLocked(const wxString &filename);
+    bool matchPecomWildcard(const wxString &entry, const std::vector<Byte> &hdr, size_t offset);
     std::vector<wxString> listDirFiles(const wxString &directory);
     wxString channelDir(int channel);
     wxString resolveFile(const wxString &filename, int channel);
@@ -156,6 +166,7 @@ protected:
     int rxMode_;
     int rxRemaining_;
     std::vector<Byte> rxFrame_;
+    std::vector<Byte> printFrame_;
 
     bool loggedIn_;
     bool msgEnabled_;

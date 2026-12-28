@@ -26,6 +26,7 @@
 #endif
 
 #include <algorithm>
+#include <set>
 #include "wx/dir.h"
 #include "wx/ffile.h"
 #include "wx/filefn.h"
@@ -152,6 +153,7 @@ PecomNet::PecomNet()
     rxArmed_ = false;
     rxMode_ = PECOM_RX_OPCODE;
     rxRemaining_ = 0;
+    printFrame_.clear();
     loggedIn_ = false;
     msgEnabled_ = true;
     writeMode_ = 0;
@@ -179,18 +181,18 @@ void PecomNet::configure(PecomNetConfiguration configuration, double clockSpeed)
     p_Computer->setCycleType(CYCLE_TYPE_PECOM_NET, PECOM_NET_CYCLE);
 
     wxString message;
-    pecomMessage("	Q: network data (Pecom to server)");
+    p_Main->message("	Q: network data (Pecom to server)");
     message.Printf("	bit cell: %d CPU cycles (calibrated from RX waveform)", PECOM_NET_BIT_CYCLES);
-    pecomMessage(message);
+    p_Main->message(message);
     message = "	directory: " + rootDir_;
-    pecomMessage(message);
+    p_Main->message(message);
     if (pecomNetConfiguration_.printlog.Len() > 0)
     {
         message = "	print log: " + pecomNetConfiguration_.printlog;
-        pecomMessage(message);
+        p_Main->message(message);
     }
 
-    pecomMessage("");
+    p_Main->message("");
 }
 
 void PecomNet::debugLog(const wxString &text)
@@ -577,6 +579,20 @@ void PecomNet::receivedByte(Byte value)
                 processWriteData();
             }
         break;
+
+        case PECOM_RX_PRINT:
+            if (value == 0x04)
+            {
+                rxMode_ = PECOM_RX_OPCODE;
+                processPrintData();
+            }
+            else
+            {
+                printFrame_.push_back(value);
+                if (printFrame_.size() > 1024 * 1024)       // runaway protection
+                    rxMode_ = PECOM_RX_OPCODE;
+            }
+        break;
     }
 }
 
@@ -624,6 +640,19 @@ void PecomNet::handleCommand(const std::vector<Byte> &hdr)
             handleMsg(hdr);
         break;
 
+        case 0x84:
+            handleDel(hdr);
+        break;
+
+        case 0x85:
+            handleRen(hdr);
+        break;
+
+        case 0x86:
+        case 0x87:
+            handleCopy(hdr);
+        break;
+
         case 0x88:
             handleSend(hdr);
         break;
@@ -633,8 +662,26 @@ void PecomNet::handleCommand(const std::vector<Byte> &hdr)
             sendError();
         break;
 
+        case 0x8C:
+        case 0x8D:
+        case 0x8F:
+        case 0x91:
+            handleGlobalLock(hdr[0]);
+        break;
+
+        case 0x8E:
+            handlePrint();
+        break;
+
+        case 0x90:
+            handleDlock(hdr, true);
+        break;
+
+        case 0x92:
+            handleDlock(hdr, false);
+        break;
+
         default:
-            // WRITE/READ/DEL/REN/COPY/locks/PRINT handlers are added in the next step
             sendError();
         break;
     }
@@ -1041,6 +1088,290 @@ void PecomNet::handleDir(const std::vector<Byte> &hdr)
     sendDataBlock(data, delay);
 }
 
+void PecomNet::handleDel(const std::vector<Byte> &hdr)
+{
+    if (hdr.size() < 11)
+    {
+        sendError();
+        return;
+    }
+
+    wxString pattern = parsePecomName(hdr, 1);
+    std::vector<wxString> files = listDirFiles(rootDir_);
+    std::vector<wxString> matched;
+    for (size_t i = 0; i < files.size(); i++)
+    {
+        if (matchPecomWildcard(files[i], hdr, 1))
+            matched.push_back(files[i]);
+    }
+
+    wxString message;
+    if (matched.empty())
+    {
+        message.Printf("PecomNet: DEL '%s' -> no match", pattern.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    int deleted = 0;
+    int blocked = 0;
+    for (size_t i = 0; i < matched.size(); i++)
+    {
+        if (isDLocked(matched[i]))
+            blocked++;
+        else if (wxRemoveFile(rootDir_ + matched[i]))
+            deleted++;
+        else
+            blocked++;
+    }
+
+    message.Printf("PecomNet: DEL '%s' -> deleted %d, blocked %d", pattern.c_str(), deleted, blocked);
+    pecomMessage(message);
+    if (deleted > 0 && blocked == 0)
+        sendAck();
+    else
+        sendError();
+}
+
+void PecomNet::handleRen(const std::vector<Byte> &hdr)
+{
+    if (hdr.size() < 20)
+    {
+        sendError();
+        return;
+    }
+
+    wxString oldName = parsePecomName(hdr, 1);
+    wxString newName = parsePecomName(hdr, 10);
+    wxString message;
+
+    wxString srcPath = resolveFile(oldName, -1);
+    if (oldName.IsEmpty() || newName.IsEmpty() || srcPath.IsEmpty() ||
+        isDLocked(oldName) || isDLocked(newName))
+    {
+        message.Printf("PecomNet: REN '%s' -> '%s' rejected", oldName.c_str(), newName.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    wxString dstExisting = resolveFile(newName, -1);
+    if (!dstExisting.IsEmpty())
+    {
+        if (dstExisting.Upper() == srcPath.Upper())
+        {
+            message.Printf("PecomNet: REN '%s' -> '%s' (same file)", oldName.c_str(), newName.c_str());
+            pecomMessage(message);
+            sendAck();
+            return;
+        }
+        message.Printf("PecomNet: REN '%s' -> '%s' rejected (destination exists)", oldName.c_str(), newName.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    wxString dstDiskName;
+    pecomDiskName(newName, dstDiskName);
+    wxString dstPath = rootDir_ + dstDiskName;
+    if (!wxRenameFile(srcPath, dstPath, false))
+    {
+        message.Printf("PecomNet: REN '%s' -> '%s' failed", oldName.c_str(), newName.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    message.Printf("PecomNet: REN '%s' -> '%s'", oldName.c_str(), newName.c_str());
+    pecomMessage(message);
+    sendAck();
+}
+
+void PecomNet::handleCopy(const std::vector<Byte> &hdr)
+{
+    int channel = -1;
+    size_t srcOffset = 1;
+    size_t dstOffset = 10;
+
+    if (hdr[0] == 0x87)
+    {
+        if (hdr.size() < 21)
+        {
+            sendError();
+            return;
+        }
+        channel = hdr[1];
+        srcOffset = 2;
+        dstOffset = 11;
+    }
+    else if (hdr.size() < 20)
+    {
+        sendError();
+        return;
+    }
+
+    wxString srcName = parsePecomName(hdr, srcOffset);
+    wxString dstName = parsePecomName(hdr, dstOffset);
+    wxString channelInfo;
+    if (channel >= 0)
+        channelInfo = wxString::Format(" [ch=%d]", channel);
+    wxString message;
+
+    wxString srcPath = resolveFile(srcName, channel);
+    if (srcName.IsEmpty() || dstName.IsEmpty() || srcPath.IsEmpty() || isDLocked(dstName))
+    {
+        message.Printf("PecomNet: COPY%s '%s' -> '%s' rejected", channelInfo.c_str(), srcName.c_str(), dstName.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    wxString dstExisting = resolveFile(dstName, -1);
+    wxString dstDiskName;
+    pecomDiskName(dstName, dstDiskName);
+    wxString dstPath = dstExisting.IsEmpty() ? rootDir_ + dstDiskName : dstExisting;
+    if (dstPath.Upper() == srcPath.Upper() || !wxCopyFile(srcPath, dstPath, true))
+    {
+        message.Printf("PecomNet: COPY%s '%s' -> '%s' failed", channelInfo.c_str(), srcName.c_str(), dstName.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    message.Printf("PecomNet: COPY%s '%s' -> '%s'", channelInfo.c_str(), srcName.c_str(), dstName.c_str());
+    pecomMessage(message);
+    sendAck();
+}
+
+void PecomNet::handleDlock(const std::vector<Byte> &hdr, bool lock)
+{
+    if (hdr.size() < 11)
+    {
+        sendError();
+        return;
+    }
+
+    wxString pattern = parsePecomName(hdr, 1);
+    std::vector<wxString> files = listDirFiles(rootDir_);
+    std::vector<wxString> matched;
+    for (size_t i = 0; i < files.size(); i++)
+    {
+        if (matchPecomWildcard(files[i], hdr, 1))
+            matched.push_back(files[i]);
+    }
+
+    wxString message;
+    if (matched.empty())
+    {
+        message.Printf("PecomNet: %s '%s' -> no match", lock ? "DLOCK" : "DUNLOCK", pattern.c_str());
+        pecomMessage(message);
+        sendError();
+        return;
+    }
+
+    std::set<wxString> locks(locksDlock_.begin(), locksDlock_.end());
+    for (size_t i = 0; i < matched.size(); i++)
+    {
+        wxString entry = matched[i].Upper();
+        if (lock)
+            locks.insert(entry);
+        else
+            locks.erase(entry);
+    }
+    locksDlock_.assign(locks.begin(), locks.end());
+    saveLocks();
+
+    message.Printf("PecomNet: %s '%s' -> %d file(s)", lock ? "DLOCK" : "DUNLOCK", pattern.c_str(), (int)matched.size());
+    pecomMessage(message);
+    sendAck();
+}
+
+void PecomNet::handleGlobalLock(Byte op)
+{
+    wxString label;
+    switch (op)
+    {
+        case 0x8C:
+            locksPlock_ = true;
+            label = "PLOCK";
+        break;
+
+        case 0x8D:
+            locksPlock_ = false;
+            label = "PUNLOCK";
+        break;
+
+        case 0x8F:
+            locksRlock_ = true;
+            label = "RLOCK";
+        break;
+
+        case 0x91:
+            locksRlock_ = false;
+            label = "RUNLOCK";
+        break;
+
+        default:
+            sendError();
+            return;
+    }
+
+    saveLocks();
+    pecomMessage("PecomNet: " + label);
+    sendAck();
+}
+
+void PecomNet::handlePrint()
+{
+    printFrame_.clear();
+    rxMode_ = PECOM_RX_PRINT;
+    pecomMessage("PecomNet: PRINT/LPRINT/LLIST");
+
+    std::vector<Byte> ack;
+    ack.push_back(0x00);
+    ack.push_back(0x00);
+    transmit(ack, true, 5.0);                   // ACK followed by 5 ms BREAK, then print text
+}
+
+void PecomNet::processPrintData()
+{
+    wxString text;
+    for (size_t i = 0; i < printFrame_.size(); i++)
+    {
+        Byte value = printFrame_[i];
+        text += (wxChar)(value < 128 ? value : '?');
+    }
+    text.Replace("\r\n", "\n");
+    text.Replace("\r", "\n");
+    if (!text.IsEmpty() && text[text.Len() - 1] != '\n')
+        text += "\n";
+
+    wxString message;
+    message.Printf("PecomNet: PRINT (%d B)", (int)printFrame_.size());
+    pecomMessage(message);
+    if (!text.IsEmpty())
+        pecomMessage(text);
+    appendPrintLog(text);
+    printFrame_.clear();
+}
+
+void PecomNet::appendPrintLog(const wxString &text)
+{
+    if (pecomNetConfiguration_.printlog.IsEmpty())
+        return;
+
+    wxString path = pecomNetConfiguration_.printlog;
+    bool absolute = path.StartsWith("/") || path.StartsWith("\\") ||
+        (path.Len() > 1 && path[1] == ':');
+    if (!absolute)
+        path = rootDir_ + path;
+
+    wxFFile file(path, "ab");
+    if (file.IsOpened())
+        file.Write(text, wxConvUTF8);
+}
+
 // ---------------------------------------------------------------------------
 // File system helpers
 // ---------------------------------------------------------------------------
@@ -1121,12 +1452,31 @@ void PecomNet::saveLocks()
 bool PecomNet::isDLocked(const wxString &filename)
 {
     wxString upperName = filename.Upper();
+    wxString diskName;
+    pecomDiskName(filename, diskName);
+    wxString upperDiskName = diskName.Upper();
     for (size_t i = 0; i < locksDlock_.size(); i++)
     {
-        if (locksDlock_[i] == upperName)
+        if (locksDlock_[i] == upperName || locksDlock_[i] == upperDiskName)
             return true;
     }
     return false;
+}
+
+bool PecomNet::matchPecomWildcard(const wxString &entry, const std::vector<Byte> &hdr, size_t offset)
+{
+    wxString patternName, patternExt, stem, ext;
+    splitPecomName(hdr, offset, patternName, patternExt);
+    splitDiskName(entry, stem, ext);
+
+    if (patternName != "*" && patternName != stem)
+        return false;
+    if (patternExt == "*")
+        return true;
+    if (patternExt == ext)
+        return true;
+    // On the Pecom a .pecom file can only be addressed with the 3-char .PEC alias.
+    return patternExt == "PEC" && ext == "PECOM";
 }
 
 std::vector<wxString> PecomNet::listDirFiles(const wxString &directory)

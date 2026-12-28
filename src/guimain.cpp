@@ -3004,8 +3004,10 @@ void GuiMain::startNet()
 {
     if (computerConfiguration.autoCassetteLoad_)
     {
+        bool wasTurboOn = turboOn_;
         turboOn();
-        netTurboActive_ = turboOn_;
+        if (turboOn_ && !wasTurboOn)
+            netTurboActive_ = true;
     }
 }
 
