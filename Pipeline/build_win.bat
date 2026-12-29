@@ -270,9 +270,17 @@ if "%BUILD%"=="0" (
   powershell -NoProfile -Command "$e=(Get-Item '%EXEFILE%').LastWriteTime; $n=Get-ChildItem -Path '%SRCROOT%' -Recurse -File -Include *.cpp,*.c,*.h,*.rc,*.manifest,*.vcproj,*.sln | Sort-Object LastWriteTime -Descending | Select-Object -First 1; if ($n -and $n.LastWriteTime -gt $e) { Write-Output ('stale binary %EXEFILE%: older than ' + $n.FullName + ' - rebuild without --no-build'); exit 1 }"
   if errorlevel 1 ( echo stale binary: %EXEFILE% ^(rebuild without --no-build^) >&2 & exit /b 1 )
 )
-REM 3. stamp AppVersion/AppVerName in the .iss from emma02_package.conf (transient, guest-only)
-for /f "tokens=2 delims==" %%V in ('findstr "^VERSION=" "Pipeline\emma02_package.conf"') do set VER=%%V
-if "%VER%"=="" ( echo cannot read VERSION from Pipeline\emma02_package.conf >&2 & exit /b 1 )
+REM 3. stamp AppVersion/AppVerName in the .iss from src/main.h (EMMA_VERSION/EMMA_SUB_VERSION),
+REM    so the installer label matches the binary (e.g. 2.02, or 2.01.1 while the sub version is 1)
+set "BASEVER="
+set "SUBVER="
+for /f "tokens=3" %%V in ('findstr /C:"EMMA_VERSION " "%SRCROOT%\src\main.h"') do set "BASEVER=%%V"
+for /f "tokens=3" %%V in ('findstr /C:"EMMA_SUB_VERSION " "%SRCROOT%\src\main.h"') do set "SUBVER=%%V"
+if "%BASEVER%"=="" ( echo cannot read EMMA_VERSION from %SRCROOT%\src\main.h >&2 & exit /b 1 )
+set "VER=%BASEVER%"
+if not "%SUBVER%"=="0" if not "%SUBVER%"=="" (
+  set "VER=%BASEVER%.!SUBVER!"
+)
 powershell -NoProfile -Command "(Get-Content '%ISSFILE%') -replace '^AppVerName=.*', 'AppVerName=Emma 02 - V%VER%' -replace '^AppVersion=.*', 'AppVersion=%VER%' | Set-Content '%ISSFILE%'"
 if errorlevel 1 ( echo version stamp failed >&2 & exit /b 1 )
 echo version: %VER% -^> %ISSFILE%

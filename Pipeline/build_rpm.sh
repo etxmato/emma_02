@@ -83,7 +83,17 @@ fi
 CONF="$SCRIPTDIR/emma02_package.conf"
 get() { grep -E "^$1=" "$CONF" | head -n1 | cut -d= -f2-; }
 PACKAGE="$(get PACKAGE)"
-VERSION="$(get VERSION)"
+# Package version comes from src/main.h (EMMA_VERSION / EMMA_SUB_VERSION) so the
+# package label always matches the binary (e.g. 2.02, or 2.01.1 while the sub
+# version is 1). VERSION in the conf is only the target release folder.
+EMMA_VER="$(awk '/^#define[ \t]+EMMA_VERSION[ \t]+/{print $3; exit}' "$SRCROOT/src/main.h")"
+EMMA_SUB="$(awk '/^#define[ \t]+EMMA_SUB_VERSION[ \t]+/{print $3; exit}' "$SRCROOT/src/main.h")"
+[ -n "$EMMA_VER" ] || { echo "cannot read EMMA_VERSION from $SRCROOT/src/main.h" >&2; exit 1; }
+if [ "${EMMA_SUB:-0}" != "0" ]; then
+  VERSION="$(printf '%s.%d' "$EMMA_VER" "$EMMA_SUB")"
+else
+  VERSION="$EMMA_VER"
+fi
 MAINTAINER="$(get MAINTAINER)"
 HOMEPAGE="$(get HOMEPAGE)"
 LICENSE="$(get LICENSE)"

@@ -170,6 +170,17 @@ fi
 PKG="$(grep -E '^PACKAGE=' "$CONF" | head -n1 | cut -d= -f2-)"
 VER="$(grep -E '^VERSION=' "$CONF" | head -n1 | cut -d= -f2-)"
 [ -n "$PKG" ] && [ -n "$VER" ] || { echo "cannot read PACKAGE/VERSION from $CONF" >&2; exit 1; }
+# The package/binary version is read from src/main.h (EMMA_VERSION + optional
+# EMMA_SUB_VERSION, e.g. 2.02 or 2.01.1). VERSION in the conf only selects the
+# target release folder v<VERSION>/ in the installation repo.
+EMMA_VER="$(awk '/^#define[ \t]+EMMA_VERSION[ \t]+/{print $3; exit}' "$REPO/src/main.h")"
+EMMA_SUB="$(awk '/^#define[ \t]+EMMA_SUB_VERSION[ \t]+/{print $3; exit}' "$REPO/src/main.h")"
+[ -n "$EMMA_VER" ] || { echo "cannot read EMMA_VERSION from $REPO/src/main.h" >&2; exit 1; }
+if [ "${EMMA_SUB:-0}" != "0" ]; then
+  PKGVER="$(printf '%s.%d' "$EMMA_VER" "$EMMA_SUB")"
+else
+  PKGVER="$EMMA_VER"
+fi
 # Artifact name is version-free: the release version lives in the v<version> folder
 # (and in the package's Version:/AppVersion field), so download links stay stable.
 # Naming scheme (2026-10-25): emma_02-<os>-<arch>[-<variant>].<ext>
@@ -196,7 +207,7 @@ fi
 echo "== Emma 02 pipeline =="
 echo "  arch:    $ARCH   VM: $VM   wx: $WXVER   distro: ${DISTRO:-ubuntu}"
 echo "  format:  $FORMAT"
-echo "  package: $PKG $VER -> $ARTIFACT"
+echo "  package: $PKG $PKGVER (target folder v$VER) -> $ARTIFACT"
 echo "  repo:    $REPO"
 echo "  install: $OUTDIR"
 

@@ -38,7 +38,7 @@ MyAboutDialog::MyAboutDialog(wxWindow* parent)
     version.Printf("%1.2f",EMMA_VERSION);
     if (EMMA_SUB_VERSION != 0)
     {
-        subversion.Printf(".%02d", EMMA_SUB_VERSION);
+        subversion.Printf(".%d", EMMA_SUB_VERSION);
         version = version + subversion;
     }
 
