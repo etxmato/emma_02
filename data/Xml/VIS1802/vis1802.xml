@@ -6,7 +6,7 @@
     <system>
         <name>VIS1802</name>
         <config>NTSC</config>
-        <clock>2.835</clock>
+        <clock>3.579</clock>
         <boot>0</boot>
         <init ef="1">1</init>
         <init ef="2">1</init>
@@ -100,11 +100,12 @@
         <ef iogroup="no" type="int">3</ef>
         <baud type="receive">9600</baud>
         <baud type="transmit">9600</baud>
+        <border>5x5</border>
     </vt>
 
     <locations>
-        <start_xmodem_load>0x3d, 0x4c3</start_xmodem_load>
-        <start_xmodem_save>0x3a, 0x4e7</start_xmodem_save>
+        <start_xmodem_load>0x3d, 0x4eb</start_xmodem_load>
+        <start_xmodem_save>0x3a, 0x50f</start_xmodem_save>
     </locations>
     
     <basic>
@@ -119,8 +120,10 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0x2301</call>
-            <return reg="5">0x2313</return>
+            <call reg="4" init="yes">0x2401;</call>
+            <return reg="5" init="yes">0x2413</return>
+            <call reg="4">0x5fe8</call>
+            <return reg="5">0x55f2</return>
         </scrt>
         
         <assembler>

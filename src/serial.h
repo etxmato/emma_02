@@ -8,7 +8,7 @@ class Serial
 {
 public:
 
-    Serial(int computerType, double clock, ComputerConfiguration computerConfig);
+    Serial(int computerType, double clock, const ComputerConfiguration& computerConfig, int uartNumber);
     ~Serial();
 
     void configure(int selectedBaudR, int selectedBaudT, VideoTerminalConfiguration videoTerminalConfiguration);
@@ -16,15 +16,18 @@ public:
     void configureUart16450(VideoTerminalConfiguration videoTerminalConfiguration);
     void startSerial();
     void startLoopBack();
+    void setNumberOfBits();
     Byte ef();
     Byte efInterrupt();
     void out(Byte value);
     void cycleVt();
 
-    void uartTerminalOut();
-    void uartTerminalIn();
-    void serialTerminalOut();
-    void serialTerminalIn();
+    void externalUartTransmit();
+    void externalUartReceive();
+    void externalSerialTransmit();
+    void externalSerialReceive();
+    Byte readReceiverHoldingRegister();
+    void serialDataOutput(Byte transmitterHoldingRegister);
     void switchQ(int value);
     void setCycle();
     int Parity(int value);
@@ -53,18 +56,26 @@ private:
     int cycleValue_;
     int cycleSize_;
 
-    long vtCount_;
-    int numberOfBitsPerByte_;
     int baudRateT_;
     int selectedBaudT_;
     int baudRateR_;
     int selectedBaudR_;
-    int vtBits_;
-    Byte rs232_;
-    int vtOutBits_;
-    long vtOutCount_;
-    Byte vtOut_;
-    bool vtOutSet_;
+    
+    int totalNumberOfBitsPerCharacter_;
+    double stopBitFactor_;
+    
+    int externalReceiveTotalBitCounter_;
+    int externalReceiveDataBitCounter_;
+    long externalReceiveTimeCounter_;
+    Byte externalReceiveValue_;
+    
+    int externalTransmitTotalBitCounter_;
+    int externalTransmitDataBitCounter_;
+    long externalTransmitTimeCounter_;
+    Byte externalTransmitValue_;
+    bool externalTransmitValueSet_;
+    
+    Byte flipFlopQ_;
 
     int parity_;
 
@@ -76,15 +87,13 @@ private:
     int reverseEf_;
     int reverseQ_;
 
+    int terminalType_;
+    
     Byte uartControl_;
     bitset<8> uartStatus_;
-    bool uart1854_;
-    bool uart16450_;
     bool serialOpen_;
     bool loopBack_;
     Byte loopInput_;
-
-    bitset<32> SetUpFeature_;
     
     int dataReadyFlag_;
 
@@ -99,6 +108,7 @@ private:
     Byte thr_;
     
     int registerSelect_;
+    int uartNumber_;
 };
 
 #endif  // SERIAL_H

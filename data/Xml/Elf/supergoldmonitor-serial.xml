@@ -17,7 +17,7 @@
     </system>
     
     <splash>
-        <dialog>Monitor</dialog>
+        <text>To start the Monitor:&#xD;- Press 'return' to set default baud rate</text>
     </splash>
 
     <frontpanel type="io">
@@ -42,11 +42,11 @@
         <font>vt100.bin</font>
         <out>5</out>
         <ef pol="rev">4</ef>
-        <q></q>
+        <q pol="rev"></q>
         <caps />
         <baud type="receive">600</baud>
         <baud type="transmit">600</baud>
-        <border>0x0</border>
+        <border>5x5</border>
         <color type="fore">0, 255, 0</color>
         <color type="back">0, 0x40, 0</color>
         <color type="high">0, 0xff, 0</color>

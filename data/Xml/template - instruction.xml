@@ -66,22 +66,12 @@
     </system>
     
     <splash>
-        <!-- splash screen shown on computer emulator startup, if dialog is not used DEFAULT splash window is shown.
-        <dialog>: select pre-defined dialog:
-        Vip: Show VIP message for ROM Mode and FPB
-        SBV1_VT: Show SuperBasic V1.4 message on VT
-        SBV1_SUPER: Show SuperBasic V1.4 message on Super Video
-        SBV3_SUPER: Show SuperBasic V3 message on Super Video
-        RCA_BASIC: Show RCA BASIC message
-        ELFOS: Show Elf/Os message on VT
-        Monitor: Show MINIMON and GOLDMON message
-        TINY: Show TINY BASIC message
-        TINY_VT: Show TINY BASIC message on VT
-        Elf2K_VT: Show Elf2K message on VT
-        MCDS: Show MCDS UT62 message
-        When dialog DEFAULT is selected use <mac>, <windows> and <linux> if you need differetn text to be shown per OS, use <text> if it can be the same on any OS. Use &#xD; for a carriage return character
+        <!-- splash screen shown on computer emulator startup.
+        Use <text> if the message is the same on all platforms, or <mac>, <windows> and <linux>
+        for platform specific messages. Use &#xD; for a carriage return character.
+        <dialog> is deprecated: it is still accepted so old configurations load without a warning,
+        but its content is ignored. A splash without <text>, <mac>, <windows> or <linux> is not shown.
         -->
-        <dialog>DEFAULT</dialog>
     </splash>
     
     <gui>
@@ -223,6 +213,18 @@
 
             <label>: defines label name for push buttons and text string for text type.
             <label size="x">: defines text string for text type in font size x.
+                A platform suffix overrides for one OS only: size_mac, size_win, size_linux (used as-is).
+                <label dy="n"> (or dy_mac, dy_win, dy_linux): moves a text item vertically by n px.
+
+            Keypad push buttons (type push with font="keypad") accept optional layout attributes on <type>:
+                keypadsize    point size of label and label2
+                iconsize      point size of the piece glyph (icon attribute)
+                labelpos      "x,y" top-left position of the label inside the button
+                label2margin  "right,bottom" margins of the label2 digit
+                iconmargin    "right,top" margins of the piece glyph
+                Each attribute can carry a _mac, _win or _linux suffix which takes precedence on
+                that OS (e.g. iconsize_linux="10", iconmargin_mac="4,-3"). Without these
+                attributes the built-in platform defaults are used.
 
             <pos>: item postition x, y
 
@@ -1191,6 +1193,12 @@
           <!-- keyboard definition for a keyboard solution using a matrix with address latch (Pecom)
           <iogroup>: iogroup, i.e. i/o ports are activate when specified iogroup is selected via the iogroup port
           <in mask="0x3f" pol="rev">: port to read key address latch, mask specifies the address mask used. When using pol="rev" input bits are reversed
+          Two read modes exist when the <in> address is a memory address (value larger than 7):
+            - without addressmask: row-latch keyboard (VP3000, Macbug). The row is latched by writing
+              it to the <out> address, a read of the <in> address returns the bits of the latched row.
+            - with addressmask: address-indexed keyboard (PTC-701). The low bits of the read address
+              (selected by addressmask) select the matrix data directly, e.g.
+              <in addressmask="0x07">0x3F20</in> reads rows 0x3F20-0x3F27.
           <keydef type="z" address="x" bit="y">: map address latch and bit number to specified PC ASCII value. Use the type field to specify:
             1. "text" for predefined keys: return, end, home, up, down, left or right
             2. "shift" for ASCII values representing SHIFT keys on the emulated keyboard
@@ -1207,7 +1215,7 @@
           <keydef type="ctrl" address="0x16" bit="1">5</keydef>
           <keydef type="ctrl" address="0x17" bit="0">6</keydef>
           <keydef type="ctrl" address="0x17" bit="1">7</keydef>
-          <keydef type="ctrl" address="0x18" bit="0">8</keydef>
+          <keydef type="ctrl" address="0x18" bit="0">8</keydef>  <!-- CTRL H / Backspace -->
           <keydef type="ctrl" address="0x18" bit="1">9</keydef>
           <keydef type="ctrl" address="0x19" bit="0">10</keydef>
           <keydef type="ctrl" address="0x19" bit="1">11</keydef>
@@ -1327,6 +1335,7 @@
           <keydef type="text" address="0x22" bit="0">left</keydef>
           <keydef type="text" address="0x22" bit="1">right</keydef>
           <keydef type="text" address="0x23" bit="0">up</keydef>
+          <keydef type="text" address="0x23" bit="1">del</keydef>   <!-- DEL -->
 
      </keyboard>
 
@@ -1602,7 +1611,7 @@
          <baud type="receive">19200</baud>
          <baud type="transmit">19200</baud>
          <characters>80</characters>
-         <border>0x0</border>
+         <border>5x5</border>
          <color type="fore">0, 255, 0</color>
          <color type="back">0, 0x40, 0</color>
          <color type="high">0, 0xff, 0</color>
@@ -1654,7 +1663,7 @@
          <baud type="receive">19200</baud>
          <baud type="transmit">19200</baud>
          <characters>80</characters>
-         <border>0x0</border>
+         <border>5x5</border>
          <color type="fore">0, 255, 0</color>
          <color type="back">0, 0x40, 0</color>
          <color type="high">0, 0xff, 0</color>

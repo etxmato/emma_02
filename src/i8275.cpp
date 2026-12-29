@@ -74,9 +74,6 @@ i8275::i8275(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     fullScreenSet_ = false;
     zoom_ = zoom;
 
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
-
     burstCountCode_ = 8;
     burstSpaceCode_ = 0;
     lineCounterMode_ = 1;
@@ -84,18 +81,33 @@ i8275::i8275(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     videoWidth_ = i8275Configuration_.screenSize.x*i8275Configuration_.charSize.x;
     videoHeight_ = i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*2;
 
-    screenCopyPointer = new wxBitmap(videoWidth_*zoom_, videoHeight_*zoom_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_*zoom_), minSize(videoHeight_*zoom_));
     dcMemory.SelectObject(*screenCopyPointer);
 
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
     setColour(colourIndex_+backGround_);
     drawRectangle(0, 0, videoWidth_, videoHeight_);
 
     videoScreenPointer = new VideoScreen(this, size, zoom, videoNumber_);
+
+    // Firmware-programmable parameters. These feed the setCycle() timing math
+    // below, so they MUST be initialized first: uninitialized garbage in
+    // horizontalRetraceCount_/verticalRetraceRowCount_ produced a garbage
+    // horizontalRetraceCycleSize8275_ that parked the cycle8275() state
+    // machine in horizontal retrace (Linux heap reuse), so screenLocation_
+    // never reached the end of frame and the Elf 2000 POST failed with code
+    // 34 (no video end of frame interrupt).
+    command_ = C_NONE;
+    parameters_ = 0;
+    spacedRows_ = false;
+    fieldAttributeMode_ = 0;
+    verticalRetraceRowCount_ = 0;
+    horizontalRetraceCount_ = 0;
+    underLinePlacement_ = 0;
+    graphicLine_ = false;
 
     setCycle();
 
@@ -118,6 +130,9 @@ i8275::i8275(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     blinkCount_ = 16;
     videoM_ = 2;
     status_ = 0;
+    p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setI8275SelectorValue(I8275_DISPLAY, false, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setI8275SelectorValue(I8275_INTERRUPT, false, DO_NOT_SHOW_ANY_TRACE);
     rowEf_ = 1;
     frameEf_ = 1;
     cursorCharPosition_ = 0;
@@ -157,28 +172,13 @@ i8275::i8275(const wxString& title, const wxPoint& pos, const wxSize& size, doub
 
     this->SetBackgroundColour(colour_[colourIndex_+backGround_]);
     this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
-    characterListPointer8275 = NULL;
 }
 
 i8275::~i8275()
 {
-    CharacterList8275 *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
     delete screenCopyPointer;
     delete videoScreenPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updateCharacter8275_ > 0)
-    {
-        while(characterListPointer8275 != NULL)
-        {
-            temp = characterListPointer8275;
-            characterListPointer8275 = temp->nextCharacter;
-            delete temp;
-        }
-    }
 }
 
 void i8275::configure8275()
@@ -201,7 +201,6 @@ void i8275::init8275()
     reBlit_ = false;
     reBlink_ = false;
     newBackGround_ = false;
-    updateCharacter8275_ = 0;
 }
 
 Byte i8275::frameEf8275()
@@ -218,16 +217,20 @@ void i8275::setRowEf8275(Byte value)
 {
     status_ &= 0xc4;
     rowEf_ = value;
+    p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
 }
 
-void i8275::pRegWrite(Byte value)
+void i8275::pRegWrite(Byte value, int showTrace)
 {
     if (command_ == 0)
     {
         status_ |= 0x8;
+        showTrace = p_Main->setI8275Register(I8275_WRITE_PARAMETER, value, showTrace);
+        p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
         return;
     }
 
+    showTrace = p_Main->setI8275Register(I8275_WRITE_PARAMETER, value, showTrace);
     switch (command_)
     {
         case C_RESET:
@@ -235,51 +238,27 @@ void i8275::pRegWrite(Byte value)
             {
                 case 4:
                     spacedRows_ = ((value & 0x80) == 1);
-                    value = (value & 0x7f) + 1;
-                    if (value >= 80)  value = 80;
-                    i8275Configuration_.screenSize.x = value;
-                    videoWidth_ = i8275Configuration_.screenSize.x * i8275Configuration_.charSize.x;
-                    setScreenSize();
-//                    p_Main->message("Column:");
-//                    p_Main->messageInt(i8275Configuration_.screenSize.x);
+                    showTrace = p_Main->setI8275SelectorValue(I8275_PARAMETER_S, spacedRows_, showTrace);
+                    showTrace = setCharRow(value);
                 break;
 
                 case 3:
-                    verticalRetraceRowCount_ = ((value & 0xc0) >> 6) + 1;
-                    i8275Configuration_.screenSize.y = (value & 0x3f) + 1;
-                    videoHeight_ = i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*2;
-                    setScreenSize();
-//                    p_Main->message("Rows:");
-//                    p_Main->messageInt(i8275Configuration_.screenSize.y);
-//                    p_Main->message("Vertical Retrace Row Count:");
-//                    p_Main->messageInt(verticalRetraceRowCount_);
+                    showTrace = setVerticalRetrace(value >> 6, showTrace);
+                    showTrace = setRowsFrame(value, showTrace);
                 break;
 
                 case 2:
-                    underLinePlacement_ = ((value & 0xf0) >> 4);
-                    i8275Configuration_.charSize.y = (value & 0x0f) + 1;
-                    videoHeight_ = i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*2;
-                    setScreenSize();
-//                    p_Main->message("Under Line Placement");
-//                    p_Main->messageInt(underLinePlacement_);
-//                    p_Main->message("ScanLine:");
-//                    p_Main->messageInt(i8275Configuration_.charSize.y);
+                    showTrace = setUnderline(value >> 4, showTrace);
+                    showTrace = setLinesRow(value, showTrace);
                 break;
 
                 case 1:
                     lineCounterMode_ = (value & 0x80) >> 7;
+                    showTrace = p_Main->setI8275SelectorValue(I8275_PARAMETER_M, lineCounterMode_ == 1, showTrace);
                     fieldAttributeMode_ = (value & 0x40) >> 6;
-                    cursorBlinking_ = (((value & 0x20) >> 4) == 0);
-                    cursorBlinkOn_ = true;
-                    cursorLine_ = (((value & 0x10) >> 4) == 1);
-                    horizontalRetraceCount_ = ((value & 0x0f) + 1)*2;
-                    setScreenSize();
-//                    p_Main->message("Line Counter Mode:");
-//                    p_Main->messageInt(lineCounterMode_);
-//                    p_Main->message("Field Attribute Mode:");
-//                    p_Main->messageInt(fieldAttributeMode_);
-//                    p_Main->message("Horizontal Retrace Count:");
-//                    p_Main->messageInt(horizontalRetraceCount_);
+                    showTrace = p_Main->setI8275SelectorValue(I8275_PARAMETER_F, fieldAttributeMode_ == 1, showTrace);
+                    showTrace = setCursorFormat(value >> 4, showTrace);
+                    showTrace = setHorizontalRetrace(value, showTrace);
                 break;
             }
             reCycle_ = true;
@@ -289,12 +268,10 @@ void i8275::pRegWrite(Byte value)
             switch (parameters_)
             {
                 case 2:
-                    cursorCharPosition_ = value;
-                    cursorAddress_ = cursorCharPosition_ + (cursorRowPosition_*80);
+                    showTrace = setCursorChar(value, showTrace);
                 break;
                 case 1:
-                    cursorRowPosition_ = value;
-                    cursorAddress_ = cursorCharPosition_ + (cursorRowPosition_*80);
+                    showTrace = setCursorRow(value, showTrace);
                 break;
             }
         break;
@@ -306,9 +283,99 @@ void i8275::pRegWrite(Byte value)
         status_ |= 0x8;
         parameters_ = 0;
     }
+    p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
 }
 
-void i8275::cRegWrite(Byte value)
+int i8275::setCharRow(Byte value, int showTrace)
+{
+    value = (value & 0x7f) + 1;
+    if (value >= 80)  value = 80;
+    i8275Configuration_.screenSize.x = value;
+    videoWidth_ = i8275Configuration_.screenSize.x * i8275Configuration_.charSize.x;
+    setScreenSize();
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275Register(I8275_CHAR_ROW, value, showTrace);
+}
+
+int i8275::setVerticalRetrace(Byte value, int showTrace)
+{
+    verticalRetraceRowCount_ = (value & 0x3) + 1;
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275RegisterNibble(I8275_VERTICAL_RETRACE, (Byte)verticalRetraceRowCount_, showTrace);
+}
+
+int i8275::setRowsFrame(Byte value, int showTrace)
+{
+    i8275Configuration_.screenSize.y = (value & 0x3f) + 1;
+    videoHeight_ = i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*2;
+    setScreenSize();
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275Register(I8275_ROWS_FRAME, (Byte)i8275Configuration_.screenSize.y, showTrace);
+}
+
+int i8275::setUnderline(Byte value, int showTrace)
+{
+    underLinePlacement_ = value & 0xf;
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275RegisterNibble(I8275_UNDERLINE, (Byte)(underLinePlacement_+1), showTrace);
+}
+
+int i8275::setLinesRow(Byte value, int showTrace)
+{
+    i8275Configuration_.charSize.y = (value & 0x0f) + 1;
+    videoHeight_ = i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*2;
+    setScreenSize();
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275RegisterNibble(I8275_LINES_ROW, (Byte)i8275Configuration_.charSize.y, showTrace);
+}
+
+int i8275::setCursorFormat(Byte value, int showTrace)
+{
+    cursorBlinking_ = (((value & 0x2) >> 1) == 0);
+    cursorBlinkOn_ = true;
+    cursorLine_ = ((value & 0x1) == 1);
+    showTrace = p_Main->setI8275SelectorValue(I8275_PARAMETER_CC, value & 0x3, showTrace);
+
+    return p_Main->setI8275RegisterNibble(I8275_CURSOR_FORMAT, value & 0x3, showTrace);
+}
+
+int i8275::setHorizontalRetrace(Byte value, int showTrace)
+{
+    horizontalRetraceCount_ = ((value & 0x0f) + 1)*2;
+    setScreenSize();
+    reCycle_ = true;
+    reDraw_ = true;
+
+    return p_Main->setI8275Register(I8275_HORIZONTAL_RETRACE, (Byte)horizontalRetraceCount_, showTrace);
+}
+
+int i8275::setCursorChar(Byte value, int showTrace)
+{
+    cursorCharPosition_ = value;
+    cursorAddress_ = cursorCharPosition_ + (cursorRowPosition_*80);
+
+    return p_Main->setI8275Register(I8275_CURSOR_CHAR, (Byte)cursorCharPosition_, showTrace);
+}
+
+int i8275::setCursorRow(Byte value, int showTrace)
+{
+    cursorRowPosition_ = value;
+    cursorAddress_ = cursorCharPosition_ + (cursorRowPosition_*80);
+
+    return p_Main->setI8275Register(I8275_CURSOR_ROW, (Byte)cursorRowPosition_, showTrace);
+}
+
+void i8275::cRegWrite(Byte value, int showTrace)
 {
     if (parameters_ != 0)
         status_ |= 0x8;
@@ -320,6 +387,8 @@ void i8275::cRegWrite(Byte value)
     }*/
     parameters_ = 0;
     command_ = C_NONE;
+
+    showTrace = p_Main->setI8275Register(I8275_COMMAND, value, showTrace);
 
     if (value == 0) // RESET
     {
@@ -337,6 +406,7 @@ void i8275::cRegWrite(Byte value)
 
         setColour(colourIndex_+backGround_);
         drawRectangle(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
+        showTrace = p_Main->setI8275SelectorValue(I8275_DISPLAY, false, showTrace);
 //        reBlit_ = true;
 //        copyScreen();
     }
@@ -362,33 +432,51 @@ void i8275::cRegWrite(Byte value)
     if ((value & 0xf0) == 0x20)  // START DISPLAY
     {
         displayOn_ = true;
-        burstSpaceCode_ = SSS[(value & 0x1c) >> 2];
-        burstCountCode_ = BB[(value & 0x3)];
-//        p_Main->message("Burst Space Code:");
-//        p_Main->messageInt(burstSpaceCode_);
-//        p_Main->message("Burst Count Code:");
-//        p_Main->messageInt(burstCountCode_);
+        showTrace = setBurstSpaceCode(value >> 2, showTrace);
+        showTrace = setDmaCyclesBurst(value, showTrace);
         bufferLocation_ = 0;
         screenLocation_ = 0;
         reCycle_ = true;
         cycleValue8275_ = rowCycleSize8275_;
 //        p_Main->startTime();
         status_ |= 0x44;
+        showTrace = p_Main->setI8275SelectorValue(I8275_DISPLAY, true, showTrace);
     }
 
     if ((value & 0xf0) == 0xA0)  // START INTERRUPT
     {
         interruptOn_ = true;
+        showTrace = p_Main->setI8275SelectorValue(I8275_INTERRUPT, true, showTrace);
     }
     
     if ((value & 0xf0) == 0xC0)  // STOP INTERRUPT
     {
         interruptOn_ = false;
+        showTrace = p_Main->setI8275SelectorValue(I8275_INTERRUPT, false, showTrace);
     }
+
+    p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
+}
+
+int i8275::setBurstSpaceCode(Byte value, int showTrace)
+{
+    burstSpaceCode_ = SSS[value & 07];
+    reCycle_ = true;
+    
+    return p_Main->setI8275Register(I8275_BURST_SPACE_CODE, (Byte)burstSpaceCode_, showTrace);
+}
+
+int i8275::setDmaCyclesBurst(Byte value, int showTrace)
+{
+    burstCountCode_ = BB[(value & 0x3)];
+    reCycle_ = true;
+
+    return p_Main->setI8275RegisterNibble(I8275_DMA_CYCLES_BURST, (Byte)burstCountCode_, showTrace);
 }
 
 Byte i8275::pRegRead()
 {
+    p_Main->setI8275Register(I8275_READ_PARAMETER, (Byte)0, SHOW_ADDRESS_TRACE);
     return 0;
 }
 
@@ -401,11 +489,24 @@ Byte i8275::sRegRead()
     status_ &= 0xc4;
 
     frameEf_ = 1;
+    
+    p_Main->setI8275Register(I8275_STATUS, ret);
+    p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
     return ret;
 }
 
 void i8275::cycle8275()
 {
+    // Apply firmware-programmed timing immediately. setCycle() otherwise only
+    // re-runs from Video::copyScreen(), which in the display-on state is
+    // reached only at vertical retrace (screenLocation_ == end of frame) -
+    // i.e. only after 24 rows have been fetched using the *old* cycle sizes.
+    // A stale horizontalRetraceCycleSize8275_ parks the state machine in
+    // horizontal retrace, the end-of-frame point is never reached and the
+    // timing is never refreshed (circular dependency).
+    if (reCycle_)
+        setCycle();
+
     if (!displayOn_)
     {
         cycleBlankValue8275_--;
@@ -413,10 +514,8 @@ void i8275::cycle8275()
         {
             cycleBlankValue8275_ = fullCycleSize8275_;
             if (changeScreenSize_)
-            {
                 changeScreenSize();
-                changeScreenSize_ = false;
-            }
+
             reBlit_ = true;
             reDraw_ = false;
 
@@ -425,6 +524,8 @@ void i8275::cycle8275()
 
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync i8275");
             dmaCycleValue8275_ = -1;
             reDraw_ = true;
         }
@@ -447,6 +548,7 @@ void i8275::cycle8275()
                 dmaCycleValue8275_ = -1;
                 screenLocation_ = screenLocation_ + i8275Configuration_.screenSize.x - bufferLocation_;
                 status_ |= 0x2;
+                p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
             }
             retrace_ = true;
 
@@ -479,12 +581,11 @@ void i8275::cycle8275()
                         cursorBlinkOn_ = !cursorBlinkOn_;
                     }
                 if (changeScreenSize_)
-                {
                     changeScreenSize();
-                    changeScreenSize_ = false;
-                }
                 copyScreen();
                 videoSyncCount_++;
+                if (p_Main->getTraceSync())
+                    p_Main->debugTrace("      Vertical Sync i8275");
             }
         }
     }
@@ -493,7 +594,7 @@ void i8275::cycle8275()
         return;
 //    if (p_Computer->getProgramCounter() == 0)
 //    {
-//        p_Main->eventShowTextMessage("DMA request while R0 is Program Counter");
+//        p_Main->guiShowTextMessage("DMA request while R0 is Program Counter");
 //        return;
 //    }
     dmaCycleValue8275_--;
@@ -526,19 +627,19 @@ void i8275::cycle8275()
                     graphicLine_ = true;
                 }
             }
-            if ((i8275ram_[screenLocation_] != value) || (highlightScr_[screenLocation_] != highlight_) || (gpaScr_[screenLocation_] != gpa_) || (blinkScr_[screenLocation_] != blink_) || (reverseScr_[screenLocation_] != reverse_) || (underlineScr_[screenLocation_] != underline_) || (graphicLineScr_[screenLocation_] != graphicLine_) || (screenLocation_ == cursorAddress_) || cursorReset_[screenLocation_])
+            if ((i8275ram_[screenLocation_&0x1FFF] != value) || (highlightScr_[screenLocation_&0x1FFF] != highlight_) || (gpaScr_[screenLocation_&0x1FFF] != gpa_) || (blinkScr_[screenLocation_&0x1FFF] != blink_) || (reverseScr_[screenLocation_&0x1FFF] != reverse_) || (underlineScr_[screenLocation_&0x1FFF] != underline_) || (graphicLineScr_[screenLocation_&0x1FFF] != graphicLine_) || (screenLocation_ == cursorAddress_) || cursorReset_[screenLocation_&0x1FFF])
             {
             /*    if ((value & 0xc0) == 0x80)
                 {
                     attributeChange_ = true;
                     reDraw_ = true;
                 }*/
-                underlineScr_[screenLocation_] = underline_;
-                reverseScr_[screenLocation_] = reverse_;
-                blinkScr_[screenLocation_] = blink_;
-                gpaScr_[screenLocation_] = gpa_;
-                highlightScr_[screenLocation_] = highlight_;
-                graphicLineScr_[screenLocation_] = graphicLine_;
+                underlineScr_[screenLocation_&0x1FFF] = underline_;
+                reverseScr_[screenLocation_&0x1FFF] = reverse_;
+                blinkScr_[screenLocation_&0x1FFF] = blink_;
+                gpaScr_[screenLocation_&0x1FFF] = gpa_;
+                highlightScr_[screenLocation_&0x1FFF] = highlight_;
+                graphicLineScr_[screenLocation_&0x1FFF] = graphicLine_;
                 draw8275(screenLocation_, value);
             }
 
@@ -551,6 +652,7 @@ void i8275::cycle8275()
             if ((status_ & 0x40) == 0x40)
             {
                 status_ |= 0x20;
+                p_Main->setI8275Register(I8275_STATUS, status_, DO_NOT_SHOW_ANY_TRACE);
                 if (interruptOn_)
                     p_Computer->requestInterrupt(INTERRUPT_TYPE_I8275_4, true, i8275Configuration_.picInterruptHorizontal);
                 rowEf_ = 0;
@@ -587,11 +689,12 @@ void i8275::setCycle()
 
 Byte i8275::read8275CharRom(Word addr)
 {
-    return i8275CharRom_[addr];
+    return i8275CharRom_[addr&0x1FFF];
 }
 
 void i8275::write8275CharRom(Word addr, Byte value)
 {
+    addr &= 0x1FFF;
     i8275CharRom_[addr] = value;
     Word memoryStart = p_Computer->getDebugMemoryStart();
     if (addr >= memoryStart && addr<(memoryStart + 256))
@@ -601,11 +704,12 @@ void i8275::write8275CharRom(Word addr, Byte value)
 
 Byte i8275::read8275VideoRam(Word addr)
 {
-    return i8275ram_[addr];
+    return i8275ram_[addr&0x1FFF];
 }
 
 void i8275::write8275VideoRam(Word addr, Byte value)
 {
+    addr &= 0x1FFF;
     i8275ram_[addr] = value;
     Word memoryStart = p_Computer->getDebugMemoryStart();
     if (addr >= memoryStart && addr<(memoryStart + 256))
@@ -613,86 +717,9 @@ void i8275::write8275VideoRam(Word addr, Byte value)
     reDraw_ = true;
 }
 
-void i8275::copyScreen()
+int i8275::copyScreenHeight()
 {
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reCycle_)
-        setCycle();
-
-    bool reBlitAfterReDraw = false;
-    if (reDraw_)
-    {
-        drawScreen();
-        reDraw_ = false;
-        reBlitAfterReDraw = true;
-    }
-
-    if (reBlink_)
-        blinkScreen8275();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reBlitAfterReDraw || reBlink_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reBlink_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[colourIndex_+backGround_]);
-
-    CharacterList8275 *temp;
-
-    if (reBlit_ || reBlitAfterReDraw || reBlink_)
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*videoM_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reBlink_ = false;
-        if (updateCharacter8275_ > 0)
-        {
-            updateCharacter8275_ = 0;
-            while(characterListPointer8275 != NULL)
-            {
-                temp = characterListPointer8275;
-                characterListPointer8275 = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-    if (updateCharacter8275_ > 0)
-    {
-        updateCharacter8275_ = 0;
-        while(characterListPointer8275 != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+(characterListPointer8275->x), offsetY_+(characterListPointer8275->y), i8275Configuration_.charSize.x, i8275Configuration_.charSize.y*videoM_, &dcMemory, offsetX_+characterListPointer8275->x, offsetY_+characterListPointer8275->y);
-            temp = characterListPointer8275;
-            characterListPointer8275 = temp->nextCharacter;
-            delete temp;
-        }
-    }
-#endif
+    return i8275Configuration_.screenSize.y*i8275Configuration_.charSize.y*videoM_+2*offsetY_;
 }
 
 void i8275::drawScreen()
@@ -704,20 +731,20 @@ void i8275::drawScreen()
 
     for (int i=0; i<(i8275Configuration_.screenSize.x*i8275Configuration_.screenSize.y); i++)
     {
-        draw8275(addr, i8275ram_[addr]);
+        draw8275(addr, i8275ram_[addr&0x1FFF]);
 
         addr++;
         addr &= 0x7ff;
     }
 }
 
-void i8275::blinkScreen8275()
+void i8275::blinkScreen()
 {
     int addr = 0;
     for (int i=0; i<(i8275Configuration_.screenSize.x*i8275Configuration_.screenSize.y); i++)
     {
-        if (blinkScr_[addr])
-            draw8275(addr, i8275ram_[addr]);
+        if (blinkScr_[addr&0x1FFF])
+            draw8275(addr, i8275ram_[addr&0x1FFF]);
         addr++;
         addr &= 0x7ff;
     }
@@ -725,6 +752,7 @@ void i8275::blinkScreen8275()
 
 void i8275::draw8275(Word addr, Byte value)
 {
+    addr &= 0x1FFF;
     i8275ram_[addr] = value;
     Word memoryStart = p_Computer->getDebugMemoryStart();
     if (addr >= memoryStart && addr<(memoryStart + 256))
@@ -744,23 +772,9 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
         0x3, 0x6, 0x9, 0xc, 0x7, 0xe, 0xb, 0xd, 0x5, 0xa, 0xf, 0xf
     };
 
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        CharacterList8275 *temp = new CharacterList8275;
-        temp->x = x;
-        temp->y = y;
-        temp->nextCharacter = characterListPointer8275;
-        characterListPointer8275 = temp;
-        updateCharacter8275_++;
-        if (updateCharacter8275_ > 40)
-            reBlit_ = true;
-    }
-#endif
 
     if ((v & 0xc0) == 0x80)
     {
@@ -785,9 +799,9 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
         return;
     }
 
-    if ((reverseScr_[addr] && !((cursor && cursorBlinkOn_) && !cursorLine_)) || ((cursor && cursorBlinkOn_) && !cursorLine_ && !reverseScr_[addr]))
+    if ((reverseScr_[addr&0x1FFF] && !((cursor && cursorBlinkOn_) && !cursorLine_)) || ((cursor && cursorBlinkOn_) && !cursorLine_ && !reverseScr_[addr&0x1FFF]))
     {
-        if (highlightScr_[addr])
+        if (highlightScr_[addr&0x1FFF])
         {
             setColour(colourIndex_+HIGHLIGHT8275);
         }
@@ -804,7 +818,7 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
         setColour(colourIndex_+backGround_);
         drawRectangle(x+offsetX_, y+offsetY_, i8275Configuration_.charSize.x, i8275Configuration_.charSize.y*videoM_);
 
-        if (highlightScr_[addr])
+        if (highlightScr_[addr&0x1FFF])
         {
             setColour(colourIndex_+HIGHLIGHT8275);
         }
@@ -814,15 +828,15 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
         }
     }
 
-    if (blinkScr_[addr] && blinkOn_)
+    if (blinkScr_[addr&0x1FFF] && blinkOn_)
     {
         return;
     }
 
-    if (graphicLineScr_[addr])
+    if (graphicLineScr_[addr&0x1FFF])
     {
         Byte attribute = (v &0x3c) >> 2;
-        if ((graphicLineCodes[attribute] & 1) == 1)
+        if ((graphicLineCodes[attribute&0x1FFF] & 1) == 1)
         {
             for (wxCoord i=x+(i8275Configuration_.charSize.x/2); i<x+i8275Configuration_.charSize.x; i++)
             {
@@ -832,7 +846,7 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
                     drawPoint(i+offsetX_, y+underLinePlacement_+offsetY_);
             }
         }
-        if ((graphicLineCodes[attribute] & 2) == 2)
+        if ((graphicLineCodes[attribute&0x1FFF] & 2) == 2)
         {
             for (wxCoord i=y+underLinePlacement_; i<y+i8275Configuration_.charSize.y*videoM_; i+=videoM_)
             {
@@ -842,7 +856,7 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
                     drawPoint(x+(i8275Configuration_.charSize.x/2)+offsetX_, i+offsetY_);
             }
         }
-        if ((graphicLineCodes[attribute] & 4) == 4)
+        if ((graphicLineCodes[attribute&0x1FFF] & 4) == 4)
         {
             for (wxCoord i=x; i<x+(i8275Configuration_.charSize.x/2); i++)
             {
@@ -852,7 +866,7 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
                     drawPoint(i+offsetX_, y+underLinePlacement_+offsetY_);
             }
         }
-        if ((graphicLineCodes[attribute] & 8) == 8)
+        if ((graphicLineCodes[attribute&0x1FFF] & 8) == 8)
         {
             for (wxCoord i=y; i<y+underLinePlacement_; i+=videoM_)
             {
@@ -878,14 +892,14 @@ void i8275::drawCharacter8275(wxCoord x, wxCoord y, Byte v, bool cursor, Word ad
         else
         {
             if (line >= 8)
-                line_byte = i8275CharRom_[v*8+line-8+0x400+gpaScr_[addr]];
+                line_byte = i8275CharRom_[(v*8+line-8+0x400+gpaScr_[addr&0x1FFF])&0x1FFF];
             else
-                line_byte = i8275CharRom_[v*8+line+gpaScr_[addr]];
+                line_byte = i8275CharRom_[(v*8+line+gpaScr_[addr&0x1FFF])&0x1FFF];
         }
 
         for (wxCoord i=x; i<x+i8275Configuration_.charSize.x; i++)
         {
-            if ((line_byte & 1) || ((drawLine == underLinePlacement_) && ((underlineScr_[addr] && !((cursor && cursorBlinkOn_) && cursorLine_)) || ((cursor && cursorBlinkOn_) && cursorLine_ && !underlineScr_[addr]))))
+            if ((line_byte & 1) || ((drawLine == underLinePlacement_) && ((underlineScr_[addr&0x1FFF] && !((cursor && cursorBlinkOn_) && cursorLine_)) || ((cursor && cursorBlinkOn_) && cursorLine_ && !underlineScr_[addr&0x1FFF]))))
             {
                 if (interlace_ & !(videoM_ == 1))
                     drawRectangle(i+offsetX_, j+offsetY_, 1, videoM_);
@@ -920,7 +934,7 @@ bool i8275::readCharRomFile(wxString romDir, wxString romFile)
 
     if (romFile == "")
     {
-        p_Main->errorMessage("No font filename specified");
+        p_Main->guiErrorMessage("No font filename specified");
         return false;
     }
 
@@ -928,7 +942,7 @@ bool i8275::readCharRomFile(wxString romDir, wxString romFile)
 
     if (!wxFile::Exists(fileName))
     {
-        p_Main->errorMessage("File " + fileName + " not found");
+        p_Main->guiErrorMessage("File " + fileName + " not found");
         return false;
     }
 
@@ -938,7 +952,7 @@ bool i8275::readCharRomFile(wxString romDir, wxString romFile)
         number = 0;
         for (size_t i=0; i<length; i++)
         {
-            i8275CharRom_[i] = (Byte)buffer[i];
+            i8275CharRom_[i&0x1FFF] = (Byte)buffer[i];
             number++;
         }
         inFile.Close();
@@ -946,7 +960,7 @@ bool i8275::readCharRomFile(wxString romDir, wxString romFile)
     }
     else
     {
-        p_Main->errorMessage("Error reading " + fileName);
+        p_Main->guiErrorMessage("Error reading " + fileName);
         return false;
     }
 }
@@ -960,6 +974,6 @@ void i8275::setFullScreen(bool fullScreenSet)
 void i8275::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, videoNumber_);
 }
 

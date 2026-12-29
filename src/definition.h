@@ -2,8 +2,16 @@
 #ifndef DEFINITION_H
 #define DEFINITION_H
 
+// Minimum width/height for a wxBitmap or wxImage allocation. wx asserts on a
+// zero or negative size (and DebugBitmapView/wxImage indexing assumes a real
+// buffer), while the video sizes are derived from XML configuration and window
+// geometry and can reach 0 with a malformed config or a degenerate window.
+// Wrap only the allocation; the logical videoWidth_/offsetX_ values and all
+// drawing arithmetic stay as they are (todo 7.7).
+inline int minSize(int value) { return value < 1 ? 1 : value; }
+
 #define MAXROM 6
-#define VIDEOXMLMAX 13
+#define VIDEOXMLMAX 15
 
 #define STATUSBAR_NONE 0
 #define STATUSBAR_COMX 1
@@ -30,7 +38,22 @@
 #define MATRIX_TEXT_MENU_KEY 10
 #define MATRIX_TEXT_TAB_KEY 11
 #define MATRIX_TEXT_NUMPAD_ENTER_KEY 12
-#define LAST_MATRIX_TEXT_KEY 13
+#define MATRIX_TEXT_F1_KEY 13
+#define MATRIX_TEXT_F2_KEY 14
+#define MATRIX_TEXT_F3_KEY 15
+#define MATRIX_TEXT_F4_KEY 16
+#define MATRIX_TEXT_F5_KEY 17
+#define MATRIX_TEXT_F6_KEY 18
+#define MATRIX_TEXT_F7_KEY 19
+#define MATRIX_TEXT_F8_KEY 20
+#define MATRIX_TEXT_F9_KEY 21
+#define MATRIX_TEXT_F10_KEY 22
+#define MATRIX_TEXT_F11_KEY 23
+#define MATRIX_TEXT_F12_KEY 24
+#define MATRIX_TEXT_CTRL_F1_KEY 25
+#define MATRIX_TEXT_CTRL_F2_KEY 26
+#define MATRIX_TEXT_DEL_KEY 27
+#define LAST_MATRIX_TEXT_KEY 28
 
 #define TAPE_FORMAT_AUTO 0
 #define TAPE_FORMAT_PM 1
@@ -106,6 +129,246 @@
 #define IN_BUTTON_PUSH false
 #define IN_BUTTON_SWITCH true
 
+#define TMS_GRAPHICS_I 0
+#define TMS_GRAPHICS_II 1
+#define TMS_MULTICOLOR 2
+#define TMS_TEXT 4
+
+#define VIS_INT_ENABLE 0
+#define VIS_INT_REQUEST 1
+#define VIS_COLOR_LATCH 2
+#define VIS_R3 3
+#define VIS_R4 4
+#define VIS_R5_1 5
+#define VIS_R6 6
+#define VIS_R7 7
+#define VIS_R5_0 8
+#define VIS_REGISTER 9
+#define VIS_DATA 10
+#define VIS_NUMBER_OF_REGISTERS 11
+
+#define SCN2672_R0 0
+#define SCN2672_R1 1
+#define SCN2672_R2 2
+#define SCN2672_R3 3
+#define SCN2672_R4 4
+#define SCN2672_R5 5
+#define SCN2672_R6 6
+#define SCN2672_R7 7
+#define SCN2672_R8 8
+#define SCN2672_R9 9
+#define SCN2672_R10 10
+#define SCN2672_INITIALIZATION_REGISTER 11
+#define SCN2672_COMMAND 12
+#define SCN2672_SCREEN_START 13
+#define SCN2672_CURSOR 14
+#define SCN2672_POINTER 15
+#define SCN2672_DATA 16
+#define SCN2672_INTERRUPT 17
+#define SCN2672_STATUS 18
+#define SCN2672_SCANLINES 19
+#define SCN2672_CHAR_WIDTH 20
+#define SCN2672_EQUALIZING_CONSTANT 21
+#define SCN2672_HORIZONTAL_SYNC_WIDTH 22
+#define SCN2672_HORIZONTAL_BACK_PORCH 23
+#define SCN2672_VERTICAL_FRONT_PORCH 24
+#define SCN2672_VERTICAL_BACK_PORCH 25
+#define SCN2672_SCREEN_ROWS 26
+#define SCN2672_CHAR_PER_ROW 27
+#define SCN2672_FIRST_CURSOR_LINE 28
+#define SCN2672_LAST_CURSOR_LINE 29
+#define SCN2672_UNDERLINE_LINE 30
+#define SCN2672_DISPLAY_BUFFER_START 31
+#define SCN2672_DISPLAY_BUFFER_END 32
+#define SCN2672_SPLIT_SCREEN_INT_ROW 33
+#define SCN2672_NUMBER_OF_REGISTERS 34
+
+#define SCN2672_SEL_INTERLACE 0
+#define SCN2672_SEL_CURSOR_BLINK_RATE 1
+#define SCN2672_SEL_CURSOR_BLINK 2
+#define SCN2672_SEL_CHAR_BLINK_RATE 3
+#define SCN2672_NUMBER_OF_SELECTORS 4
+
+#define CRT8002_ATTRIBUTE 0
+#define CRT8002_ATTRIBUTE_SCREEN1 1
+#define CRT8002_REVERSE 2
+#define CRT8002_BLINK 3
+#define CRT8002_GRAPHIC_MS0 4
+#define CRT8002_GRAPHIC_MS1 5
+#define CRT8002_UNDERLINE 6
+#define CRT8002_STRIKE_THRU 7
+#define CRT8002_BLANK 8
+#define CRT8002_UNDERLINE_LINE1 9
+#define CRT8002_UNDERLINE_LINE2 10
+#define CRT8002_STRIKE_THRU_LINE1 11
+#define CRT8002_STRIKE_THRU_LINE2 12
+#define CRT8002_NUMBER_OF_REGISTERS 13
+
+#define MC6845_R0 0
+#define MC6845_R1 1
+#define MC6845_R2 2
+#define MC6845_R3 3
+#define MC6845_R4 4
+#define MC6845_R5 5
+#define MC6845_R6 6
+#define MC6845_R7 7
+#define MC6845_R8 8
+#define MC6845_R9 9
+#define MC6845_R10 10
+#define MC6845_R11 11
+#define MC6845_R12_13 12
+#define MC6845_R14_15 13
+#define MC6845_ADDRESS 14
+#define MC6845_DATA 15
+#define MC6845_NUMBER_OF_REGISTERS 16
+
+#define MC6847_VIDEO_MODE 0
+#define MC6847_VIDEO_INV 1
+#define MC6847_VIDEO_EXT 2
+#define MC6847_VIDEO_CSS 3
+#define MC6847_VIDEO_AS 4
+#define MC6847_VIDEO_AG 5
+#define MC6847_VIDEO_GM 6
+#define MC6847_NUMBER_OF_REGISTERS 7
+
+#define HD44780_COMMAND 0
+#define HD44780_DATA 1
+#define HD44780_ADDRESS 2
+#define HD44780_BUSYFLAG 3
+#define HD44780_NUMBER_OF_REGISTERS 4
+
+#define PIXIE_DISABLE 0
+#define PIXIE_ENABLE 1
+#define PIXIE_NUMBER_OF_REGISTERS 2
+
+#define COIN_VIDEO_ENABLE 0
+#define COIN_VIDEO_NUMBER_OF_REGISTERS 1
+
+#define CDP1862_COLOR_RAM 0
+#define CDP1862_BACKGROUND 1
+#define CDP1862_NUMBER_OF_REGISTERS 2
+
+#define CDP1864_DISABLE 0
+#define CDP1864_ENABLE 1
+#define CDP1864_NUMBER_OF_RADIOBUTTONS 2
+
+#define CDP1864_COLOR_RAM 0
+#define CDP1864_TONE_LATCH 1
+#define CDP1864_COLOR_TONE_LATCH 2
+#define CDP1864_BACKGROUND 3
+#define CDP1864_NUMBER_OF_REGISTERS 4
+
+#define FRED_VIDEO_DISABLE 0
+#define FRED_VIDEO_ENABLE 1
+#define FRED_VIDEO_NUMBER_OF_RADIOBUTTONS 2
+
+#define FRED_VIDEO_TYPE 0
+#define FRED_VIDEO_NUMBER_OF_REGISTERS 1
+
+#define VIP2K_VIDEO_DISABLE 0
+#define VIP2K_VIDEO_ENABLE 1
+#define VIP2K_VIDEO_NUMBER_OF_REGISTERS 2
+
+#define ST4_VIDEO_DISABLE 0
+#define ST4_VIDEO_ENABLE 1
+#define ST4_VIDEO_DMA_ENABLE 2
+#define ST4_VIDEO_NUMBER_OF_RADIOBUTTONS 3
+
+#define ST4_VIDEO_BACKGROUND 0
+#define ST4_VIDEO_MODE 1
+#define ST4_VIDEO_NUMBER_OF_REGISTERS 2
+
+#define ST4_VIDEO_WHITE_FOREGROUND 0
+#define ST4_VIDEO_STANDARD 1
+#define ST4_VIDEO_NUMBER_OF_SELECTORS 2
+
+#define TMS9918_R0 0
+#define TMS9918_R1 1
+#define TMS9918_R2 2
+#define TMS9918_R3 3
+#define TMS9918_R4 4
+#define TMS9918_R5 5
+#define TMS9918_R6 6
+#define TMS9918_R7 7
+#define TMS9918_STATUS 8
+#define TMS9918_FIFTH_SPRITE 9
+#define TMS9918_DISPLAY_MODE 10
+#define TMS9918_REGISTER 11
+#define TMS9918_DATA 12
+#define TMS9918_READ_ADDRESS 13
+#define TMS9918_WRITE_ADDRESS 14
+#define TMS9918_NUMBER_OF_REGISTERS 15
+
+#define TMS9918_DISPLAY_MODE_SELECTOR 0
+#define TMS9918_MEMORY_SIZE_LARGE 1
+#define TMS9918_DISPLAY_ENABLE 2
+#define TMS9918_INTERRUPT_ENABLE 3
+#define TMS9918_SPRITE_SIZE 4
+#define TMS9918_NUMBER_OF_SELECTORS 5
+
+#define I8275_COMMAND 0
+#define I8275_WRITE_PARAMETER 1
+#define I8275_READ_PARAMETER 2
+#define I8275_STATUS 3
+#define I8275_CHAR_ROW 4
+#define I8275_VERTICAL_RETRACE 5
+#define I8275_ROWS_FRAME 6
+#define I8275_UNDERLINE 7
+#define I8275_LINES_ROW 8
+#define I8275_CURSOR_FORMAT 9
+#define I8275_HORIZONTAL_RETRACE 10
+#define I8275_BURST_SPACE_CODE 11
+#define I8275_DMA_CYCLES_BURST 12
+#define I8275_CURSOR_CHAR 13
+#define I8275_CURSOR_ROW 14
+#define I8275_NUMBER_OF_REGISTERS 15
+
+#define I8275_PARAMETER_S 0
+#define I8275_PARAMETER_M 1
+#define I8275_PARAMETER_F 2
+#define I8275_PARAMETER_CC 3
+#define I8275_DISPLAY 4
+#define I8275_INTERRUPT 5
+#define I8275_NUMBER_OF_SELECTORS 6
+
+#define CT2425_GATES_AND_LEDS 0
+#define CT2425_GATES 1
+#define CT2425_LEDS 2
+#define CT2425_VALIDATOR 3
+#define CT2425_CONTROL 4
+#define CT2425_SENSORS 5
+#define CT2425_COINS 6
+#define CT2425_UPPER_ESCROW 7
+#define CT2425_LOWER_ESCROW 8
+#define CT2425_NUMBER_OF_REGISTERS 9
+
+#define CT2425_GATE1 0
+#define CT2425_GATE2 1
+#define CT2425_GATE3 2
+#define CT2425_GATE4 3
+#define CT2425_GATE5 4
+#define CT2425_GATE6 5
+#define CT2425_SENSOR1 6
+#define CT2425_SENSOR2 7
+#define CT2425_SENSOR3 8
+#define CT2425_SENSOR4 9
+#define CT2425_SENSOR5 10
+#define CT2425_SPM 11
+#define CT2425_LAST_COIN 12
+#define CT2425_NUMBER_OF_SELECTORS 13
+
+#define XML_SETTING 0
+#define MANUAL_SETTING 1
+
+#define NO_TREG_TRACE true
+
+enum
+{
+    SHOW_ADDRESS_TRACE,
+    DO_NOT_SHOW_ADDRESS_TRACE,
+    DO_NOT_SHOW_ANY_TRACE,
+};
+
 enum
 {
     UNDEFINED,
@@ -158,6 +421,8 @@ enum
     SN76430NRAM,
     COLOURRAM1864,
     COLOURRAMST4,
+    SCN2672_RAM,
+    SCN2672_REGISTERS,
 };
 
 enum
@@ -175,6 +440,7 @@ enum
     DISKLED,
     MRDLED,
     MWRLED,
+    IDLELED,
     MAX_CPU_STATE_LEDS
 };
 
@@ -193,20 +459,40 @@ enum
     BUTTON_FUNC_MP,
     BUTTON_FUNC_RUN0,
     BUTTON_FUNC_LOAD,
+    BUTTON_FUNC_LOAD_SYS00,
     BUTTON_FUNC_PAUSE,
     BUTTON_FUNC_STEP,
     BUTTON_FUNC_RESET,
     BUTTON_FUNC_SUPER_MONITOR,
+    BUTTON_FUNC_SUPER_MP,
     BUTTON_FUNC_STOP,
     BUTTON_FUNC_READ,
     BUTTON_FUNC_NANO_MONITOR,
     BUTTON_FUNC_CARDSWITCH,
     BUTTON_FUNC_POWER,
-    BUTTON_FUNC_SUPER_MP,
     BUTTON_FUNC_WAIT,
+    BUTTON_FUNC_STOP_SYS00,
     BUTTON_FUNC_CLEAR,
     BUTTON_FUNC_CLEAR_RUN,
     BUTTON_FUNC_CLEAR_RESET,
+    BUTTON_FUNC_CLEAR_SYS00,
+    BUTTON_FUNC_ST_SYS00,
+    BUTTON_FUNC_RS_SYS00,
+    // System 00 manual test/programming panel (MN, R-Select, Bus-Select, 0-7 switches,
+    // R1/R0 byte select, and the WIN/WP/WR/WM write push buttons). Gated behind MN.
+    BUTTON_FUNC_MN,
+    BUTTON_FUNC_REG_SEL,
+    BUTTON_FUNC_BUS_SEL,
+    BUTTON_FUNC_BIT_SYS00,
+    BUTTON_FUNC_R1_SYS00,
+    BUTTON_FUNC_R0_SYS00,
+    BUTTON_FUNC_WIN_SYS00,
+    BUTTON_FUNC_WP_SYS00,
+    BUTTON_FUNC_WR_SYS00,
+    BUTTON_FUNC_WM_SYS00,
+    BUTTON_FUNC_RPT_SYS00,
+    BUTTON_FUNC_CM_SYS00,
+    BUTTON_FUNC_PX_SYS00,
     BUTTON_FUNC_NVRAM_DISABLE,
     BUTTON_FUNC_IN_INTERRUPT,
     BUTTON_FUNC_IN_SWITCH,
@@ -220,11 +506,14 @@ enum
     BUTTON_FUNC_EF_SWITCH,
     BUTTON_FUNC_VELF,
     BUTTON_FUNC_HEX,
+    BUTTON_FUNC_COIN,
+    BUTTON_FUNC_CT2425,
     BUTTON_FUNC_EF,
     BUTTON_FUNC_THUMB_MINUS,
     BUTTON_FUNC_THUMB_PLUS,
     BUTTON_FUNC_F_S_CLOCK,
     BUTTON_FUNC_DATA_IO,
+    BUTTON_FUNC_AM,
     LED_FUNC_POWER,
     LED_FUNC_STOP,
     LED_FUNC_READY,
@@ -244,6 +533,7 @@ enum
     LED_FUNC_EXECUTE,
     LED_FUNC_WAIT,
     LED_FUNC_CLEAR,
+    LED_FUNC_IDLE,
     LED_FUNC_DMA,
     LED_FUNC_INTERRUPT,
     LED_FUNC_DISK,
@@ -251,10 +541,14 @@ enum
     LED_FUNC_MWR,
     LED_FUNC_CPUSTATE,
     LED_FUNC_MATH,
+    LED_FUNC_MN,                // MN (Manual operations) light — on when MN enabled
+    LED_FUNC_NB,                // System 00 NB (ready for next byte) light
     TIL_DATA,
     TIL_FUNC_OUT,
     TIL_ADDRESS,
     TIL_MULTI,
+    LCD_FUNC_OUT,
+    LCD_TEXT_FUNC_BIT_OUT,
 };
 
 enum
@@ -270,6 +564,7 @@ enum
     SWITCH_BUTTON_YELLOW,
     SWITCH_BUTTON_BLUE,
     SWITCH_BUTTON_VERTICAL_PIO, // Last switch button - all switch buttons need to be defined before this
+    PUSH_SWITCH_BUTTON,
     PUSH_BUTTON,                // First push button - only push button can be defined after this
     PUSH_BUTTON_SMALL,
     PUSH_BUTTON_RECTANGLE,
@@ -284,6 +579,7 @@ enum
     PUSH_BUTTON_ROUND_RED,
     PUSH_BUTTON_ROUND_RED_LARGE,
     PUSH_BUTTON_ROUND_GREEN_LARGE,
+    PUSH_BUTTON_FLEX,
     ELF2K_LOAD_BUTTON,
     ELF2K_MP_BUTTON,
     ELF2K_RUN_BUTTON,
@@ -298,7 +594,10 @@ enum
     CPU_SLIDER,
     THUMB_TEXT,
     PANEL_TEXT,
+    PANEL_BIT_TEXT,
     PANEL_PNG,
+    PANEL_RECTANGLE,
+    PANEL_LINE,
     LED_SMALL_RED,
     LED_REAL_RED,
     LED_REAL_GREEN,
@@ -311,6 +610,10 @@ enum
     TIL_311,
     TIL_313,
     TIL_313_ITALIC,
+    LCD_CD4056,
+    TIL_LCD,
+    TIL_LCD_DOT,
+    TIL_MAN2815
 };
 
 enum
@@ -363,6 +666,7 @@ enum
 enum
 {
     WRITE_ADDRESS_DEBUG,
+    READ_ADDRESS_DEBUG,
 };
 
 enum
@@ -462,6 +766,10 @@ enum
     COL_ST4_BACK_YELLOW,
     COL_ST4_BACK_CYAN,
     COL_ST4_BACK_WHITE,
+    COL_SCN2672_FORE,
+    COL_SCN2672_BACK,
+    COL_HD44780_FORE,
+    COL_HD44780_BACK,
     COL_MAX
 };
 
@@ -538,6 +846,8 @@ enum
     UART1854_EF,
     UART1854_CYCLE,
 
+    SCN2671_CYCLE,
+
     // Display I/O
     
     CDP1861_IN_FRAME_EF,
@@ -574,13 +884,25 @@ enum
     TMS_REGISTER_PORT_OUT,
     TMS_DATA_PORT_OUT,
     TMS_CYCLE,
-    
+ 
+    SCN2672_CYCLE,
+    SCN2672_BLINK_CYCLE,
+    SCN2672_EF,
+
     MC6845_CYCLE,
     MC6845_BLINK_CYCLE,
-    
     MC6845_EF,
+    
     MC6847_OUT,
     MC6847_CYCLE,
+
+    HD44780_CYCLE,
+    HD44780_BLINK_CYCLE,
+    HD44780_EF,
+    HD44780_STATUS_IN,
+    HD44780_DATA_IN,
+    HD44780_COMMAND_OUT,
+    HD44780_DATA_OUT,
 
     I8275_VERTICAL_EF,
     I8275_HORIZONTAL_EF,
@@ -617,6 +939,8 @@ enum
 
     MULTI_TIL_DISPLAY_EF,
     MULTI_TIL_DISPLAY_OUT,
+    MULTI_TIL_DISPLAY_OUT_HIGH,
+    MULTI_TIL_DISPLAY_DIGIT,
     MULTI_TIL_DISPLAY_IN,
     MULTI_TIL_DISPLAY_CYCLE,
     
@@ -719,6 +1043,10 @@ enum
     CDP1863_TONE_SWITCH_OUT1,
     CDP1863_TONE_SWITCH_OUT2,
     
+    COIN_TONE_LATCH_OUT,
+    COIN_TONE_SWITCH_OUT1,
+    COIN_TONE_SWITCH_OUT2,
+    
     AY_3_8912_REGISTER_ADDRESS_1,
     AY_3_8912_REGISTER_ADDRESS_2,
     AY_3_8912_DATA,
@@ -776,6 +1104,10 @@ enum
     TAPE_CV_WRITE_DATA_OUT,
     TAPE_CV_READ_DATA_IN,
 
+    // Pecom 64 network file server I/O
+    PECOM_NET_EF,
+    PECOM_NET_CYCLE,
+
     // MDU I/O
     MDU_X,
     MDU_Y,
@@ -812,6 +1144,7 @@ enum
     
     BITSWITCH_INP,
     BITLED_OUT,
+    BITTEXT_OUT,
     TIL_OUT,
     DATATIL_OUT,
 
@@ -859,6 +1192,14 @@ enum
     CD4536B_WRITE_OUT,
     CD4536B_CYCLE,
         
+    CT2425_IO_VALIDATOR,
+    CT2425_IO_GATES,
+    CT2425_IO_CONTROL,
+    CT2425_IO_SENSORS,
+    CT2425_IO_COINS,
+    CT2425_IO_CYCLE,
+    CT2425_IO_SPM_EF,
+    
     FLIPFLOP_OUT,
     FLIPFLOP_EF,
 
@@ -874,6 +1215,7 @@ enum
     UART_CONNECTION_VT1802,
     UART_CONNECTION_VIS1802,
     UART_CONNECTION_VT100,
+    UART_CONNECTION_LOOP_BACK,
 };
 
 enum
@@ -889,8 +1231,10 @@ enum
     CYCLE_TYPE_VIDEO_VIS1870,
     CYCLE_TYPE_VIDEO_CDP1861,
     CYCLE_TYPE_VIDEO_I8275,
+    CYCLE_TYPE_VIDEO_SCN2672,
     CYCLE_TYPE_VIDEO_MC6845,
     CYCLE_TYPE_VIDEO_MC6847,
+    CYCLE_TYPE_VIDEO_HD44780,
     CYCLE_TYPE_VIDEO_TMS9918,
     CYCLE_TYPE_VIDEO_CDP1864,
     CYCLE_TYPE_VIDEO_SN76430N,
@@ -898,8 +1242,10 @@ enum
     CYCLE_TYPE_VIDEO_FRED,
     CYCLE_TYPE_VIDEO_ST4,
     CYCLE_TYPE_VIDEO_COIN,
+    CYCLE_TYPE_BLINK_SCN2672,
     CYCLE_TYPE_BLINK_MC6845,
     CYCLE_TYPE_BLINK_VIS1870,
+    CYCLE_TYPE_BLINK_HD44780,
     CYCLE_TYPE_SEVEN_SEGMENT,
     CYCLE_TYPE_PRINT,
     CYCLE_TYPE_DISK_FDC,
@@ -912,9 +1258,11 @@ enum
     CYCLE_TYPE_INTERRUPT_CLOCK,
     CYCLE_TYPE_SOUND,
     CYCLE_TYPE_CD3536B,
+    CYCLE_TYPE_CT2425,
     CYCLE_TYPE_RTC,
     CYCLE_TYPE_MDU,
     CYCLE_TYPE_TIMER,
+    CYCLE_TYPE_PECOM_NET,
     CYCLE_TYPE_MAX,
 };
 
@@ -932,6 +1280,16 @@ enum
     INTERRUPT_TYPE_CDP1852,
     INTERRUPT_TYPE_TIMER_A,
     INTERRUPT_TYPE_TIMER_B,
+    INTERRUPT_TYPE_TIMED,
+    INTERRUPT_TYPE_SCN2671_RXRDY,
+    INTERRUPT_TYPE_SCN2671_KOVR,
+    INTERRUPT_TYPE_SCN2671_KRDY,
+    INTERRUPT_TYPE_SCN2671_KERR,
+    INTERRUPT_TYPE_SCN2671_XINT,
+    INTERRUPT_TYPE_SCN2671_BREAK_CHANGE,
+    INTERRUPT_TYPE_SCN2671_TXEMT,
+    INTERRUPT_TYPE_SCN2671_TXRDY,
+    INTERRUPT_TYPE_SCN2672,
     INTERRUPT_TYPE_MAX
 };
 
@@ -978,6 +1336,53 @@ enum
     CDP1851_PRINTER_FUNC_NONE,
 };
 
+enum
+{
+    TERMINAL_SERIAL,
+    TERMINAL_UART1854,
+    TERMINAL_UART16450,
+    TERMINAL_SCN2671,
+};
+
+enum
+{
+    MEM_TRAP_READ,
+    MEM_TRAP_WRITE,
+    MEM_TRAP_BOTH
+};
+
+enum
+{
+    XML_VT_BIT0,
+    XML_VT_BIT1,
+    XML_VT_BIT2,
+    XML_VT_BIT3,
+    XML_VT_BIT4,
+    XML_VT_BIT5,
+    XML_VT_BIT6,
+    XML_VT_BIT7,
+    XML_VT_BIT8,
+    XML_VT_BIT9,
+    XML_VT_BIT10,
+    XML_VT_BIT11,
+    XML_VT_BIT12,
+    XML_VT_BIT13,
+    XML_VT_BIT14,
+    XML_VT_BIT15,
+    XML_VT_BIT16,
+    XML_VT_CHARACTERS,
+    XML_VT_STOPBITS,
+    XML_VT_CHAR_ROM,
+    XML_VT_WAV_FILE,
+    XML_VT_UART_1854,
+    XML_VT_UART_16450,
+    XML_VT_EF,
+    XML_VT_Q,
+    XML_VT_SERIAL_PORT,
+    XML_VT_BITS_PER_CHARACTER,
+    XML_VT_MAX,
+};
+
 #define READ_FUNCTION_NONE 0
 #define READ_FUNCTION_FREEZE_PIC_VECTOR 1
 #define READ_FUNCTION_NOT_DEBUG 2
@@ -996,6 +1401,16 @@ static wxString interruptTypeList_[]=
     "CDP1852",
     "TIMER A",
     "TIMER B",
+    "TIMED",
+    "SCN2671 RxRDY",
+    "SCN2671 KOVR",
+    "SCN2671 KRDY",
+    "SCN2671 KERR",
+    "SCN2671 XINT",
+    "SCN2671 BREAK",
+    "SCN2671 TxEMT",
+    "SCN2671 TxRDY",
+    "SCN2672",
 };
 
 static wxString commandComputerList_[]=
@@ -1014,10 +1429,16 @@ static wxString commandComputerList_[]=
     "CosmacGameSystem",
     "cosmacgame",
     "CosmacGameSystem",
+    "ct",
+    "Payphone",
     "cv",
     "Cybervision",
     "cyber",
     "Cybervision",
+    "edukit",
+    "EDUKIT",
+    "efa",
+    "EFA-datorn",
     "elf2000",
     "Elf2K",
     "eti660",
@@ -1025,11 +1446,15 @@ static wxString commandComputerList_[]=
     "eti-660",
     "Eti",
     "fred",
-    "FRED1",
+    "FREDI",
     "fred15",
-    "FRED1_5",
+    "FREDII",
     "fred1.5",
-    "FRED1_5",
+    "FREDII",
+    "fred2",
+    "FREDII",
+    "fred3",
+    "FREDIII",
     "hec",
     "HEC1802",
     "hug",
@@ -1115,7 +1540,7 @@ static wxString defaultComputerList_[]=
     "Cosmicos - COSmac MIcro COmputer System",
     "ut4-monitor.xml",
     "Cybervision",
-    "Cybervision 2001",
+    "CyberVision 2001",
     "escape.xml",
     "Elf",
     "Elf",
@@ -1123,17 +1548,23 @@ static wxString defaultComputerList_[]=
     "Elf2K",
     "COSMAC Elf 2000",
     "i8275.xml",
+    "EDUKIT",
+    "EDUKIT",
+    "bare.xml",
     "EFA-datorn",
     "EFA-datorn",
     "efa-8-8k.xml",
     "Eti",
     "ETI-660",
     "wipeout.xml",
-    "FRED1",
-    "FRED 1",
+    "FREDI",
+    "FRED I",
     "animate demo.xml",
-    "FRED1_5",
-    "FRED 1.5",
+    "FREDII",
+    "FRED II",
+    "bare.xml",
+    "FREDIII",
+    "FRED III",
     "bare.xml",
     "HEC1802",
     "HEC1802",
@@ -1144,6 +1575,9 @@ static wxString defaultComputerList_[]=
     "JVIP",
     "JVIP",
     "bare.xml",
+    "MSI88",
+    "MSI88e",
+    "msi88_2.xml",
     "Macbug",
     "Macbug",
     "bare.xml",
@@ -1153,6 +1587,9 @@ static wxString defaultComputerList_[]=
     "Membership",
     "Membership Card",
     "monitor-j-basic3-rom-8000.xml",
+    "Mephisto",
+    "Mephisto",
+    "mephisto3d-1805-en.xml",
     "Microboard",
     "RCA COSMAC Microboard Computer",
     "cdp18s600.xml",
@@ -1171,6 +1608,9 @@ static wxString defaultComputerList_[]=
     "NetronicsElfII",
     "Netronics Elf II",
     "tinybasic-serial.xml",
+    "Payphone",
+    "CT Payphone",
+    "CT34.xml",
     "Pecom32",
     "PECOM 32",
     "bare.xml",
@@ -1180,6 +1620,9 @@ static wxString defaultComputerList_[]=
     "PicoElfV2",
     "Pico/Elf V2",
     "elfos-uart.xml",
+    "PTC",
+    "PTC-701",
+    "ptc701_r2.0.xml",
     "QuestSuperElf",
     "Quest Super Elf",
     "bare.xml",
@@ -1198,6 +1641,9 @@ static wxString defaultComputerList_[]=
     "StudioIV",
     "RCA Studio IV",
     "ntsc-basic-32k-2020.xml",
+    "System00",
+    "System 00",
+    "bare.xml",
     "TMC600",
     "Telmac TMC-600",
     "exp-151182.xml",
@@ -1222,6 +1668,9 @@ static wxString defaultComputerList_[]=
     "VIS1802",
     "VIS1802",
     "vis1802.xml",
+    "VP4801",
+    "RCA APT VP4801",
+    "vp4801-APT.xml",
     "VT1802",
     "VT1802",
     "vt1802-14Mhz-8pixels.xml",
@@ -1239,6 +1688,207 @@ static wxString defaultComputerList_[]=
     "",
 };
 
+enum // assembler error codes
+{
+    CHIP8_VX,           //0
+    CHIP8_VX_MEM,       //1
+    ASS_HEX_VALUE,      //2
+    ASS_HEX_VALUE_MEM,  //3
+    ASS_STRING,         //4
+    ASS_REG,            //5
+    ASS_SLOT,           //6
+    FEL_C,              //7
+    CHIP8_VX_MEM_1,     //8
+    AM_REG_MEM,
+    ASS_ERROR_DUMMY10,
+    ASS_ERROR_DUMMY11,
+    ASS_ERROR_DUMMY12,
+    ASS_ERROR_DUMMY13,
+    ASS_ERROR_DUMMY14,
+    ASS_ERROR_DUMMY15,
+    ASS_ERROR_DUMMY16,
+    ASS_ERROR_DUMMY17,
+    ASS_ERROR_DUMMY18,
+    ASS_ERROR_DUMMY19,
+    ASS_ERROR_DUMMY20,
+    ASS_ERROR_DUMMY21,
+    ASS_ERROR_DUMMY22,
+    ASS_ERROR_START,
+    ASS_ERROR_4BIT,
+    ASS_ERROR_8BIT,
+    ASS_ERROR_16BIT,
+    ASS_ERROR_12BIT,
+    ASS_ERROR_SP,
+    ASS_ERROR_NS_8,
+    ASS_ERROR_NS_8X,
+    ASS_ERROR_NS_ETI,
+    ASS_ERROR_NO_SLASH,
+    ASS_ERROR_2ND_REG,
+    ASS_ERROR_NO_REG0,
+    ASS_ERROR_DUMMY_JUMP,
+    ASS_ERROR_ONLY_REG0,
+    ASS_ERROR_ONLY_REGB,
+    ASS_ERROR_ONLY_REGC,
+    ASS_ERROR_NO_VALUE_0,
+    ASS_ERROR_NO_VALUE_F,
+    ASS_ERROR_ONLY_VALUE_0,
+    ASS_ERROR_4REG,
+    ASS_ERROR_8REG,
+    ASS_ERROR_SYNTAX,
+    ASS_ERROR_REG,
+    ASS_ERROR_DEC,
+    ASS_ERROR_REG_EXP,
+    ASS_ERROR_PAR,
+    ASS_ERROR_IO,
+    ASS_ERROR_COMMA,
+    ASS_ERROR_MINUS,
+    ASS_ERROR_AMP,
+    ASS_ERROR_PLUS,
+    ASS_ERROR_EQUAL,
+    ASS_ERROR_SLASH,
+    ASS_ERROR_DASH,
+    ASS_ERROR_CPU_1802,
+    ASS_ERROR_CPU_1804,
+    ASS_ERROR_INST,
+    ASS_ERROR_COMMAND_SEP,
+    ASS_ERROR_SPRITE,
+    ASS_ERROR_VIDEO,
+    ASS_ERROR_LD,
+    ASS_ERROR_CLR,
+    ASS_ERROR_NO_ADDRESS,
+    ASS_ERROR_END_START,
+    ASS_ERROR_DEBUG_CLEAR,
+    ASS_ERROR_DEBUG_ADDRESS,
+    ASS_ERROR_COMPUTER_NOT_RUNNING,
+    ASS_ERROR_NO_RANGE,
+    ASS_ERROR_INVALID_START,
+    ASS_ERROR_INVALID_FILE_NAME,
+    ASS_ERROR_FILE_NOTFOUND,
+    ASS_ERROR_REGAND16,
+    ASS_ERROR_MACRO_NOT_FOUND,
+    ASS_ERROR_MEMORY_WARNING,
+    ASS_ERROR_SLOT,
+    ASS_ERROR_SLOT_RANGE,
+    ASS_ERROR_PAGE_RANGE,
+    ASS_ERROR_CONF_SAVED,
+    ASS_ERROR_CONF_LOADED,
+    ASS_ERROR_COPIED_NO_JUMPS,
+    ASS_ERROR_COPIED_JUMPS,
+    ASS_ERROR_CPU_1801,
+    ASS_ERROR_CPU_SYSTEM00,
+    ASS_ERROR_CPU_ONLY_SYSTEM00,
+    ASS_ERROR_STUDIO_CHIP_ADDRESS,
+    ASS_ERROR_FEL2_CHIP_ADDRESS,
+    ASS_ERROR_FPL_CHIP_ADDRESS,
+    ASS_ERROR_RAM_CHIP_ADDRESS,
+    ASS_ERROR_STUDIO_CHIP_ADDRESS_I,
+    ASS_ERROR_STUDIOIV_ADDRESS_I,
+    ASS_ERROR_CARDTRAN_ADDRESS,
+    ASS_ERROR_CARDTRAN_DR,
+    ASS_ERROR_COMX_NOT_RUNNING,
+    WARNING_MISSING_SLOT_ADDRESS,
+    ASS_ERROR_HEX,
+    ASS_ERROR_HEX_MEM,
+    ASS_ERROR_HEX_TO_HIGH,
+    ASS_ERROR_NO_COMPUTER_RUNNING,
+    ASS_ERROR_INCORR_ADDRESS,
+    ASS_ERROR_MISSING_PAR,
+    ASS_ERROR_INCORRECT_REG,
+    ASS_ERROR_SYNTAX_FILE,
+    ASS_ERROR_TEMP_PAR,
+    ASS_ERROR_TEMP_CPU_1801,
+    ASS_ERROR_COMX_SB_NOT_RUNNING,
+    ASS_ERROR_LAST,
+};
+
+static wxString disAssErrorCodes[] =
+{
+    "4 bit value expected",
+    "8 bit value expected",
+    "16 bit value expected",
+    "12 bit value expected",
+    "sprite number 0 to 7 expected",
+    "Not supported on Chip-8",
+    "Not supported on Chip-8X",
+    "Not supported on ETI Chip-8",
+    "Seperator not allowed",
+    "Second register value incorrect",
+    "Register 0 not allowed",
+    "Only register 0 allowed",
+    "Dummy for JUMP",
+    "Only register B allowed",
+    "Only register C allowed",
+    "Value 0 not allowed",
+    "Value F not allowed",
+    "Only fill with 0 allowed",
+    "4 bit value or register expected",
+    "8 bit value or register expected",
+    "Syntax error",
+    "Register value not recognized",
+    "Decimal value not recognized",
+    "Register value expected",
+    "Too many parameters",
+    "I/O value not recognized",
+    "Comma expected after parameter",
+    "Minus expected after parameter",
+    "Ampersand expected after parameter",
+    "Plus expected after parameter",
+    "Equal sign expected after parameter",
+    "Slash expected after parameter",
+    "Dash expected after parameter",
+    "Not supported on CDP1802",
+    "Not supported on CDP1804,",
+    "Instruction not recognized",
+    "Space expected after command",
+    "Incorrect sprite (SP) command",
+    "Incorrect video command",
+    "Incorrect load (LD) command",
+    "Incorrect colour (CLR) command",
+    "No address specified",
+    "Start > end specified",
+    "Debug memory cleared",
+    "Not within any address range",
+    "Computer not running",
+    "No range defined",
+    "Specify: end > code end >= start",
+    "No file name specified",
+    "File not found",
+    "Register and 16 bit value expected",
+    "Macro not found in memory",
+    "Memory warning!",
+    "Slot or page value not recognized",
+    "Slot conig: > C000 and < DFFF",
+    "Page conig: > 8000 and < BFFF",
+    "Configuartion saved",
+    "Configuration loaded",
+    "Copied, NO branches corrected",
+    "Copied, long branches corrected",
+    "Not supported on CDP1801 or SYSTEM 00",
+    "Not supported on SYSTEM 00",
+    "Only supported on SYSTEM 00",
+    "Specify address > 2FC and <= FFF",
+    "Specify address > 1FF and <= FFF",
+    "Specify address >= 600 and <= 6FF",
+    "Specify address >= 800 and <= 8FF",
+    "Specify address >= 100 and <= FFF",
+    "Specify address >= 2700 and <= 27FF",
+    "Specify address >= 200 and <= 2C6",
+    "Parameter DR missing",
+    "COMX-35 not running",
+    "Warning: no slot specified",
+    "Hexadecimal value expected",
+    "Hexadecimal address expected",
+    "Hexadecimal value to high",
+    "No computer running",
+    "Incorrect address value",
+    "Missing parameter",
+    "Incorrect register value",
+    "Error in syntax file",
+    "Too many parameters",
+    "Not supported on CDP1801 or SYSTEM 00",
+    "COMX SuperBoard not running",
+};
+
 class SwitchButton
 {
 public:
@@ -1248,7 +1898,9 @@ public:
     bool onMousePress(wxDC& dc, wxCoord x, wxCoord y);
     bool onMouseRelease(wxDC& dc, wxCoord x, wxCoord y);
     void setState(wxDC& dc, bool state);
+    void setState(bool state);              // state only; onPaint() draws it later
     void enable(wxDC& dc, bool enabled);
+    void enable(bool enabled);               // state only; onPaint() draws it later
     void maskBitmap(wxString label, wxBitmap *upBitmap, wxBitmap *downBitmap);
     void maskBitmap();
 
@@ -1298,7 +1950,8 @@ private:
 class HexButton : public wxEvtHandler
 {
 public:
-    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label);
+    HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize = wxSize(0, 0), wxString label2 = wxEmptyString, wxString icon = wxEmptyString, int labelFont = 0,
+              int keypadSize = 0, int keypadIconSize = 0, wxPoint keypadLabelPos = wxPoint(-1000, -1000), wxPoint keypadLabel2Margin = wxPoint(-1000, -1000), wxPoint keypadIconMargin = wxPoint(-1000, -1000));
     ~HexButton();
     void onPaint(wxDC& dc);
     bool onMousePress(wxDC& dc, wxCoord x, wxCoord y);
@@ -1306,18 +1959,29 @@ public:
     virtual void OnTimer(wxTimerEvent& event);
     void releaseButtonOnScreen(wxDC& dc);
     void enable(wxDC& dc, bool enabled);
+    void enable(bool enabled);               // state only; onPaint() draws it later
 
 protected:
     bool state_;
     int buttonType_;
 
 private:
+    void drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon);
+
     wxBitmap *upBitmapPointer;
     wxBitmap *downBitmapPointer;
     wxBitmap *disabledBitmapPointer;
 
     wxCoord x_;
     wxCoord y_;
+
+    wxSize buttonSize_;
+    int labelFont_;
+    int keypadSize_;
+    int keypadIconSize_;
+    wxPoint keypadLabelPos_;
+    wxPoint keypadLabel2Margin_;
+    wxPoint keypadIconMargin_;
  
     bool enabled_;
 

@@ -31,336 +31,32 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
 
 #include "wx/xrc/xmlres.h"
+#include "xrc_compat.h"
 #include "wx/textfile.h"
 #include "wx/tglbtn.h"
 #include "wx/listbox.h"
 #include "wx/fileconf.h"
-#include "wx/numformatter.h"
 
 #include "main.h"
+#include <limits>
 #include "debug.h"
 #include "computerconfig.h"
 
 #define CHIP8_I 10
-#define CHIP8_PC 5
-#define CARDTRAN_PC 0xf
 #if defined (__linux__)
 #define EDIT_ROW 16
-#define PROFILER_OFFSET 6
 #endif
 #if defined (__WXMSW__)
 #define EDIT_ROW 16
-#define PROFILER_OFFSET 6
 #endif
 #if defined (__WXMAC__)
-#define EDIT_ROW 15
-#define PROFILER_OFFSET 5
+#define EDIT_ROW 14
 #endif
-
-enum
-{
-    CHIP8_VX,           //0
-    CHIP8_VX_MEM,       //1
-    ASS_HEX_VALUE,      //2
-    ASS_HEX_VALUE_MEM,  //3
-    ASS_STRING,         //4
-    ASS_REG,            //5
-    ASS_SLOT,           //6
-    FEL_C,              //7
-    CHIP8_VX_MEM_1,     //8
-    AM_REG_MEM,
-    DUMMY10,
-    DUMMY11,
-    DUMMY12,
-    DUMMY13,
-    DUMMY14,
-    DUMMY15,
-    DUMMY16,
-    DUMMY17,
-    DUMMY18,
-    DUMMY19,
-    DUMMY20,
-    DUMMY21,
-    DUMMY22,
-    ERROR_START,
-    ERROR_4BIT,
-    ERROR_8BIT,
-    ERROR_16BIT,
-    ERROR_12BIT,
-    ERROR_SP,
-    ERROR_NS_8,
-    ERROR_NS_8X,
-    ERROR_NS_ETI,
-    ERROR_NO_SLASH,
-    ERROR_2ND_REG,
-    ERROR_NO_REG0,
-    DUMMY_JUMP,
-    ERROR_ONLY_REG0,
-    ERROR_ONLY_REGB,
-    ERROR_ONLY_REGC,
-    ERROR_NO_VALUE_0,
-    ERROR_NO_VALUE_F,
-    ERROR_ONLY_VALUE_0,
-    ERROR_4REG,
-    ERROR_8REG,
-    ERROR_SYNTAX,
-    ERROR_REG,
-    ERROR_DEC,
-    ERROR_REG_EXP,
-    ERROR_PAR,
-    ERROR_IO,
-    ERROR_COMMA,
-    ERROR_MINUS,
-    ERROR_AMP,
-    ERROR_PLUS,
-    ERROR_EQUAL,
-    ERROR_SLASH,
-    ERROR_DASH,
-    ERROR_CPU_1802,
-    ERROR_CPU_1804,
-    ERROR_INST,
-    ERROR_COMMAND_SEP,
-    ERROR_SPRITE,
-    ERROR_VIDEO,
-    ERROR_LD,
-    ERROR_CLR,
-    ERROR_NO_ADDRESS,
-    ERROR_END_START,
-    ERROR_DEBUG_CLEAR,
-    ERROR_DEBUG_ADDRESS,
-    ERROR_COMPUTER_NOT_RUNNING,
-    ERROR_NO_RANGE,
-    ERROR_INVALID_START,
-    ERROR_INVALID_FILE_NAME,
-    ERROR_FILE_NOTFOUND,
-    ERROR_REGAND16,
-    ERROR_MACRO_NOT_FOUND,
-    ERROR_MEMORY_WARNING,
-    ERROR_SLOT,
-    ERROR_SLOT_RANGE,
-    ERROR_PAGE_RANGE,
-    ERROR_CONF_SAVED,
-    ERROR_CONF_LOADED,
-    ERROR_COPIED_NO_JUMPS,
-    ERROR_COPIED_JUMPS,
-    ERROR_CPU_1801,
-    ERROR_CPU_SYSTEM00,
-    ERROR_CPU_ONLY_SYSTEM00,
-    ERROR_STUDIO_CHIP_ADDRESS,
-    ERROR_FEL2_CHIP_ADDRESS,
-    ERROR_FPL_CHIP_ADDRESS,
-    ERROR_RAM_CHIP_ADDRESS,
-    ERROR_STUDIO_CHIP_ADDRESS_I,
-    ERROR_STUDIOIV_ADDRESS_I,
-    ERROR_CARDTRAN_ADDRESS,
-    ERROR_CARDTRAN_DR,
-    ERROR_COMX_NOT_RUNNING,
-    WARNING_MISSING_SLOT_ADDRESS,
-    ERROR_HEX,
-    ERROR_HEX_MEM,
-    ERROR_HEX_TO_HIGH,
-    ERROR_NO_COMPUTER_RUNNING,
-    ERROR_INCORR_ADDRESS,
-    ERROR_MISSING_PAR,
-    ERROR_INCORRECT_REG,
-    ERROR_SYNTAX_FILE,
-    ERROR_TEMP_PAR,
-    ERROR_TEMP_CPU_1801,
-    ERROR_COMX_SB_NOT_RUNNING,
-    ERROR_LAST,
-};
-
-wxString DirAssErrorCodes[] =
-{
-    "4 bit value expected",
-    "8 bit value expected",
-    "16 bit value expected",
-    "12 bit value expected",
-    "sprite number 0 to 7 expected",
-    "Not supported on Chip-8",
-    "Not supported on Chip-8X",
-    "Not supported on ETI Chip-8",
-    "Seperator not allowed",
-    "Second register value incorrect",
-    "Register 0 not allowed",
-    "Only register 0 allowed",
-    "Dummy for JUMP",
-    "Only register B allowed",
-    "Only register C allowed",
-    "Value 0 not allowed",
-    "Value F not allowed",
-    "Only fill with 0 allowed",
-    "4 bit value or register expected",
-    "8 bit value or register expected",
-    "Syntax error",
-    "Register value not recognized",
-    "Decimal value not recognized",
-    "Register value expected",
-    "Too many parameters",
-    "I/O value not recognized",
-    "Comma expected after parameter",
-    "Minus expected after parameter",
-    "Ampersand expected after parameter",
-    "Plus expected after parameter",
-    "Equal sign expected after parameter",
-    "Slash expected after parameter",
-    "Dash expected after parameter",
-    "Not supported on CDP1802",
-    "Not supported on CDP1804,",
-    "Instruction not recognized",
-    "Space expected after command",
-    "Incorrect sprite (SP) command",
-    "Incorrect video command",
-    "Incorrect load (LD) command",
-    "Incorrect colour (CLR) command",
-    "No address specified",
-    "Start > end specified",
-    "Debug memory cleared",
-    "Not within any address range",
-    "Computer not running",
-    "No range defined",
-    "Specify: end > code end >= start",
-    "No file name specified",
-    "File not found",
-    "Register and 16 bit value expected",
-    "Macro not found in memory",
-    "Memory warning!",
-    "Slot or page value not recognized",
-    "Slot conig: > C000 and < DFFF",
-    "Page conig: > 8000 and < BFFF",
-    "Configuartion saved",
-    "Configuration loaded",
-    "Copied, NO branches corrected",
-    "Copied, long branches corrected",
-    "Not supported on CDP1801 or SYSTEM 00",
-    "Not supported on SYSTEM 00",
-    "Only supported on SYSTEM 00",
-    "Specify address > 2FC and <= FFF",
-    "Specify address > 1FF and <= FFF",
-    "Specify address >= 600 and <= 6FF",
-    "Specify address >= 800 and <= 8FF",
-    "Specify address >= 100 and <= FFF",
-    "Specify address >= 2700 and <= 27FF",
-    "Specify address >= 200 and <= 2C6",
-    "Parameter DR missing",
-    "COMX-35 not running",
-    "Warning: no slot specified",
-    "Hexadecimal value expected",
-    "Hexadecimal address expected",
-    "Hexadecimal value to high",
-    "No computer running",
-    "Incorrect address value",
-    "Missing parameter",
-    "Incorrect register value",
-    "Error in syntax file",
-    "Too many parameters",
-    "Not supported on CDP1801 or SYSTEM 00",
-    "COMX SuperBoard not running",
-};
-
-int opCode[] =
-{
-    0x74, 0x7c, 0xf4, 0xfc, 0xf2, 0xfa, // A
-    0x34, 0x35, 0x36, 0x37, 0x68, 0x33, 0x33, 0x3b, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x3b, 0x39, 0x3a, 0x33, 0x31, 0x30, 0x68, 0x32, // B
-    0x68, 0x68, // C
-    0x68, 0x68, 0x68, 0x68, 0x68, 0x20, 0x71, 0x68, 0x68, 0x68, 0x68, 0x68, 0x68, // D
-    0x68, // E
-    0x68, 0x90, 0x80, // G
-    0x00, 0x10, 0x69, 0x60, // I
-    0xc3, 0xcb, 0xc9, 0xca, 0xc1, 0xc0, 0xc2, 0x40, 0x68, 0xf8, 0x00, 0xf0, 0x72, 0xcf, 0xcc, 0xc8, 0xc7, 0xc5, 0xc6, 0xcd, 0xce, // L
-    0x79, // M
-    0x38, 0xc8, 0xc4, // N
-    0xf1, 0xf9, 0x61, // O
-    0xb0, 0xa0, 0xc0, // P
-    0x7a, 0x70, 0x68, 0x68, 0x68, 0x7e, 0x76, 0x68, // R
-    0x78, 0x68, 0x68, 0x68, 0xf5, 0x75, 0x7d, 0xfd, 0xd0, 0x7b, 0xe0, 0xfe, 0x7e, 0xf6, 0x76, 0x38, 0xf7, 0x77, 0x7f, 0xff, 0x68, 0x68, 0x68, 0x68, 0x68, 0x50, 0x73, // S
-    0x68, 0x68, 0xf3, 0xfb // X
-};
-
-int opCode2[] =
-{
-    0x30, 0x30, 0x30, 0x30, 0x30, 0x30, // A
-    0x30, 0x30, 0x30, 0x30, 0x3e, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x3f, 0x30, // B
-    0x0d, 0x0c, // C
-    0x7c, 0x74, 0xf4, 0xfc, 0x20, 0x30, 0x30, 0x76, 0x7f, 0xf7, 0x77, 0xff, 0x01, // D
-    0x09,
-    0x08, 0x30, 0x30, // G
-    0x30, 0x30, 0x30, 0x30, // I
-    0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x06, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, // L
-    0x30, // M
-    0x30, 0x30, 0x30, // N
-    0x30, 0x30, 0x30, // O
-    0x30, 0x30, 0xc0, // P
-    0x30, 0x30, 0xc0, 0x60, 0xb0, 0x30, 0x30, 0xa0, // R
-    0x30, 0x80, 0x05, 0x03, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x04, 0x02, 0x90, 0x07, 0x00, 0x30, 0x30, // S
-    0x0b, 0x0a, 0x30, 0x30 // X
-};
-
-int macro[] =
-{
-    0, 0, 0, 0, 0, 0, // A
-    0, 0, 0, 0, 0, 0, MEM_TYPE_OPCODE_BGE, MEM_TYPE_OPCODE_BL, MEM_TYPE_OPCODE_BM, 0, 0, 0, 0, 0, 0, 0, MEM_TYPE_OPCODE_BPZ, 0, 0, 0, 0, // B
-    0, 0, // C
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // D
-    0,
-    0, 0, 0, // G
-    0, 0, 0, 0, // I
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, MEM_TYPE_OPCODE_LSKP, 0, 0, 0, 0, 0, // L
-    0, // M
-    0, 0, 0, // N
-    0, 0, 0, // O
-    0, 0, 0, // P
-    0, 0, 0, 0, 0, MEM_TYPE_OPCODE_RSHL, MEM_TYPE_OPCODE_RSHR, 0, // R
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, MEM_TYPE_OPCODE_SKP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // S
-    0, 0, 0, 0 // X
-};
-
-int minCpuType[] =
-{
-    CPU1802, CPU1802, SYSTEM00, CPU1801, SYSTEM00, CPU1801, // A
-    SYSTEM00, SYSTEM00, SYSTEM00, SYSTEM00, CPU1804, SYSTEM00, SYSTEM00, CPU1801, CPU1801, CPU1801, CPU1801, CPU1801, CPU1801, CPU1801, CPU1802, SYSTEM00, SYSTEM00, CPU1802, SYSTEM00, CPU1804, SYSTEM00, // B
-    CPU1804, CPU1804, // C
-    CPU1805, CPU1805, CPU1805, CPU1805, CPU1805, SYSTEM00, CPU1801, CPU1805, CPU1805, CPU1805, CPU1805, CPU1805, CPU1804, // D
-    CPU1804,
-    CPU1804, SYSTEM00, SYSTEM00, // G
-    SYSTEM00, SYSTEM00, SYSTEM00, SYSTEM00, // I
-    CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, SYSTEM00, CPU1804, CPU1801, SYSTEM00, SYSTEM00, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, CPU1802, // L
-    CPU1802, // M
-    CPU1801, CPU1802, CPU1802, // N
-    SYSTEM00, CPU1801, SYSTEM00, // O
-    SYSTEM00, SYSTEM00, SYSTEM00, // P
-    CPU1802, SYSTEM00, CPU1804, CPU1804, CPU1804, CPU1802, CPU1802, CPU1804, // R
-    SYSTEM00, CPU1804, CPU1804, CPU1804, SYSTEM00, CPU1802, CPU1802, CPU1801, SYSTEM00, CPU1802, SYSTEM00, CPU1802, CPU1802, SYSTEM00, CPU1802, CPU1801, SYSTEM00, CPU1802, CPU1802, CPU1801, CPU1804, CPU1804, CPU1804, CPU1804, CPU1804, SYSTEM00, CPU1802, // S
-    CPU1804, CPU1804, SYSTEM00, CPU1801 // X
-};
-
-int numberOfBytes[] =
-{
-    1, 2, 1, 2, 1, 2,
-    2, 2, 2, 2, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2,
-    2, 2, // C
-    3, 2, 2, 3, 4, 1, 1, 2, 3, 2, 2, 3, 2, // D
-    2,
-    2, 1, 1,
-    1, 1, 2, 1, // I
-    3, 3, 3, 3, 3, 3, 3 , 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 , 1,
-    1,
-    1, 1, 1,
-    1, 2, 2, // O
-    1, 1, 1, // P
-    1, 1, 4, 2, 2, 1, 1, 2,// R
-    1, 4, 2, 2, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1, // S
-    2, 2, 1, 2
-};
 
 int numberOfBytesSystem00[] =
 {
@@ -442,25 +138,6 @@ int numberOfBytes1806[] =
     0, 0, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 3,  // Fx
 };
 
-bool useRegister[] =
-{
-    false, false, false, false, false, false,
-    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
-    false, false, // C
-    false, false, false, false, true, true, false, false, false, false, false, false, false, // D
-    false,
-    false, true, true,
-    false, true, false, false,
-    false, false, false, false, false, false, false, true, false, false, true, false, false, false, false, false, false, false, false, false, false,
-    false,
-    false, false, false,
-    false, false, false,
-    true, true, true,
-    false, false, true, true, false, false, true, // R
-    false, true, true, false, false, false, false, false, false, true, false, true, false, false, false, false, false, false, false, false, false, false, false, true, false, false, true, false,
-    false, false, false, false,
-};
-
 int jumpCorrection[] =
 {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 0
@@ -522,7 +199,7 @@ int locationCorrection[]=
 #endif
 };
 
-BEGIN_EVENT_TABLE(DebugWindow, GuiComx)
+BEGIN_EVENT_TABLE(DebugWindow, GuiDebugger)
 
     EVT_CHECKBOX(XRCID("DebugMode"), Main::onDebugMode)
 
@@ -530,7 +207,9 @@ BEGIN_EVENT_TABLE(DebugWindow, GuiComx)
     EVT_TOGGLEBUTTON(XRCID("TraceButton"), DebugWindow::onTrace)
     EVT_TOGGLEBUTTON(XRCID("DmaButton"), DebugWindow::onTraceDma)
     EVT_TOGGLEBUTTON(XRCID("IntButton"), DebugWindow::onTraceInt)
+    EVT_TOGGLEBUTTON(XRCID("SyncButton"), DebugWindow::onTraceSync)
     EVT_TOGGLEBUTTON(XRCID("Chip8IntButton"), DebugWindow::onChip8TraceInt)
+    EVT_TOGGLEBUTTON(XRCID("TraceBackButton"), DebugWindow::onTraceBack)
     EVT_TOGGLEBUTTON(XRCID("TraceTrapButton"), DebugWindow::onTraceTrap)
 
     EVT_BUTTON(XRCID("DebugInterrupt"), DebugWindow::onInt)
@@ -541,39 +220,12 @@ BEGIN_EVENT_TABLE(DebugWindow, GuiComx)
     EVT_BUTTON(XRCID("DebugStepButton"), DebugWindow::onDegugStepButton)
     EVT_BUTTON(XRCID("DebugRunButton"), DebugWindow::onDebugRunButton)
     EVT_TEXT(XRCID("DebugRunAddress"), DebugWindow::onRunAddress)
-    EVT_TEXT_ENTER(XRCID("BreakPointAddress"), DebugWindow::onBreakPointSet)
     EVT_TEXT(XRCID("TregValue"), DebugWindow::onTregValue)
     EVT_TEXT(XRCID("NumberOfSteps"), DebugWindow::onNumberOfSteps)
-
-    EVT_BUTTON(XRCID("BreakPointSet"), DebugWindow::onBreakPointSet)
-    EVT_BUTTON(XRCID("TregSet"), DebugWindow::onTregSet)
-    EVT_TEXT_ENTER(XRCID("TregValue"), DebugWindow::onTregSet)
-    EVT_CHOICE(XRCID("TrapCommand"), DebugWindow::onTrapCommand)
-    EVT_BUTTON(XRCID("TrapSet"), DebugWindow::onTrapSet)
-    EVT_TEXT_ENTER(XRCID("TrapValue"), DebugWindow::onTrapSet)
-
-    EVT_LIST_DELETE_ITEM(XRCID("BreakPointWindow"), DebugWindow::deleteBreakPoint)
-    EVT_LIST_DELETE_ITEM(XRCID("TregWindow"), DebugWindow::deleteTreg)
-    EVT_LIST_DELETE_ITEM(XRCID("TrapWindow"), DebugWindow::deleteTrap)
-    EVT_LIST_END_LABEL_EDIT(XRCID("BreakPointWindow"), DebugWindow::editBreakPoint)
-    EVT_LIST_END_LABEL_EDIT(XRCID("TregWindow"), DebugWindow::editTreg)
-    EVT_LIST_END_LABEL_EDIT(XRCID("TrapWindow"), DebugWindow::editTrap)
-
-    EVT_LIST_ITEM_SELECTED(XRCID("BreakPointWindow"), DebugWindow::selectBreakPoint)
-    EVT_LIST_ITEM_DESELECTED(XRCID("BreakPointWindow"), DebugWindow::deselectBreakPoint)
-    EVT_LIST_KEY_DOWN(XRCID("BreakPointWindow"), DebugWindow::keyBreakPoint)
 
     EVT_LIST_ITEM_SELECTED(XRCID("Chip8BreakPointWindow"), DebugWindow::selectChip8BreakPoint)
     EVT_LIST_ITEM_DESELECTED(XRCID("Chip8BreakPointWindow"), DebugWindow::deselectChip8BreakPoint)
     EVT_LIST_KEY_DOWN(XRCID("Chip8BreakPointWindow"), DebugWindow::keyChip8BreakPoint)
-
-    EVT_LIST_ITEM_SELECTED(XRCID("TregWindow"), DebugWindow::selectTreg)
-    EVT_LIST_ITEM_DESELECTED(XRCID("TregWindow"), DebugWindow::deselectTreg)
-    EVT_LIST_KEY_DOWN(XRCID("TregWindow"), DebugWindow::keyTreg)
-
-    EVT_LIST_ITEM_SELECTED(XRCID("TrapWindow"), DebugWindow::selectTrap)
-    EVT_LIST_ITEM_DESELECTED(XRCID("TrapWindow"), DebugWindow::deselectTrap)
-    EVT_LIST_KEY_DOWN(XRCID("TrapWindow"), DebugWindow::keyTrap)
 
     EVT_COMMAND_SCROLL_THUMBTRACK(XRCID("PercentageClock"), DebugWindow::onPercentageClock)
     EVT_COMMAND_SCROLL_CHANGED(XRCID("PercentageClock"), DebugWindow::onPercentageClock)
@@ -1015,26 +667,64 @@ vector<Word> dirAssProgramEndVector(0);
 vector<Word> dirAssDataEndVector(0);
 vector<Byte> dirAssSlotVector(0);
 
+IMPLEMENT_DYNAMIC_CLASS(DebugBitmapView, wxPanel)
+
+DebugBitmapView::DebugBitmapView()
+: wxPanel(), bitmapSizeValid_(false)
+{
+    // wx 2.8 only has wxBG_STYLE_CUSTOM; wx 3.x aliases it to wxBG_STYLE_PAINT.
+    SetBackgroundStyle(wxBG_STYLE_CUSTOM);
+    Connect(wxEVT_PAINT, wxPaintEventHandler(DebugBitmapView::OnPaint), NULL, this);
+}
+
+void DebugBitmapView::SetBitmap(const wxBitmap& bitmap, const wxSize& bitmapSize)
+{
+    bitmap_ = bitmap;                 // shallow copy: shares the HBITMAP with the debug buffer
+    InvalidateBestSize();
+    bitmapSize_ = bitmapSize;
+    bitmapSizeValid_ = true;
+    if (GetSize() != bitmapSize_)
+        SetSize(bitmapSize_);         // wxStaticBitmap used to resize itself to the image
+    Refresh(false);                   // coalesced; never Update() from the CPU-step path
+}
+
+wxSize DebugBitmapView::DoGetBestSize() const
+{
+    return bitmapSizeValid_ ? bitmapSize_ : wxPanel::DoGetBestSize();
+}
+
+void DebugBitmapView::OnPaint(wxPaintEvent& WXUNUSED(event))
+{
+    wxPaintDC dc(this);
+    if (bitmapSizeValid_)
+        dc.DrawBitmap(bitmap_, 0, 0, false);
+}
+
 DebugWindow::DebugWindow(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir)
-: GuiComx(title, pos, size, mode, dataDir, iniDir)
+: GuiDebugger(title, pos, size, mode, dataDir, iniDir)
 {
     traceString_ = "";
     updatingTraceString_ = false;
-    numberOfBreakPoints_ = 0;
     numberOfChip8BreakPoints_ = 0;
-    numberOfTraps_ = 0;
-    numberOfTregs_ = 0;
     debugMode_ = false;
     chip8DebugMode_ = false;
     protectedMode_ = true;
     chip8ProtectedMode_ = true;
     traceDma_ = false;
-    traceChip8Int_ = false; 
+    traceDmaMt_ = false;
+    traceChip8Int_ = false;
     traceInt_ = false;
-    traceTrap_ = false;
+    traceSync_ = false;
+    breakTrap_ = true;
     trace_ = false;
+    traceBack_ = false;
+    traceBackIndex_ = 0;
+    traceBackCount_ = 0;
     chip8Trace_ = false;
     additionalChip8Details_ = false;
+    additionalChip8StackDetails_ = false;
+    additionalChip8ForceDsDetails_ = false;
+    additionalChip8ForceRsDetails_ = false;
     performStep_ = false;
     steps_ = 1;
     memoryDisplay_ = CPU_MEMORY;
@@ -1045,25 +735,32 @@ DebugWindow::DebugWindow(const wxString& title, const wxPoint& pos, const wxSize
     showInstructionTrap_ = false;
     dataViewDump = true;
     dataViewProfiler = true;
-    selectedBreakPoint_ = -1;
     selectedChip8BreakPoint_ = -1;
-    selectedTreg_ = -1;
-    selectedTrap_ = -1;
+    selectedInstructionTrap_ = -1;
+    selectedmemoryTrap_ = -1;
+    
     emsNumber_ = 0;
 
     pauseOnBitmap = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/pause_on.png", wxBITMAP_TYPE_PNG);
     pauseOffBitmap = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/pause_off.png", wxBITMAP_TYPE_PNG);
     
-#if defined(__WXMSW__)
-    uncheckBitmap_ = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/unchecked.png", wxBITMAP_TYPE_PNG);
-    checkedBitmap_ = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/checked.png", wxBITMAP_TYPE_PNG);
-    imageList_ = new wxImageList(13, 13, true, 2);
-    checkedButton_ = imageList_->Add(checkedBitmap_, wxColour (255, 255, 255));
-    uncheckButton_ = imageList_->Add(uncheckBitmap_, wxColour (255, 255, 255));
-#endif
+    imageList_ = NULL;
 
     debugDir_ = readConfigDir("/Dir/Main/Debug", dataDir_);
     fontSize_ = (int)configPointer->Read("/Main/FontSize", 11);
+
+#if defined(__WXMAC__)
+    debuggerFontPointSize_ = fontSize_ + 2;
+#else
+    debuggerFontPointSize_ = fontSize_ + 1;
+#endif
+#if defined(__WXMSW__)
+    int osMajorVersion = 0;
+    int osMinorVersion = 0;
+    wxGetOsVersion(&osMajorVersion, &osMinorVersion);
+    if (osMajorVersion == 5 && osMinorVersion <= 2)
+        debuggerFontPointSize_ -= 2;  // Windows 2000/XP: use a smaller debugger font
+#endif
 
     dirAssStart_ = 0;
     dirAssEnd_ = 0;
@@ -1074,32 +771,56 @@ DebugWindow::DebugWindow(const wxString& title, const wxPoint& pos, const wxSize
 
     numberOfDebugLines_ = 35;
 
-	wxFont* exactFont;
-#if defined(__WXMAC__)
-    exactFont = new wxFont(fontSize_+2, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-#else
-    exactFont = new wxFont(fontSize_+1, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-#endif
+    wxFont* exactFont = new wxFont(debuggerFontPointSize_, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
     wxSize charSize = exactFont->GetPixelSize();
     lineSpace_ = charSize.y - 2;
+    if (lineSpace_ < 4)
+    {
+        // wx 2.8's wxFont::GetPixelSize() can return a negative height (from the
+        // LOGFONT lfHeight), which made lineSpace_ negative and every debugger
+        // bitmap negative/zero height. Use the absolute pixel height instead.
+        lineSpace_ = (charSize.y < 0 ? -charSize.y : charSize.y) - 2;
+        if (lineSpace_ < 4)
+            lineSpace_ = 14;
+    }
 
+    // Measure the widest printable ASCII glyph instead of wxDC::GetCharWidth(),
+    // which is only an average and can disagree with the advance of the
+    // resolved teletype face. charWidth_ drives both the column positions and
+    // the bitmap widths, so they can no longer disagree.
     wxScreenDC dc;
     dc.SetFont(*exactFont);
-	delete exactFont;
-    charWidth_ = dc.GetCharWidth();
+    delete exactFont;
+    charWidth_ = 0;
+    int maxGlyphHeight = 0;
+    for (int c = 0x20; c <= 0x7e; c++)
+    {
+        wxCoord glyphWidth, glyphHeight;
+        dc.GetTextExtent(wxString((wxChar)c), &glyphWidth, &glyphHeight);
+        if (glyphWidth > charWidth_)
+            charWidth_ = glyphWidth;
+        if (glyphHeight > maxGlyphHeight)
+            maxGlyphHeight = glyphHeight;
+    }
+    if (charWidth_ < 4)
+        charWidth_ = dc.GetCharWidth() > 0 ? dc.GetCharWidth() : 8;
+    if (maxGlyphHeight < 4)
+        maxGlyphHeight = lineSpace_ + 2;
 
-    assWidth_ = charWidth_ * 35 + charWidth_/2;
-    profilerWidth_ = charWidth_ * 57 + charWidth_/2;
+    // Centre the measured glyph vertically in the 16 px line strip that
+    // ShowStandardCharacter() draws into.
+    charBaselineOffset_ = (16 - maxGlyphHeight) / 2;
 
-    assBmp = new wxBitmap(assWidth_, numberOfDebugLines_*lineSpace_+4, 24);
-    profilerBmp = new wxBitmap(profilerWidth_, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4, 24);
+    assWidth_ = charWidth_ * 35 + charWidth_/2 + 2;
+    profilerWidth_ = charWidth_ * 57 + charWidth_/2 + 2;
+
+    assBmp = new wxBitmap(assWidth_, debugAreaHeight(windowInfo.assemblerOffset), 24);
+    profilerBmp = new wxBitmap(profilerWidth_, debugAreaHeight(windowInfo.profilerOffset), 24);
 }
 
 DebugWindow::~DebugWindow()
 {
-#if defined(__WXMSW__)
     delete imageList_;
-#endif
     delete assBmp;
     delete profilerBmp;
 
@@ -1120,23 +841,28 @@ void DebugWindow::readDebugConfig()
     dirAssConfigFile_ = configPointer->Read("/DebugConfigFile", "debug.config");
     profilerType_ = (int)configPointer->Read("/Main/ProfilerType", 0l);
     profilerCounter_ = (int)configPointer->Read("/Main/ProfilerCounter", 1l);
+    configPointer->Read("/Main/Debug_Break_Trap", &breakTrap_, true);
+    configPointer->Read("/Main/Debug_Trace_Back", &traceBack_, false);
 
     dirAssConfigFileDir_ = readConfigDir("/Dir/Main/DebugConfig", dataDir_);
     debugDir_ = readConfigDir("/Dir/Main/Debug", dataDir_);
 
     if (!mode_.gui)
         return;
-#if defined (__WXMSW__)
-    breakPointWindowPointer->SetImageList(imageList_, wxIMAGE_LIST_SMALL);
+    if (!imageList_)
+        imageList_ = createDebuggerCheckBoxImageList(chip8BreakPointWindowPointer, applicationDirectory_ + IMAGES_FOLDER, checkedButton_, uncheckButton_);
     chip8BreakPointWindowPointer->SetImageList(imageList_, wxIMAGE_LIST_SMALL);
-    tregWindowPointer->SetImageList(imageList_, wxIMAGE_LIST_SMALL);
-    trapWindowPointer->SetImageList(imageList_, wxIMAGE_LIST_SMALL);
-#endif    
-    XRCCTRL(*this, "ProfilerBitmap", wxStaticBitmap)->SetSize(profilerWidth_, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4);
-    XRCCTRL(*this, "AssBitmap", wxStaticBitmap)->SetSize(assWidth_, numberOfDebugLines_*lineSpace_+4);
+    XRCCTRL(*this, "ProfilerBitmap", DebugBitmapView)->SetMinSize(wxSize(profilerWidth_, debugAreaHeight(windowInfo.profilerOffset)));
+    XRCCTRL(*this, "AssBitmap", DebugBitmapView)->SetMinSize(wxSize(assWidth_, debugAreaHeight(windowInfo.assemblerOffset)));
+    setW2kDebugEditSizes();
+#if defined(__linux__)
+    setLinuxDebugEditSizes();
+#endif
+    Layout();   // sizers honour SetMinSize only after a layout pass
 
     XRCCTRL(*this, "ProfilerType", wxChoice)->SetSelection(profilerType_);
     XRCCTRL(*this, "ProfilerCounter", wxChoice)->SetSelection(profilerCounter_);
+    XRCCTRL(*this, "TraceBackButton", wxToggleButton)->SetValue(traceBack_);
 //    XRCCTRL(*this, "DebugPortExtender", HexEdit)->setStart(1);
 
     int lineWidth = charWidth_ * 16 + charWidth_/2;
@@ -1168,6 +894,8 @@ void DebugWindow::writeDebugConfig()
     configPointer->Write("/DebugConfigFile", dirAssConfigFile_);
     configPointer->Write("/Main/ProfilerType", profilerType_);
     configPointer->Write("/Main/ProfilerCounter", profilerCounter_);
+    configPointer->Write("/Main/Debug_Break_Trap", breakTrap_);
+    configPointer->Write("/Main/Debug_Trace_Back", traceBack_);
 
     writeConfigDir("/Dir/Main/DebugConfig", dirAssConfigFileDir_);
     writeConfigDir("/Dir/Main/Debug", debugDir_);
@@ -1177,7 +905,6 @@ void DebugWindow::enableDebugGuiMemory ()
 {
     if (!mode_.gui)
         return;
-    wxString value;
 
 #ifndef __WXMAC__
     XRCCTRL(*this, "DebugExpansionSlotText", wxStaticText)->Enable(computerConfiguration.slotConfiguration.maxSlotNumber_ > 0);
@@ -1201,19 +928,23 @@ void DebugWindow::enableChip8DebugGui(bool status)
     wxString text;
 
     XRCCTRL(*this,"Chip8PercentageClock", wxSlider)->Enable(status);
-    XRCCTRL(*this,"Chip8PercentageClockText", wxStaticText)->Enable(status);
+//    XRCCTRL(*this,"Chip8PercentageClockText", wxStaticText)->Enable(status);
     XRCCTRL(*this,"Chip8TraceLog", wxButton)->Enable(status);
     XRCCTRL(*this,"Chip8PauseButton", wxBitmapButton)->Enable(status);
     XRCCTRL(*this,"Chip8StepButton", wxBitmapButton)->Enable(false);
     for (int i=0; i<16; i++)
     {
-        chip8varTextPointer[i]->Enable(status&&!chip8ProtectedMode_);
+        bool varEnabled = status&&!chip8ProtectedMode_;
+        if (pseudoType_ == "PTC")
+            varEnabled = varEnabled && (i >= 0xA && i <= 0xE);
+
+        chip8varTextPointer[i]->Enable(varEnabled);
         text.Printf("V%01XText",i);
-        XRCCTRL(*this,text, wxStaticText)->Enable(status);
+        XRCCTRL(*this,text, wxStaticText)->Enable(varEnabled);
     }
     XRCCTRL(*this,"Chip8PCText", wxStaticText)->Enable(status);
-    XRCCTRL(*this,"Chip8I", wxTextCtrl)->Enable(status&&!chip8ProtectedMode_);
-    XRCCTRL(*this,"Chip8IText", wxStaticText)->Enable(status);
+    XRCCTRL(*this,"Chip8I", wxTextCtrl)->Enable(status&&!chip8ProtectedMode_&&pseudoType_!="CARDTRAN"&&pseudoType_!="PTC");
+    XRCCTRL(*this,"Chip8IText", wxStaticText)->Enable(status&&pseudoType_!="CARDTRAN"&&pseudoType_!="PTC");
     XRCCTRL(*this,"Chip8ProtectedMode", wxCheckBox)->Enable(status);
 
     if (computerRunning_)
@@ -1284,7 +1015,7 @@ void DebugWindow::enableDebugGui(bool status)
     XRCCTRL(*this,"DebugStepButton", wxBitmapButton)->Enable(false);
 
     if (computerRunning_)
-        p_Main->eventPauseState();
+        p_Main->guiPauseState();
     else
         XRCCTRL(*this, "DebugPauseButton", wxBitmapButton)->SetBitmapLabel(pauseOffBitmap);
 
@@ -1338,19 +1069,24 @@ void DebugWindow::cyclePseudoDebug()
     
     if (selectedTab_ == DEBUGGERTAB && debuggerChoice_ == CHIP8TAB)
     {
-        if (programCounterAddress == p_Computer->getChip8MainLoop())
+        if (p_Computer->isChip8MainLoop(programCounterAddress))
             updateChip8Window();
     }
     
     Word chip8PC;
     
-    if (pseudoType_ == "CARDTRAN")
-        chip8PC = p_Computer->getScratchpadRegister(CARDTRAN_PC);
-    else
-        chip8PC = p_Computer->getScratchpadRegister(CHIP8_PC);
+    chip8PC = p_Computer->getScratchpadRegister(p_Computer->getPseudoProgramCounter());
     
-    if (programCounterAddress == p_Computer->getChip8MainLoop())
+    if (p_Computer->isChip8MainLoop(programCounterAddress))
     {
+        if (!topOfStackSet_)
+        {
+            topOfDataStack_ = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+            topOfReturnStack_ = p_Computer->getScratchpadRegister(PSEUDO_RETURN_STACK_REGISTER);
+            topOfStackSet_ = true;
+            currentStackValue_[PSEUDO_RETURN_STACK] = 0;
+            currentStackValue_[PSEUDO_DATA_STACK] = 0;
+        }
         p_Computer->writeMemDataType(chip8PC, MEM_TYPE_PSEUDO_1);
 
         Byte command = p_Computer->readMemDebug(chip8PC);
@@ -1366,47 +1102,211 @@ void DebugWindow::cyclePseudoDebug()
             p_Computer->writeMemDataType((chip8PC+2)&0xffff, MEM_TYPE_PSEUDO_2);
             p_Computer->writeMemDataType((chip8PC+3)&0xffff, MEM_TYPE_PSEUDO_2);
         }
+
+        if (checkQuintupleCommand(command))
+        {
+            p_Computer->writeMemDataType((chip8PC+2)&0xffff, MEM_TYPE_PSEUDO_2);
+            p_Computer->writeMemDataType((chip8PC+3)&0xffff, MEM_TYPE_PSEUDO_3);
+            p_Computer->writeMemDataType((chip8PC+4)&0xffff, MEM_TYPE_PSEUDO_2);
+        }
         
         p_Main->updateAssTabCheck(chip8PC);
     }
     
     if (chip8DebugMode_)
     {
+        // When the CPU is fully paused (pseudo debugger paused AND CPU stopped),
+        // do NOT run the phase machine. cyclePseudoDebug() is still called on
+        // every emulation-loop iteration at STATE_FETCH_1 even while the CPU is
+        // stopped (cpuCycleStep skips machineCycle but still reaches the
+        // STATE_FETCH_1 block). Running chip8PtcTracePhase() on a stationary
+        // hide_trace compound makes it ping-pong ENTER/LAND (R2 never changes
+        // because nothing executes), corrupting the hide state and producing a
+        // bogus false LAND the moment the user resumes.
+        if (chip8Steps_ == 0 && p_Computer->getSteps() == 0)
+            return;
+
         if (chip8Steps_ >= 0)
         {
-            if (programCounterAddress == p_Computer->getChip8MainLoop())
+            if (p_Computer->isChip8MainLoop(programCounterAddress))
             {
-                if (additionalChip8Details_)
-                    chip8DebugTrace(addDetails());
-                if (chip8Steps_ == 1)
+                // Pseudo trace hiding: phase 0=show, 1=hide (inside),
+                // 2=enter (compound opcode), 3=land (returned).
+                int phase = chip8PtcTracePhase(chip8PC);
+
+                if (chip8StepOver_)
                 {
-                    p_Computer->setSteps(0);
-                    chip8Steps_--;
-                    setChip8PauseState();
-                }
-                if (chip8Steps_ != 0)
-                {
+                    // Mid step-over: run through hidden internals without
+                    // counting and without tracing. Pause only on the landing.
                     p_Computer->setSteps(-1);
-//                    if (chip8BreakPointCheck())  return;
-                    if (chip8Trace_)
-                        pseudoTrace(chip8PC);
-                    chip8Steps_--;
+                    if (phase == 3)         // landed on the instruction after the compound
+                    {
+                        chip8StepOver_ = false;
+                        chip8Steps_ = 0;
+                        p_Computer->setSteps(0);
+                        setChip8PauseState();
+                        // Do NOT trace the landing; it is the next step's position.
+                        // The compound was traced at ENTER without a trailing newline
+                        // (its detail flags are still set). Emit the compound's net
+                        // DS:RS effect now, using the pre-compound stack pointers as
+                        // the reference — currentStackValue_ has caught up to the
+                        // hidden internals and would otherwise suppress the change.
+                        if (additionalChip8Details_ || additionalChip8StackDetails_)
+                        {
+                            Word saveDs = currentStackValue_[PSEUDO_DATA_STACK];
+                            Word saveRs = currentStackValue_[PSEUDO_RETURN_STACK];
+                            currentStackValue_[PSEUDO_DATA_STACK] = stepOverDsBefore_;
+                            currentStackValue_[PSEUDO_RETURN_STACK] = stepOverRsBefore_;
+                            wxString details = addDetails();   // also resets the flags
+                            currentStackValue_[PSEUDO_DATA_STACK] = saveDs;
+                            currentStackValue_[PSEUDO_RETURN_STACK] = saveRs;
+                            if (details != "")
+                                chip8DebugTrace(details);
+                            else
+                            {
+                                // No net stack change to report: close the compound's
+                                // line so the next instruction does not merge onto it.
+#if defined(__WXMAC__) || defined(__linux__)
+                                chipTraceString_ = chipTraceString_ + "\n";
+#else
+                                chip8TraceWindowPointer->AppendText("\n");
+#endif
+                            }
+                        }
+                    }
                 }
-                if (chip8Steps_ == 0)
-                    p_Computer->setSteps(0);
+                else if (phase == 2 && chip8Steps_ > 1)
+                {
+                    // Compound opcode is the current instruction of this tap:
+                    // step OVER it (show it, run hidden internals, stop on landing).
+                    chip8StepOver_ = true;
+                    p_Computer->setSteps(-1);
+                    if (additionalChip8Details_ || additionalChip8StackDetails_)
+                        chip8DebugTrace(addDetails());
+                    if (chip8Trace_)
+                        pseudoTrace(chip8PC);   // show the instruction being stepped over
+                    // Capture the pre-compound stack pointers so the compound's
+                    // net DS:RS effect can be reported on its own line at the LAND
+                    // (by then currentStackValue_ has caught up to the hidden
+                    // internals and would suppress the change).
+                    stepOverDsBefore_ = currentStackValue_[PSEUDO_DATA_STACK];
+                    stepOverRsBefore_ = currentStackValue_[PSEUDO_RETURN_STACK];
+                }
+                else if (phase == 1)
+                {
+                    // Inside a hidden procedure but not yet flagged: keep running.
+                    chip8StepOver_ = true;
+                    p_Computer->setSteps(-1);
+                }
+                else
+                {
+                    // phase 0 (or a compound hit at the pause entry, chip8Steps_==1)
+                    // -> normal stepping: trace this instruction, pause at the next.
+                    if (additionalChip8Details_ || additionalChip8StackDetails_)
+                        chip8DebugTrace(addDetails());
+                    if (chip8Steps_ == 1)
+                    {
+                        p_Computer->setSteps(0);
+                        chip8Steps_--;
+                        setChip8PauseState();
+                        // The compound became the next step's position: the ENTER
+                        // phase check above already recorded the hide depth, but the
+                        // hide must NOT stay armed while paused here (it would be a
+                        // stale false-LAND when the user resumes). Disarm it.
+                        if (phase == 2)
+                            chip8HideReturnStack_ = -1;
+                    }
+                    if (chip8Steps_ != 0)
+                    {
+                        p_Computer->setSteps(-1);
+//                        if (chip8BreakPointCheck())  return;
+                        if (chip8Trace_)
+                            pseudoTrace(chip8PC);
+                        chip8Steps_--;
+                    }
+                    if (chip8Steps_ == 0)
+                        p_Computer->setSteps(0);
+                }
             }
         }
         else
         {
-            if (programCounterAddress == p_Computer->getChip8MainLoop())
+            if (p_Computer->isChip8MainLoop(programCounterAddress))
             {
-                if (additionalChip8Details_)
-                    chip8DebugTrace(addDetails());
-                if (chip8BreakPointCheck())  return;
-                if (chip8Trace_)
-                    pseudoTrace(chip8PC);
+                // Pseudo trace hiding: phase 0=show, 1=hide (inside),
+                // 2=enter (compound opcode), 3=land (returned).
+                int phase = chip8PtcTracePhase(chip8PC);
+
+                if (phase == 2)
+                {
+                    // Compound opcode entry: flush the previous instruction's
+                    // deferred details, show the compound mnemonic, and capture
+                    // the pre-compound stack pointers so the compound's own net
+                    // DS:RS effect can be reported on its line at the LAND. The
+                    // internal tokens are hidden during the following phase 1.
+                    if ((additionalChip8Details_ || additionalChip8StackDetails_))
+                        chip8DebugTrace(addDetails());
+                    if (chip8BreakPointCheck())  return;
+                    if (chip8Trace_)
+                        pseudoTrace(chip8PC);
+                    stepOverDsBefore_ = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                    stepOverRsBefore_ = p_Computer->getScratchpadRegister(PSEUDO_RETURN_STACK_REGISTER);
+                }
+                else if (phase == 3)
+                {
+                    // LAND: first instruction after the compound. Flush the
+                    // compound's net DS:RS effect (relative to the pre-compound
+                    // stack pointers captured at ENTER), then trace the landing.
+                    if ((additionalChip8Details_ || additionalChip8StackDetails_))
+                    {
+                        Word saveDs = currentStackValue_[PSEUDO_DATA_STACK];
+                        Word saveRs = currentStackValue_[PSEUDO_RETURN_STACK];
+                        currentStackValue_[PSEUDO_DATA_STACK] = stepOverDsBefore_;
+                        currentStackValue_[PSEUDO_RETURN_STACK] = stepOverRsBefore_;
+                        wxString details = addDetails();   // also resets the flags
+                        currentStackValue_[PSEUDO_DATA_STACK] = saveDs;
+                        currentStackValue_[PSEUDO_RETURN_STACK] = saveRs;
+                        if (details != "")
+                            chip8DebugTrace(details);
+                        else
+                        {
+                            // No net stack change: close the compound's line so
+                            // the landing instruction does not merge onto it.
+#if defined(__WXMAC__) || defined(__linux__)
+                            chipTraceString_ = chipTraceString_ + "\n";
+#else
+                            chip8TraceWindowPointer->AppendText("\n");
+#endif
+                        }
+                    }
+                    if (chip8BreakPointCheck())  return;
+                    if (chip8Trace_)
+                        pseudoTrace(chip8PC);
+                }
+                else if (phase == 0)
+                {
+                    // Normal instruction: flush the previous instruction's
+                    // deferred details, then trace this one.
+                    if ((additionalChip8Details_ || additionalChip8StackDetails_))
+                        chip8DebugTrace(addDetails());
+                    if (chip8BreakPointCheck())  return;
+                    if (chip8Trace_)
+                        pseudoTrace(chip8PC);
+                }
+                else
+                {
+                    // Phase 1 (HIDE): inside the compound's internals. Keep the
+                    // compound's deferred detail flags set (they are flushed at
+                    // the LAND) and do not trace. Breakpoints still fire here.
+                    if (chip8BreakPointCheck())  return;
+                }
             }
         }
+    }
+    if (p_Computer->isChip8MainLoop(programCounterAddress))
+    {
+        currentStackValue_[PSEUDO_RETURN_STACK] = p_Computer->getScratchpadRegister(PSEUDO_RETURN_STACK_REGISTER);
+        currentStackValue_[PSEUDO_DATA_STACK] = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
     }
 }
 
@@ -1448,14 +1348,22 @@ bool DebugWindow::checkQuadrupleCommand(Byte command)
     return false;
 }
 
+bool DebugWindow::checkQuintupleCommand(Byte command)
+{
+    for (size_t i=0; i<quintupleByteCommandNumber_; i++)
+    {
+        if (command == quintupleByteCommand_[i])
+            return true;
+    }
+    return false;
+}
+
 bool DebugWindow::chip8BreakPointCheck()
 {
     Word chip8PC;
     wxString printBuffer;
-    if (pseudoType_ == "CARDTRAN")
-        chip8PC = p_Computer->getScratchpadRegister(CARDTRAN_PC);
-    else
-        chip8PC = p_Computer->getScratchpadRegister(CHIP8_PC) & 0xfff;
+    Byte pcReg = p_Computer->getPseudoProgramCounter();
+    chip8PC = p_Computer->getScratchpadRegister(pcReg) & (pcReg == 5 ? 0xfff : 0xffff);
     
     if (chip8Steps_ != 0 && numberOfChip8BreakPoints_ > 0 && !performChip8Step_)
     {
@@ -1478,239 +1386,51 @@ bool DebugWindow::chip8BreakPointCheck()
 
 void DebugWindow::showInstructionTrace()
 {
-    wxString instrucion;
+    wxString instruction;
     if (showInstructionTrap_)
     {
-        if (traceTrap_ && !trace_ && steps_ != 0)
+        if (!breakTrap_ && !trace_ && steps_ != 0)
         {
             showInstructionTrap_ = false;
-            instrucion = cdp1802disassemble(&showInstructionTrapAddress_, true, false, DIRECT_ASSEMBLER, 0, 0xFFFF);
-            instrucion.Replace(";", "\n      ");
-            debugTrace(instrucion);
+            instruction = cdp1802disassemble(&showInstructionTrapAddress_, true, false, DIRECT_ASSEMBLER, 0, 0xFFFF);
+            instruction.Replace(";", "\n      ");
+            debugTrace(instruction);
         }
+    }
+}
+
+void DebugWindow::showInstructionTrace(Word address, bool showDetails)
+{
+    wxString instruction;
+    
+    if (!trace_ && steps_ != 0)
+    {
+        instruction = cdp1802disassemble(&address, showDetails, false, DIRECT_ASSEMBLER, 0, 0xFFFF);
+        instruction.Replace(";", "\n      ");
+        debugTrace(instruction);
     }
 }
 
 void DebugWindow::cycleDebug()
 {
-    wxString printBuffer, printBuffer2;
-    bool trapFound = false;
-
-    Byte programCounter = p_Computer->getProgramCounter();
-    Word programCounterAddress = p_Computer->getScratchpadRegister(programCounter);
-    Byte mask;
-    Byte instruction;
-
     if (percentageClock_ != 1)
+    {
         if (selectedTab_ == DEBUGGERTAB && debuggerChoice_ == TRACETAB)
             p_Main->updateWindow();
-
-    if (p_Computer->getSteps() != 0 && numberOfBreakPoints_ > 0)
-    {
-        for (int i=0; i<numberOfBreakPoints_; i++)
-        {
-            if (breakPoints_[i] == programCounterAddress && breakPointsSelected_[i])
-            {
-                p_Computer->setSteps(0);
-                printBuffer.Printf("Hit Breakpoint at %04X", programCounterAddress);
-                debugTrace(printBuffer);
-                p_Main->eventPauseState();
-                i = numberOfBreakPoints_;
-            }
-        }
-    }
-    if (p_Computer->getSteps() != 0 && numberOfTraps_ > 0)
-    {
-        for (int i=0; i<numberOfTraps_; i++)
-        {
-            mask = traps_[i][7];
-            instruction = p_Computer->readMemDebug(programCounterAddress);
-            if (instruction == 0x60)
-                mask = 0xff;
-            if (instruction == 0x68)
-            {
-                if ((traps_[i][0] == 1 && traps_[i][1] == instruction && trapsSelected_[i]) ||
-                    (traps_[i][0] == 2 && traps_[i][1] == instruction &&
-                                         (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) && trapsSelected_[i]) ||
-                    (traps_[i][0] == 3 && traps_[i][1] == instruction &&
-                                         (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) &&
-                                         traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) && trapsSelected_[i]) ||
-                    (traps_[i][0] == 4 && traps_[i][1] == instruction &&
-                                         (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) &&
-                                         traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) &&
-                                         traps_[i][4] == p_Computer->readMemDebug(programCounterAddress+3) && trapsSelected_[i]))
-                {
-                    trapFound = true;
-                }
-            }
-            else
-            {
-                if ((traps_[i][0] == 1 && (traps_[i][1]&mask) == (instruction&mask) && trapsSelected_[i]) ||
-                    (traps_[i][0] == 2 && traps_[i][1] == instruction &&
-                                         traps_[i][2] == p_Computer->readMemDebug(programCounterAddress+1) && trapsSelected_[i]) ||
-                    (traps_[i][0] == 3 && traps_[i][1] == instruction &&
-                                         traps_[i][2] == p_Computer->readMemDebug(programCounterAddress+1) &&
-                                         traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) && trapsSelected_[i]))
-                {
-                    trapFound = true;
-                }
-            }
-            if (trapFound)
-            {
-                if (traceTrap_)
-                {
-                    if (!trace_)
-                    {
-                        showInstructionTrap_ = true;
-                        showInstructionTrapAddress_ = programCounterAddress;
-                    }
-                }
-                else
-                {
-                    p_Computer->setSteps(0);
-                    printBuffer.Printf("Instruction Trap at %04X", programCounterAddress);
-                    debugTrace(printBuffer);
-                    p_Main->eventPauseState();
-                    i = numberOfTraps_;
-                }
-            }
-        }
-    }
-    if (p_Computer->getSteps() != 0 && numberOfTregs_ > 0)
-    {
-        int j = -1;
-        printBuffer2.Printf("Register Trap at %04X: ", programCounterAddress);
-        for (int i=0; i<numberOfTregs_; i++)
-        {
-            if (tregsSelected_[i])
-            {
-                if (tregs_[i][0] == TREG_D && tregs_[i][1] == p_Computer->getAccumulator())
-                {
-                    printBuffer.Printf("D=%02X", p_Computer->getAccumulator());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_DF && tregs_[i][1] == p_Computer->getDataFlag())
-                {
-                    printBuffer.Printf("DF=%X", p_Computer->getDataFlag());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_P && tregs_[i][1] == programCounter)
-                {
-                    printBuffer.Printf("P=%X", programCounter);
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_X && tregs_[i][1] == p_Computer->getDataPointer())
-                {
-                    printBuffer.Printf("X=%X", p_Computer->getDataPointer());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_T && tregs_[i][1] == p_Computer->getRegisterT())
-                {
-                    printBuffer.Printf("T=%02X",p_Computer->getRegisterT());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_B && tregs_[i][1] == p_Computer->getRegisterB())
-                {
-                    printBuffer.Printf("B=%02X",p_Computer->getRegisterB());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_CH && tregs_[i][1] == p_Computer->getCounterJamValue())
-                {
-                    printBuffer.Printf("CH=%02X",p_Computer->getCounterJamValue());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_CNTR && tregs_[i][1] == p_Computer->getCounterTimer())
-                {
-                    printBuffer.Printf("CNTR=%02X",p_Computer->getCounterTimer());
-                    j = i;
-                }
-                if (tregs_[i][0] == TREG_Q && tregs_[i][1] == p_Computer->getFlipFlopQ())
-                {
-                    printBuffer.Printf("Q=%X", p_Computer->getFlipFlopQ());
-                    j = i;
-                }
-                if (tregs_[i][0] >= TREG_R0 && tregs_[i][0] <= TREG_RF &&
-                    tregs_[i][1] == p_Computer->getScratchpadRegister(tregs_[i][0]-TREG_R0))
-                {
-                    printBuffer.Printf("R%X=%04X",tregs_[i][0]-TREG_R0,tregs_[i][1]);
-                    j = i;
-                }
-            }
-        }
-        if (j >= 0)
-        {
-            p_Computer->setSteps(0);
-            printBuffer2.operator += (printBuffer);
-            debugTrace(printBuffer2);
-            p_Main->eventPauseState();
-        }
+        if (selectedTab_ == MESSAGETAB && messageChoice_ == VIDEOTAB)
+            p_Main->updateVideoPanel();
+        if (selectedTab_ == MESSAGETAB && messageChoice_ == OTHERTAB)
+            p_Main->updateOtherPanel();
     }
 
-    if (p_Computer->getSteps() > 0)
-    {
-        if (!p_Computer->getSkipTraceMode())
-            p_Computer->setSteps(p_Computer->getSteps()-1);
-
-        if (p_Computer->getSteps() == 0)
-            p_Main->eventPauseState();
-    }
-
-    if (performStep_)
-    {
-        if (traceTrap_)
-        {
-            if (!trace_)
-            {
-                for (int i=0; i<numberOfTraps_; i++)
-                {
-                    mask = traps_[i][7];
-                    instruction = p_Computer->readMemDebug(programCounterAddress);
-                    if (instruction == 0x60)
-                        mask = 0xff;
-                    if (instruction == 0x68)
-                    {
-                        if ((traps_[i][0] == 1 && traps_[i][1] == instruction && trapsSelected_[i]) ||
-                            (traps_[i][0] == 2 && traps_[i][1] == instruction &&
-                                                 (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) && trapsSelected_[i]) ||
-                            (traps_[i][0] == 3 && traps_[i][1] == instruction &&
-                                                 (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) &&
-                                                 traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) && trapsSelected_[i]) ||
-                            (traps_[i][0] == 4 && traps_[i][1] == instruction &&
-                                                 (traps_[i][2]&mask) == (p_Computer->readMemDebug(programCounterAddress+1)&mask) &&
-                                                 traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) &&
-                                                 traps_[i][4] == p_Computer->readMemDebug(programCounterAddress+3) && trapsSelected_[i]))
-                        {
-                            trapFound = true;
-                        }
-                    }
-                    else
-                    {
-                        if ((traps_[i][0] == 1 && (traps_[i][1]&mask) == (instruction&mask) && trapsSelected_[i]) ||
-                            (traps_[i][0] == 2 && traps_[i][1] == instruction &&
-                                                 traps_[i][2] == p_Computer->readMemDebug(programCounterAddress+1) && trapsSelected_[i]) ||
-                            (traps_[i][0] == 3 && traps_[i][1] == instruction &&
-                                                 traps_[i][2] == p_Computer->readMemDebug(programCounterAddress+1) &&
-                                                 traps_[i][3] == p_Computer->readMemDebug(programCounterAddress+2) && trapsSelected_[i]))
-                        {
-                            trapFound = true;
-                        }
-                    }
-                    if (trapFound)
-                    {
-                        showInstructionTrap_ = true;
-                        showInstructionTrapAddress_ = programCounterAddress;
-                    }
-                }
-            }
-        }
-        p_Computer->setSteps(steps_);
-        performStep_ = false;
-        p_Main->eventPauseState();
-    }
+    cycleDebugger();
 }
 
 void DebugWindow::resetDisplay()
 {
+    topOfStackSet_ = false;
+    chip8HideReturnStack_ = -1;
+    chip8StepOver_ = false;
     for (int i=0; i<16; i++) lastR_[i] = p_Computer->getScratchpadRegister(i)+1;
     for (int i=1; i<8; i++) lastOut_[i] = p_Computer->getOutValue(i) + 1;
     for (int i=1; i<8; i++) lastIn_[i] = p_Computer->getInValue(i) + 1;
@@ -1741,25 +1461,21 @@ void DebugWindow::updateChip8Window()
     if (!wxIsMainThread())
         wxMutexGuiEnter();
 #endif
-    if (pseudoType_ == "CARDTRAN")
-        scratchpadRegister = p_Computer->getScratchpadRegister(CARDTRAN_PC);
-    else
-        scratchpadRegister = p_Computer->getScratchpadRegister(CHIP8_PC);
+    scratchpadRegister = p_Computer->getScratchpadRegister(p_Computer->getPseudoProgramCounter());
     if (scratchpadRegister != lastPC_)
     {
-        if (pseudoType_ == "STIV")
-            buffer.Printf("%04X", scratchpadRegister);
+        if (pseudoType_ == "STIV" || pseudoType_ == "SUPERCHIP" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
+            buffer.Printf("%04X", scratchpadRegister&0xffff);
         else
-        {
-            if (pseudoType_ == "SUPERCHIP")
-                buffer.Printf("%04X", scratchpadRegister&0xffff);
-            else
-                buffer.Printf("%03X", scratchpadRegister&0xfff);
-        }
-        p_Main->eventSetTextValue("Chip8PC", buffer);
+            buffer.Printf("%03X", scratchpadRegister&0xfff);
+        p_Main->guiSetTextValue("Chip8PC", buffer);
         lastPC_ = scratchpadRegister;
     }
-    if (pseudoType_ != "CARDTRAN")
+    if (pseudoType_ == "PTC")
+    {
+        p_Computer->showPtcRegisters();
+    }
+    else if (pseudoType_ != "CARDTRAN")
     {
         if (pseudoType_ == "STIV")
             scratchpadRegister = (p_Computer->readMemDebug(0x27f6)<<8)+p_Computer->readMemDebug(0x27f7);
@@ -1776,7 +1492,7 @@ void DebugWindow::updateChip8Window()
                 else
                     buffer.Printf("%03X", scratchpadRegister&0xfff);
             }
-            p_Main->eventSetTextValue("Chip8I", buffer);
+            p_Main->guiSetTextValue("Chip8I", buffer);
             lastI_ = scratchpadRegister;
         }
         p_Computer->showChip8Registers();
@@ -1960,9 +1676,9 @@ void DebugWindow::updateWindow()
 #endif
 }
 
-void DebugWindow::debugTrace(wxString buffer)
+void DebugWindow::debugTrace(wxString buffer, bool overRideDebugMode)
 {
-    if (!debugMode_)  return;
+    if (!debugMode_ && !overRideDebugMode)  return;
 //    if (buffer.Len() < 17)
   //      return;
 #if defined(__WXMAC__) || defined(__linux__)
@@ -1972,298 +1688,57 @@ void DebugWindow::debugTrace(wxString buffer)
 #endif
 }
 
+void DebugWindow::traceBackPush(wxString buffer)
+{
+    if (buffer.IsEmpty())  return;
+
+    wxCriticalSectionLocker locker(traceBackCriticalSection_);
+
+    traceBackRing_[traceBackIndex_] = buffer;
+    traceBackIndex_ = (traceBackIndex_ + 1) % traceBackSize_;
+    if (traceBackCount_ < traceBackSize_)
+        traceBackCount_ ++;
+}
+
+void DebugWindow::traceBackDump(bool overRideDebugMode)
+{
+    if (!debugMode_ && !overRideDebugMode)  return;
+
+    wxString dump;
+
+    {
+        wxCriticalSectionLocker locker(traceBackCriticalSection_);
+
+        if (traceBackCount_ == 0)  return;
+
+        for (int i=0; i<traceBackCount_; i++)
+        {
+            int index = (traceBackIndex_ + traceBackSize_ - traceBackCount_ + i) % traceBackSize_;
+            dump = dump + traceBackRing_[index] + "\n";
+        }
+        traceBackIndex_ = 0;
+        traceBackCount_ = 0;
+    }
+
+#if defined(__WXMAC__) || defined(__linux__)
+    traceString_ = traceString_ + "      Trace Back\n" + dump;
+#else
+    traceWindowPointer->AppendText("      Trace Back\n"+dump);
+#endif
+}
+
 void DebugWindow::chip8DebugTrace(wxString buffer)
 {
     if (!chip8DebugMode_)  return;
 #if defined(__WXMAC__) || defined(__linux__)
     chipTraceString_ = chipTraceString_ + buffer;
-    if (!additionalChip8Details_)
+    if (!additionalChip8Details_ && !additionalChip8StackDetails_)
         chipTraceString_ = chipTraceString_ + "\n";
 #else
     chip8TraceWindowPointer->AppendText(buffer);
-    if (!additionalChip8Details_)
+    if (!additionalChip8Details_ && !additionalChip8StackDetails_)
         chip8TraceWindowPointer->AppendText("\n");
 #endif
-}
-
-void DebugWindow::deleteBreakPoint(wxListEvent&event)
-{
-    long selectedItem = event.GetIndex();
-
-    if (selectedItem > -1)
-    {
-        for (long i=selectedItem; i<numberOfBreakPoints_-1; i++)
-            breakPoints_[i] = breakPoints_[i+1];
-        numberOfBreakPoints_--;
-        SetDebugMode();
-    }
-}
-
-void DebugWindow::deleteTrap(wxListEvent&event)
-{
-    long selectedItem = event.GetIndex();
-
-    if (selectedItem > -1)
-    {
-        for (long j=selectedItem; j<numberOfTraps_-1; j++)
-        {
-            traps_[j][0] = traps_[j+1][0];
-            traps_[j][1] = traps_[j+1][1];
-            traps_[j][2] = traps_[j+1][2];
-            traps_[j][3] = traps_[j+1][3];
-            traps_[j][4] = traps_[j+1][4];
-            traps_[j][5] = traps_[j+1][5];
-            traps_[j][6] = traps_[j+1][6];
-            traps_[j][7] = traps_[j+1][7];
-        }
-        numberOfTraps_--;
-        SetDebugMode();
-    }
-}
-
-void DebugWindow::deleteTreg(wxListEvent&event)
-{
-    long selectedItem = event.GetIndex();
-
-    if (selectedItem > -1)
-    {
-        for (long j=selectedItem; j<numberOfTregs_-1; j++)
-        {
-            tregs_[j][0] = tregs_[j+1][0];
-            tregs_[j][1] = tregs_[j+1][1];
-        }
-        numberOfTregs_--;
-        SetDebugMode();
-    }
-}
-
-void DebugWindow::editBreakPoint(wxListEvent&event)
-{
-    wxString bpStr = event.GetText();
-    long selectedItem = event.GetIndex();
-
-    if (bpStr == "")
-    {
-        breakPointWindowPointer->DeleteItem(selectedItem);
-        event.Veto();
-        return;
-    }
-
-    wxString strValue = extractWord (&bpStr);
-    long value;
-
-    if (!strValue.ToLong(&value, 16))
-    {
-        (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        event.Veto();
-        return;
-    }
-
-    if (value > 0xffff)
-    {
-        (void)wxMessageBox( "Please specify value of 16 bit max\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        event.Veto();
-        return;
-    }
-
-    breakPoints_[selectedItem] = value;
-}
-
-void DebugWindow::editTreg(wxListEvent&event)
-{
-    wxString tregStr = event.GetText();
-    long selectedItem = event.GetIndex();
-
-    if (tregStr == "")
-    {
-        tregWindowPointer->DeleteItem(selectedItem);
-        event.Veto();
-        return;
-    }
-
-    wxString registerStr = extractWord (&tregStr);
-    int registerValue = getRegister (registerStr);
-
-    if (registerValue != TREG_FAULT)
-    {
-        wxString strValue = extractWord (&tregStr);
-        long value;
-
-        if (!strValue.ToLong(&value, 16))
-        {
-            (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                        "Emma 02", wxICON_ERROR | wxOK );
-            event.Veto();
-            return;
-        }
-
-        if ((registerValue >= TREG_R0) && (registerValue <= TREG_RF))
-        {
-            if (value > 0xffff)
-            {
-                (void)wxMessageBox( "Please specify value of 16 bit max\n",
-                                            "Emma 02", wxICON_ERROR | wxOK );
-                event.Veto();
-                return;
-            }
-        }
-        else
-        {
-            if (registerValue <= TREG_T)
-            {
-                if (value > 0xff)
-                {
-                    (void)wxMessageBox( "Please specify value of 8 bit max\n",
-                                                "Emma 02", wxICON_ERROR | wxOK );
-                    event.Veto();
-                    return;
-                }
-            }
-            else
-            {
-                if (value > 1)
-                {
-                    (void)wxMessageBox( "Please specify value of 0 or 1\n",
-                                                "Emma 02", wxICON_ERROR | wxOK );
-                    event.Veto();
-                    return;
-                }
-            }
-        }
-
-        tregs_[selectedItem][0] = registerValue;
-        tregs_[selectedItem][1] = value;
-    }
-    else
-    {
-        (void)wxMessageBox( "Please specify R0 to RF, D, P, X, T, DF or Q\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        event.Veto();
-        return;
-    }
-}
-
-void DebugWindow::editTrap(wxListEvent&event)
-{
-    wxString trapStr = event.GetText();
-    trapStr = trapStr.MakeUpper();
-    wxString error;
-    long selectedItem = event.GetIndex();
-
-    if (trapStr == "")
-    {
-        trapWindowPointer->DeleteItem(selectedItem);
-        event.Veto();
-        return;
-    }
-
-    Word count;
-    Byte b1, b2, b3, b4, b5, b6, b7;
-    int typeOpcode=0;
-
-    count = assemble(&trapStr, &b1, &b2, &b3, &b4, &b5, &b6, &b7, true);
-
-    if (count >10 && count <15)
-        count = ERROR_INST;
-
-    if (count == 21)
-        count = ERROR_INST;
-
-    if (count >= MEM_TYPE_OPCODE_RSHR)
-    {
-        switch (count)
-        {
-            case MEM_TYPE_OPCODE_RSHR:
-                typeOpcode = MEM_TYPE_OPCODE_RSHR;
-                count = 1;
-            break;
-            case MEM_TYPE_OPCODE_RSHL:
-                typeOpcode = MEM_TYPE_OPCODE_RSHL;
-                count = 1;
-            break;
-            case MEM_TYPE_OPCODE_BPZ:
-                typeOpcode = MEM_TYPE_OPCODE_BPZ;
-                count = 2;
-            break;
-            case MEM_TYPE_OPCODE_BGE:
-                typeOpcode = MEM_TYPE_OPCODE_BGE;
-                count = 2;
-            break;
-            case MEM_TYPE_OPCODE_BM:
-                typeOpcode = MEM_TYPE_OPCODE_BM;
-                count = 2;
-            break;
-            case MEM_TYPE_OPCODE_BL:
-                typeOpcode = MEM_TYPE_OPCODE_BL;
-                count = 2;
-            break;
-            case MEM_TYPE_OPCODE_LSKP:
-                typeOpcode = MEM_TYPE_OPCODE_LSKP;
-                count = 1;
-            break;
-            case MEM_TYPE_OPCODE_SKP:
-                typeOpcode = MEM_TYPE_OPCODE_SKP;
-                count = 1;
-            break;
-            case MEM_TYPE_OPCODE_RLDL:
-            case MEM_TYPE_OPCODE_LDV:
-            case MEM_TYPE_OPCODE_LDL:
-            case MEM_TYPE_OPCODE_LDL_SLOT:
-            case MEM_TYPE_OPCODE_LDRL:
-            case MEM_TYPE_OPCODE_LDRL_SLOT:
-            case MEM_TYPE_OPCODE_LBR_SLOT:
-            case MEM_TYPE_OPCODE_JUMP_SLOT:
-                count = ERROR_INST;
-            break;
-        }
-    }
-    if (count > 0 && count < 7)
-    {
-        traps_[selectedItem][0] = count;
-        traps_[selectedItem][1] = b1;
-        traps_[selectedItem][2] = b2;
-        traps_[selectedItem][3] = b3;
-        traps_[selectedItem][4] = b4;
-        traps_[selectedItem][5] = b5; 
-        traps_[selectedItem][6] = b6; 
-        traps_[selectedItem][7] = b7; 
-        traps_[selectedItem][8] = typeOpcode; 
-    }
-    else
-    {
-        (void)wxMessageBox( DirAssErrorCodes[count-ERROR_START-1]+"\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        event.Veto();
-        return;
-    }
-}
-
-void DebugWindow::switchBreakPoint(int item)
-{
-    breakPointsSelected_[item] = !breakPointsSelected_[item] ;
-    if (breakPointsSelected_[item])
-        breakPointWindowPointer->SetItemImage(item, checkedButton_, -1);
-    else
-        breakPointWindowPointer->SetItemImage(item, uncheckButton_, -1);
-}
-
-void DebugWindow::selectBreakPoint(wxListEvent&event)
-{
-    selectedBreakPoint_ = (int)event.GetIndex();
-}
-
-void DebugWindow::deselectBreakPoint(wxListEvent&WXUNUSED(event))
-{
-    selectedBreakPoint_ = -1;
-}
-
-void DebugWindow::keyBreakPoint(wxListEvent&event)
-{
-    const int keyCode = event.GetKeyCode();
-    if (keyCode == WXK_DELETE && selectedBreakPoint_ != -1)
-          XRCCTRL(*this,"BreakPointWindow", wxListCtrl)->DeleteItem(selectedBreakPoint_);
 }
 
 void DebugWindow::switchChip8BreakPoint(int item)
@@ -2292,723 +1767,54 @@ void DebugWindow::keyChip8BreakPoint(wxListEvent&event)
           XRCCTRL(*this,"Chip8BreakPointWindow", wxListCtrl)->DeleteItem(selectedChip8BreakPoint_);
 }
 
-void DebugWindow::switchTreg(int item)
+int DebugWindow::ignore_negative(int n)
 {
-    tregsSelected_[item] = !tregsSelected_[item] ;
-    if (tregsSelected_[item])
-        tregWindowPointer->SetItemImage(item, checkedButton_, -1);
-    else
-        tregWindowPointer->SetItemImage(item, uncheckButton_, -1);
-}
-
-void DebugWindow::selectTreg(wxListEvent&event)
-{
-    selectedTreg_ = (int)event.GetIndex();
-}
-
-void DebugWindow::deselectTreg(wxListEvent&WXUNUSED(event))
-{
-    selectedTreg_ = -1;
-}
-
-void DebugWindow::keyTreg(wxListEvent&event)
-{
-    const int keyCode = event.GetKeyCode();
-    if (keyCode == WXK_DELETE && selectedTreg_ != -1)
-          XRCCTRL(*this,"TregWindow", wxListCtrl)->DeleteItem(selectedTreg_);
-}
-
-void DebugWindow::switchTrap(int item)
-{
-    trapsSelected_[item] = !trapsSelected_[item] ;
-    if (trapsSelected_[item])
-        trapWindowPointer->SetItemImage(item, checkedButton_, -1);
-    else
-        trapWindowPointer->SetItemImage(item, uncheckButton_, -1);
-}
-
-void DebugWindow::selectTrap(wxListEvent&event)
-{
-    selectedTrap_ = (int)event.GetIndex();
-}
-
-void DebugWindow::deselectTrap(wxListEvent&WXUNUSED(event))
-{
-    selectedTrap_ = -1;
-}
-
-void DebugWindow::keyTrap(wxListEvent&event)
-{
-    const int keyCode = event.GetKeyCode();
-    if (keyCode == WXK_DELETE && selectedTrap_ != -1)
-          XRCCTRL(*this,"TrapWindow", wxListCtrl)->DeleteItem(selectedTrap_);
-}
-
-void DebugWindow::addBreakPoint()
-{
-    wxString printBuffer;
-
-    printBuffer.Printf("%04X", breakPoints_[numberOfBreakPoints_]);
-    breakPointWindowPointer->InsertItem(numberOfBreakPoints_, printBuffer);
-    numberOfBreakPoints_++;
-}
-
-void DebugWindow::addTrap()
-{
-    wxString printBuffer, printBuffer2;
-
-    int i = numberOfTraps_;
-    printBuffer = "";
-    printBuffer2 = "";
-
-    int n = traps_[i][1] & 0xf, n1805;
-    int inst = traps_[i][1] >> 4, i1805;
-    switch(inst)
+    if (n >= 0)
     {
-        case 0x0:
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.operator += ("IDL");
-                break;
-
-                default:
-                    if (traps_[i][7] == 0xf0)
-                        printBuffer.Printf("LDN  Rx");
-                    else
-                        printBuffer.Printf("LDN  R%X",n);
-                break;
-            }
-        break;
-
-        case 0x1:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("INC  Rx");
-            else
-                printBuffer.Printf("INC  R%X",n);
-        break;
-
-        case 0x2:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("DEC  Rx");
-            else
-                printBuffer.Printf("DEC  R%X",n);
-        break;
-
-        case 0x3:
-            printBuffer2.Printf("%02X", traps_[i][2]);
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.Printf("BR   ");
-                break;
-                case 0x1:
-                    if (cpuType_ == SYSTEM00)
-                        printBuffer.Printf("BNZ  ");
-                    else
-                        printBuffer.Printf("BQ   ");
-                break;
-                case 0x2:
-                    printBuffer.Printf("BZ   ");
-                break;
-                case 0x3:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_BGE)
-                        printBuffer.Printf("BGE  ");
-                    else
-                    {
-                        if (traps_[i][8] == MEM_TYPE_OPCODE_BPZ)
-                            printBuffer.Printf("BPZ  ");
-                        else
-                            printBuffer.Printf("BDF  ");
-                    }
-                break;
-                case 0x4:
-                    printBuffer.Printf("B1   ");
-                break;
-                case 0x5:
-                    printBuffer.Printf("B2   ");
-                break;
-                case 0x6:
-                    printBuffer.Printf("B3   ");
-                break;
-                case 0x7:
-                    printBuffer.Printf("B4   ");
-                break;
-                case 0x8:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_SKP)
-                        printBuffer.operator += ("SKP");
-                    else
-                        printBuffer.operator += ("NBR"); 
-                break;
-                case 0x9:
-                    printBuffer.Printf("BNQ  ");
-                break;
-                case 0xa:
-                    printBuffer.Printf("BNZ  ");
-                break;
-                case 0xb:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_BL)
-                        printBuffer.Printf("BL   ");
-                    else
-                    {
-                        if (traps_[i][8] == MEM_TYPE_OPCODE_BM)
-                            printBuffer.Printf("BM   ");
-                        else
-                            printBuffer.Printf("BNF  ");
-                    }
-                break;
-                case 0xc:
-                    printBuffer.Printf("BN1  ");
-                break;
-                case 0xd:
-                    printBuffer.Printf("BN2  ");
-                break;
-                case 0xe:
-                    printBuffer.Printf("BN3  ");
-                break;
-                case 0xf:
-                    printBuffer.Printf("BN4  ");
-                break;
-            }
-            if (traps_[i][0] == 2)
-                printBuffer.operator += (printBuffer2);
-            else
-            {
-                if (printBuffer.Len() == 5)
-                    printBuffer.operator += ("x");
-            }
-        break;
-
-        case 0x4:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("LDA  Rx");
-            else
-                printBuffer.Printf("LDA  R%X",n);
-        break;
-
-        case 0x5:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("STR  Rx");
-            else
-                printBuffer.Printf("STR  R%X",n);
-        break;
-
-        case 0x6:
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.operator += ("IRX");
-                break;
-                case 0x1:
-                case 0x2:
-                case 0x3:
-                case 0x4:
-                case 0x5:
-                case 0x6:
-                case 0x7:
-                    if (traps_[i][7] == 0xf8)
-                        printBuffer.Printf("OUT  x");
-                    else
-                        printBuffer.Printf("OUT  %X",n);
-                break;
-                case 0x8:
-                    if (cpuType_ <= CPU1801)
-                        printBuffer.Printf("INP  %X",n-8);
-                    else
-                    {
-                    n1805 = traps_[i][2] & 0xf;
-                    i1805 = traps_[i][2] >> 4;
-                    switch(i1805)
-                    {
-                        case 0:
-                            switch(n1805)
-                            {
-                                case 0:
-                                    printBuffer.Printf("STPC");
-                                break;
-                                case 1: 
-                                    printBuffer.Printf("DTC");
-                                break;
-                                case 2: 
-                                    printBuffer.Printf("SPM2");
-                                break;
-                                case 3: 
-                                    printBuffer.Printf("SCM2");
-                                break;
-                                case 4: 
-                                    printBuffer.Printf("SPM1");
-                                break;
-                                case 5: 
-                                    printBuffer.Printf("SCM1");
-                                break;
-                                case 6: 
-                                    printBuffer.Printf("LDC");
-                                break;
-                                case 7:
-                                    printBuffer.Printf("STM");
-                                break;
-                                case 8: 
-                                    printBuffer.Printf("GEC");
-                                break;
-                                case 9: 
-                                    printBuffer.Printf("ETQ");
-                                break;
-                                case 0xa: 
-                                    printBuffer.Printf("XIE");
-                                break;
-                                case 0xb: 
-                                    printBuffer.Printf("XID");
-                                break;
-                                case 0xc: 
-                                    printBuffer.Printf("CIE");
-                                break;
-                                case 0xd: 
-                                    printBuffer.Printf("CID");
-                                break;
-                            }
-                        break;
-                        case 2:
-                            if (traps_[i][0] == 2)
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("DBNZ Rx,x");
-                                else
-                                    printBuffer.Printf("DBNZ R%X,x", n1805);
-                            }
-                            else
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("DBNZ Rx,%04X", traps_[i][3]<<8|traps_[i][4]);
-                                else
-                                    printBuffer.Printf("DBNZ R%X,%04X", n1805, traps_[i][3]<<8|traps_[i][4]);
-                            }
-                        break;
-                        case 3:
-                            printBuffer2.Printf("%02X", traps_[i][3]);
-                            switch(n1805)
-                            {
-                                case 0xe:
-                                    printBuffer.Printf("BCI  ");
-                                break;
-                                case 0xf:
-                                    printBuffer.Printf("BXI  ");
-                                break;
-                            }
-                            if (traps_[i][0] == 3)
-                                printBuffer.operator += (printBuffer2);
-                            else
-                            {
-                                printBuffer.operator += ("x");
-                            }
-                        break;
-                        case 6:
-                            if (traps_[i][7] == 0xf0)
-                                printBuffer.Printf("RLXA Rx");
-                            else
-                                printBuffer.Printf("RLXA R%X", n1805);
-                        break;
-                        case 7:
-                            printBuffer2.Printf("%02X", traps_[i][3]);
-                            switch(n1805)
-                            {
-                                case 0x4:
-                                    printBuffer.Printf("DADC");
-                                break;
-                                case 0x6:
-                                    printBuffer.Printf("DSAV");
-                                break;
-                                case 0x7:
-                                    printBuffer.Printf("DSMB");
-                                break;
-                                case 0xc:
-                                    printBuffer.Printf("DACI ");
-                                break;
-                                case 0xf:
-                                    printBuffer.Printf("DSBI ");
-                                break;
-                            }
-                            if (traps_[i][0] == 3)
-                                printBuffer.operator += (printBuffer2);
-                            else
-                            {
-                                if (printBuffer.Len() == 5)
-                                    printBuffer.operator += ("x");
-                            }
-                        break;
-                        case 8:
-                            if (traps_[i][0] == 2)
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("SCAL Rx,x");
-                                else
-                                    printBuffer.Printf("SCAL R%X,x", n1805);
-                            }
-                            else
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("SCAL Rx,%04X", traps_[i][3]<<8|traps_[i][4]);
-                                else
-                                    printBuffer.Printf("SCAL R%X,%04X", n1805, traps_[i][3]<<8|traps_[i][4]);
-                            }
-                        break;
-                        case 9:
-                            if (traps_[i][7] == 0xf0)
-                                printBuffer.Printf("SRET Rx");
-                            else
-                                printBuffer.Printf("SRET R%X", n1805);
-                        break;
-                        case 0xa: 
-                            if (traps_[i][7] == 0xf0)
-                                printBuffer.Printf("RSXD Rx");
-                            else
-                                printBuffer.Printf("RSXD R%X", n1805);
-                        break;
-                        case 0xb:
-                            if (traps_[i][7] == 0xf0)
-                                printBuffer.Printf("RNX  Rx");
-                            else
-                                printBuffer.Printf("RNX  R%X", n1805);
-                        break;
-                        case 0xc:
-                            if (traps_[i][0] == 2)
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("RLDI Rx,x");
-                                else
-                                    printBuffer.Printf("RLDI R%X,x", n1805);
-                            }
-                            else
-                            {
-                                if (traps_[i][7] == 0xf0)
-                                    printBuffer.Printf("RLDI Rx,%04X", traps_[i][3]<<8|traps_[i][4]);
-                                else
-                                    printBuffer.Printf("RLDI R%X,%04X", n1805, traps_[i][3]<<8|traps_[i][4]);
-                            }
-                        break;
-                        case 0xf:
-                            printBuffer2.Printf("%02X", traps_[i][3]);
-                            switch(n1805)
-                            {
-                                case 0x4:
-                                    printBuffer.Printf("DADD");
-                                break;
-                                case 0x7:
-                                    printBuffer.Printf("DSM");
-                                break;
-                                case 0xc:
-                                    printBuffer.Printf("DADI ");
-                                break;
-                                case 0xf:
-                                    printBuffer.Printf("DSMI ");
-                                break;
-                            }
-                            if (traps_[i][0] == 3)
-                                printBuffer.operator += (printBuffer2);
-                            else
-                            {
-                                if (printBuffer.Len() == 5)
-                                    printBuffer.operator += ("x");
-                            }
-                        break;
-
-                    }
-                    }
-                break;
-                case 0x9:
-                case 0xa:
-                case 0xb:
-                case 0xc:
-                case 0xd:
-                case 0xe:
-                case 0xf:
-                    if (traps_[i][7] == 0xf8)
-                        printBuffer.Printf("INP  x");
-                    else
-                        printBuffer.Printf("INP  %X",n-8);
-                break;
-            }
-        break;
-        case 0x7:
-            printBuffer2.Printf("%02X", traps_[i][2]);
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.operator += ("RET");
-                break;
-                case 0x1:
-                    printBuffer.operator += ("DIS");
-                break;
-                case 0x2:
-                    printBuffer.operator += ("LDXA");
-                break;
-                case 0x3:
-                    printBuffer.operator += ("STXD");
-                break;
-                case 0x4:
-                    printBuffer.operator += ("ADC");
-                break;
-                case 0x5:
-                    printBuffer.operator += ("SDB");
-                break;
-                case 0x6:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_RSHR)
-                        printBuffer.operator += ("RSHR");
-                    else
-                        printBuffer.operator += ("SHRC");
-                break;
-                case 0x7:
-                    printBuffer.operator += ("SMB");
-                break;
-                case 0x8:
-                    printBuffer.operator += ("SAV");
-                break;
-                case 0x9:
-                    printBuffer.operator += ("MARK");
-                break;
-                case 0xa:
-                    printBuffer.operator += ("REQ");
-                break;
-                case 0xb:
-                    printBuffer.operator += ("SEQ");
-                break;
-                case 0xe:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_RSHL)
-                        printBuffer.operator += ("RSHL");
-                    else
-                        printBuffer.operator += ("SHLC");
-                break;
-                case 0xc:
-                    printBuffer.Printf("ADCI ");
-                break;
-                case 0xd:
-                    printBuffer.Printf("SDBI ");
-                break;
-                case 0xf:
-                    printBuffer.Printf("SMBI ");
-                break;
-            }
-            if (traps_[i][0] == 2)
-                printBuffer.operator += (printBuffer2);
-            else
-            {
-                if (printBuffer.Len() == 5)
-                    printBuffer.operator += ("x");
-            }
-        break;
-        case 0x8:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("GLO  Rx");
-            else
-                printBuffer.Printf("GLO  R%X",n);
-        break;
-        case 0x9:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("GHI  Rx");
-            else
-                printBuffer.Printf("GHI  R%X",n);
-        break;
-        case 0xa:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("PLO  Rx");
-            else
-                printBuffer.Printf("PLO  R%X",n);
-        break;
-        case 0xb:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("PHI  Rx");
-            else
-                printBuffer.Printf("PHI  R%X",n);
-        break;
-        case 0xc:
-            if (cpuType_ == SYSTEM00)
-            {
-                if (traps_[i][7] == 0xf0)
-                    printBuffer.Printf("PNI  Rx");
-                else
-                    printBuffer.Printf("PNI  R%X",n);
-                break;
-            }
-            printBuffer2.Printf("%04X", traps_[i][2]<<8|traps_[i][3]);
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.Printf("LBR  "); 
-                break;
-                case 0x1:
-                    printBuffer.Printf("LBQ  "); 
-                break;
-                case 0x2:
-                    printBuffer.Printf("LBZ  "); 
-                break;
-                case 0x3:
-                    printBuffer.Printf("LBDF ");
-                break;
-                case 0x4:
-                    printBuffer.operator += ("NOP");
-                break;
-                case 0x5:
-                    printBuffer.operator += ("LSNQ");
-                break;
-                case 0x6:
-                    printBuffer.operator += ("LSNZ");
-                break;
-                case 0x7:
-                    printBuffer.operator += ("LSNF");
-                break;
-                case 0x8:
-                    if (traps_[i][8] == MEM_TYPE_OPCODE_LSKP)
-                        printBuffer.operator += ("LSKP");
-                    else
-                        printBuffer.operator += ("NLBR");
-                break;
-                case 0x9:
-                    printBuffer.Printf("LBNQ ");
-                break;
-                case 0xa:
-                    printBuffer.Printf("LBNZ "); 
-                break;
-                case 0xb:
-                    printBuffer.Printf("LBNF "); 
-                break;
-                case 0xc:
-                    printBuffer.operator += ("LSIE");
-                break;
-                case 0xd:
-                    printBuffer.operator += ("LSQ");
-                break;
-                case 0xe:
-                    printBuffer.operator += ("LSZ");
-                break;
-                case 0xf:
-                    printBuffer.operator += ("LSDF");
-                break;
-            }
-            if (traps_[i][0] == 3)
-                printBuffer.operator += (printBuffer2);
-            else
-            {
-                if (printBuffer.Len() == 5)
-                    printBuffer.operator += ("x");
-            }
-        break;
-        case 0xd:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("SEP  Rx");
-            else
-                printBuffer.Printf("SEP  R%X",n);
-        break;
-        case 0xe:
-            if (traps_[i][7] == 0xf0)
-                printBuffer.Printf("SEX  Rx");
-            else
-                printBuffer.Printf("SEX  R%X",n);
-        break;
-        case 0xf:
-            printBuffer2.Printf("%02X", traps_[i][2]);
-            switch(n)
-            {
-                case 0x0:
-                    printBuffer.operator += ("LDX");
-                break;
-                case 0x1:
-                    printBuffer.operator += ("OR");
-                break;
-                case 0x2:
-                    printBuffer.operator += ("AND");
-                break;
-                case 0x3:
-                    printBuffer.operator += ("XOR");
-                break;
-                case 0x4:
-                    printBuffer.operator += ("ADD");
-                break;
-                case 0x5:
-                    printBuffer.operator += ("SD");
-                break;
-                case 0x6:
-                    printBuffer.operator += ("SHR");
-                break;
-                case 0x7:
-                    printBuffer.operator += ("SM");
-                break;
-                case 0x8:
-                    printBuffer.Printf("LDI  ");
-                break;
-                case 0x9:
-                    printBuffer.Printf("ORI  ");
-                break;
-                case 0xa:
-                    printBuffer.Printf("ANI  ");
-                break;
-                case 0xb:
-                    printBuffer.Printf("XRI  ");
-                break;
-                case 0xc:
-                    printBuffer.Printf("ADI  ");
-                break;
-                case 0xd:
-                    printBuffer.Printf("SDI  ");
-                break;
-                case 0xe:
-                    printBuffer.operator += ("SHL");
-                break;
-                case 0xf:
-                    printBuffer.Printf("SMI  ");
-                break;
-            }
-            if (traps_[i][0] == 2)
-                printBuffer.operator += (printBuffer2);
-            else
-            {
-                if (printBuffer.Len() == 5)
-                    printBuffer.operator += ("x");
-            }
-        break;
+        return n;
     }
-    trapWindowPointer->InsertItem(i, printBuffer);
-    numberOfTraps_++;
+    else
+    {
+        // Return a very large positive number that will never be the minimum
+        return std::numeric_limits<int>::max();
+    }
 }
 
-void DebugWindow::addTreg()
-{
-    wxString printBuffer;
-
-    switch(tregs_[numberOfTregs_][0])
-    {
-        case TREG_R0: case TREG_R1: case TREG_R2: case TREG_R3: case TREG_R4: case TREG_R5: case TREG_R6: case TREG_R7: case TREG_R8: case TREG_R9:
-        case TREG_RA: case TREG_RB: case TREG_RC: case TREG_RD: case TREG_RE: case TREG_RF:
-            printBuffer.Printf("R%X %04X", tregs_[numberOfTregs_][0] - TREG_R0, tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_D: printBuffer.Printf("D  %02X", tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_DF: printBuffer.Printf("DF %X", (tregs_[numberOfTregs_][1])?1:0);
-        break;
-
-        case TREG_Q: printBuffer.Printf("Q  %X", (tregs_[numberOfTregs_][1])?1:0);
-        break;
-
-        case TREG_P: printBuffer.Printf("P  %X", tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_X: printBuffer.Printf("X  %X", tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_T: printBuffer.Printf("T  %02X", tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_B: printBuffer.Printf("B  %02X", tregs_[numberOfTregs_][1]);
-        break;
-            
-        case TREG_CH: printBuffer.Printf("CH %02X", tregs_[numberOfTregs_][1]);
-        break;
-
-        case TREG_CNTR: printBuffer.Printf("CN %02X", tregs_[numberOfTregs_][1]);
-        break;
+int DebugWindow::findMinimum(int a, int b, int c) {
+    // Check if a is the smallest
+    if (a <= b && a <= c) {
+        return a;
     }
-    tregWindowPointer->InsertItem(numberOfTregs_, printBuffer);
-    numberOfTregs_++;
+    // Check if b is the smallest
+    if (b <= a && b <= c) {
+        return b;
+    }
+    // If neither a nor b is the smallest, return c
+    return c;
+}
+
+wxString DebugWindow::extractWordMemTrap(wxString *buffer)
+{
+    wxString ret;
+
+    buffer->Trim(false);
+
+    int space = ignore_negative(buffer->Find(' '));
+    int dash = ignore_negative(buffer->Find('-'));
+    int colon = ignore_negative(buffer->Find(':'));
+    
+    int end = findMinimum(space, dash, colon);
+        
+    if (end == std::numeric_limits<int>::max())
+    {
+        ret = *buffer;
+        *buffer = "";
+        return ret;
+    }
+
+    ret = buffer->Mid(0, end);
+    *buffer = buffer->Mid(end, buffer->Len()-end);
+    return ret;
 }
 
 wxString DebugWindow::extractWord(wxString *buffer)
@@ -3040,7 +1846,7 @@ wxString DebugWindow::extractNextWord(wxString *buffer, wxString *seperator)
     buffer->Trim(true);
 
     end = 0;
-    while (buffer->Mid(end, 1) != " " && buffer->Mid(end, 1) != "/" && buffer->Mid(end, 1) != "," && buffer->Mid(end, 1) != "+" && buffer->Mid(end, 1) != "-" && buffer->Mid(end, 1) != "=" && end != buffer->Len())
+    while (buffer->Mid(end, 1) != " " && buffer->Mid(end, 1) != "/" && buffer->Mid(end, 1) != "," && buffer->Mid(end, 1) != "+" && buffer->Mid(end, 1) != "-" && buffer->Mid(end, 1) != "=" &&  end != buffer->Len()) // buffer->Mid(end, 1) != ":" &&
         end++;
 
     if (end == buffer->Len())
@@ -3056,6 +1862,44 @@ wxString DebugWindow::extractNextWord(wxString *buffer, wxString *seperator)
     buffer->Trim(false);
     
     if (buffer->Left(1) != "/" && buffer->Left(1) != "," && buffer->Left(1) != "+" && buffer->Left(1) != "-" && buffer->Left(1) != "=")
+        *seperator = " ";
+    else
+    {
+        *seperator = buffer->Left(1);
+        *buffer = buffer->Right(buffer->Len()-1);
+    }
+    return ret;
+}
+
+// Pseudo-assembler command extraction. Only spaces and commas separate tokens;
+// + - = / may appear inside a mnemonic (e.g. Forth "1+", "0=", "/MOD",
+// "(+LOOP)", "-!"). Parameters are still split by extractNextWord(), which
+// keeps the / , + - = separators for parameter lists.
+wxString DebugWindow::extractNextWordPseudo(wxString *buffer, wxString *seperator)
+{
+    size_t end;
+    wxString ret;
+
+    buffer->Trim(false);
+    buffer->Trim(true);
+
+    end = 0;
+    while (buffer->Mid(end, 1) != " " && buffer->Mid(end, 1) != "," && end != buffer->Len())
+        end++;
+
+    if (end == buffer->Len())
+    {
+        ret = *buffer;
+        *buffer = "";
+        *seperator = " ";
+        return ret;
+    }
+
+    ret = buffer->Mid(0, end);
+    *buffer = buffer->Mid(end, buffer->Len()-end);
+    buffer->Trim(false);
+    
+    if (buffer->Left(1) != ",")
         *seperator = " ";
     else
     {
@@ -3367,7 +2211,7 @@ wxString DebugWindow::cdp1802disassemble(Word* address, bool showDetails, bool s
                                     break;
                                     case 1: // 1804
                                         printBufferAssembler.Printf("DTC");
-                                        printBufferDetails.Printf("CNTR=%02X", p_Computer->get1805Counter());
+                                        printBufferDetails.Printf("CNTR=%02X", p_Computer->getCounterTimer());
                                     break;
                                     case 2: // 1804
                                         printBufferAssembler.Printf("SPM2");
@@ -3384,9 +2228,9 @@ wxString DebugWindow::cdp1802disassemble(Word* address, bool showDetails, bool s
                                     case 6: // 1804
                                         printBufferAssembler.Printf("LDC");
                                         if (!p_Computer->is1805CtrRunning())
-                                            printBufferDetails.Printf("CH/CNTR=%02X", p_Computer->get1805Ch());
+                                            printBufferDetails.Printf("CH/CNTR=%02X", p_Computer->getCounterJamValue());
                                         else
-                                            printBufferDetails.Printf("CNTR=%02X", p_Computer->get1805Ch());
+                                            printBufferDetails.Printf("CNTR=%02X", p_Computer->getCounterJamValue());
                                     break;
                                     case 7: // 1804
                                         printBufferAssembler.Printf("STM");
@@ -4079,7 +2923,8 @@ wxString DebugWindow::getAssemblySep(Word* address, Byte n, wxString *printBuffe
 //	if (n == computerConfiguration.debuggerConfiguration.callRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.callAddress)
 	{
         *scrtProgramCounter = p_Computer->getProgramCounter();
-		*startHiddenTrace = true;
+        if (computerConfiguration.debuggerConfiguration.mode)
+            *startHiddenTrace = true;
 		printBufferAssembler.Printf("CALL %02X%02X", p_Computer->readMemDebug(*address), p_Computer->readMemDebug(*address+1));
         printBufferTemp.Printf("%02X %02X ", p_Computer->readMemDebug(*address), p_Computer->readMemDebug(*address+1));
         printBufferOpcode->operator += (printBufferTemp);
@@ -4089,7 +2934,8 @@ wxString DebugWindow::getAssemblySep(Word* address, Byte n, wxString *printBuffe
 //	if (n == computerConfiguration.debuggerConfiguration.returnRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.returnAddress)
 	{
         *scrtProgramCounter = p_Computer->getProgramCounter();
-		*startHiddenTrace = true;
+        if (computerConfiguration.debuggerConfiguration.mode)
+            *startHiddenTrace = true;
 		printBufferAssembler.Printf("RETURN");
 	}
     if (p_Computer->readMemDataType(*address-1, &executed) == MEM_TYPE_OPCODE_SEP_X)
@@ -4296,7 +3142,49 @@ void DebugWindow::writeSepDatatype(Word address, Byte instructionCode_)
     bool definedSepInstruction = false;
     bool sepTraceValidBool = false;
     Byte n = instructionCode_&0xf;
-    
+    Word registerAddress = p_Computer->getScratchpadRegister(n);
+
+    if (computerConfiguration.debuggerConfiguration.mode)
+    {
+        for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = computerConfiguration.debuggerConfiguration.callAddresses.begin(); scrtInfo != computerConfiguration.debuggerConfiguration.callAddresses.end(); ++scrtInfo)
+        {
+            if (n == scrtInfo->registerValue && registerAddress == scrtInfo->address)
+            {
+                if (computerConfiguration.debuggerConfiguration.callRegister != scrtInfo->registerValue || computerConfiguration.debuggerConfiguration.callAddress != scrtInfo->address)
+                {
+                    computerConfiguration.debuggerConfiguration.callRegister = scrtInfo->registerValue;
+                    computerConfiguration.debuggerConfiguration.callAddress = scrtInfo->address;
+                    if (mode_.gui)
+                    {
+                        long registerValue = scrtInfo->registerValue;
+                        long addressValue = scrtInfo->address;
+                        EmmaCallAfter(this, &DebugWindow::updateScrtCallFieldsGui, registerValue, addressValue);
+                    }
+                }
+                break;
+            }
+        }
+
+        for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = computerConfiguration.debuggerConfiguration.returnAddresses.begin(); scrtInfo != computerConfiguration.debuggerConfiguration.returnAddresses.end(); ++scrtInfo)
+        {
+            if (n == scrtInfo->registerValue && registerAddress == scrtInfo->address)
+            {
+                if (computerConfiguration.debuggerConfiguration.returnRegister != scrtInfo->registerValue || computerConfiguration.debuggerConfiguration.returnAddress != scrtInfo->address)
+                {
+                    computerConfiguration.debuggerConfiguration.returnRegister = scrtInfo->registerValue;
+                    computerConfiguration.debuggerConfiguration.returnAddress = scrtInfo->address;
+                    if (mode_.gui)
+                    {
+                        long registerValue = scrtInfo->registerValue;
+                        long addressValue = scrtInfo->address;
+                        EmmaCallAfter(this, &DebugWindow::updateScrtReturnFieldsGui, registerValue, addressValue);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     if (n == computerConfiguration.debuggerConfiguration.callRegister && p_Computer->getScratchpadRegister(n) == computerConfiguration.debuggerConfiguration.callAddress)
     {
         p_Computer->writeMemDataType(address-1, MEM_TYPE_OPCODE_SEP_CALL);
@@ -4623,7 +3511,10 @@ AssInput DebugWindow::getAssInput(wxString buffer)
     if (buffer.Left(1) == ':')
         buffer.Replace(":",": ", false);
 
-    result.command = extractNextWord(&buffer, &result.commandSeperator);
+    // Mnemonic may contain + - = / , (e.g. Forth "1+", "0=", "/MOD"); only a
+    // space or comma terminates it. Parameters are split by extractNextWord()
+    // below, which keeps / , + - = as parameter separators.
+    result.command = extractNextWordPseudo(&buffer, &result.commandSeperator);
 
     while (buffer != "" && result.numberOfParameters <= 8)
     {
@@ -4638,13 +3529,13 @@ AssInput DebugWindow::getAssInput(wxString buffer)
     return result;
 }
 
-int DebugWindow::assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4)
+int DebugWindow::assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4, Byte* b5)
 {
-    int32_t pseudoCode;
+    int64_t pseudoCode;
 
     AssInput assInput = getAssInput(*buffer);
     if (assInput.errorCode != 0)  return assInput.errorCode;
-    if (assInput.commandSeperator != " ") return ERROR_COMMAND_SEP;
+    if (assInput.commandSeperator != " ") return ASS_ERROR_COMMAND_SEP;
 
     wxString pseudoLine;
 
@@ -4658,7 +3549,7 @@ int DebugWindow::assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, 
             if (assInput.command == pseudoLine)
             {
                 int returnValue = checkParameterPseudo(assInput, &pseudoCode);
-                if (returnValue > ERROR_START)
+                if (returnValue > ASS_ERROR_START)
                     return returnValue;
 
                 switch (returnValue)
@@ -4684,6 +3575,14 @@ int DebugWindow::assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, 
                         *b3 = (pseudoCode & 0xff00) >> 8;
                         *b4 = pseudoCode & 0xff;
                     break;
+
+                    case 5:
+                        *b1 = (pseudoCode >> 32) & 0xff;
+                        *b2 = (pseudoCode >> 24) & 0xff;
+                        *b3 = (pseudoCode >> 16) & 0xff;
+                        *b4 = (pseudoCode >> 8) & 0xff;
+                        *b5 = pseudoCode & 0xff;
+                    break;
                 }
                 
                 return returnValue;
@@ -4692,18 +3591,19 @@ int DebugWindow::assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, 
     }
     inFile.Close();
 
-    return ERROR_INST;
+    return ASS_ERROR_INST;
 }
 
-int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
+int DebugWindow::checkParameterPseudo(AssInput assInput, int64_t* pseudoCode)
 {
     int parameterNumber;
     bool parameterFound=false;
+    bool sysFound=false;
     wxString pseudoLine, parameter, lowStr, highStr, regNumberStr;
     long high, low, regNumber;
-    Word hexValue = 0, registerX = 0, registerY = 0, registerZ = 0, registerR = 0, nValue = 0, lValue = 0, oValue = 0, pValue = 0, qValue = 0, kkValue = 0, vvValue = 0, wwValue = 0, ddValue = 0;
-    int errorValue = ERROR_MISSING_PAR;
-    int32_t tempValue;
+    Word hexValue = 0, registerX = 0, registerY = 0, registerZ = 0, registerR = 0, nValue = 0, lValue = 0, oValue = 0, pValue = 0, qValue = 0, kkValue = 0, vvValue = 0, wwValue = 0, xxValue = 0, ddValue = 0;
+    int errorValue = ASS_ERROR_MISSING_PAR;
+    int64_t tempValue;
 
     parameterNumber = 0;
     for (pseudoLine=inFile.GetNextLine(); !inFile.Eof(); pseudoLine=inFile.GetNextLine())
@@ -4720,7 +3620,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xf)
-                        errorValue = ERROR_4BIT;
+                        errorValue = ASS_ERROR_4BIT;
                     else
                     {
                         parameterFound = true;
@@ -4729,14 +3629,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "l")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xf)
-                        errorValue = ERROR_4BIT;
+                        errorValue = ASS_ERROR_4BIT;
                     else
                     {
                         parameterFound = true;
@@ -4745,14 +3645,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                errorValue = ERROR_HEX;
+                errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "q")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 7)
-                        errorValue = ERROR_SP;
+                        errorValue = ASS_ERROR_SP;
                     else
                     {
                         parameterFound = true;
@@ -4761,14 +3661,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "p")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 7)
-                        errorValue = ERROR_SP;
+                        errorValue = ASS_ERROR_SP;
                     else
                     {
                         parameterFound = true;
@@ -4777,14 +3677,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "o")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 7)
-                    errorValue = ERROR_SP;
+                    errorValue = ASS_ERROR_SP;
                     else
                     {
                         parameterFound = true;
@@ -4793,14 +3693,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                errorValue = ERROR_HEX;
+                errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "kk")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_8BIT;
+                        errorValue = ASS_ERROR_8BIT;
                     else
                     {
                         parameterFound = true;
@@ -4809,14 +3709,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "vv")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_8BIT;
+                        errorValue = ASS_ERROR_8BIT;
                     else
                     {
                         parameterFound = true;
@@ -4825,14 +3725,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter == "ww")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                 {
                     if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_8BIT;
+                        errorValue = ASS_ERROR_8BIT;
                     else
                     {
                         parameterFound = true;
@@ -4841,7 +3741,142 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "tt")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    if (assInput.parameterValue[parameterNumber] < 0 || assInput.parameterValue[parameterNumber] > 0xff)
+                        errorValue = ASS_ERROR_8BIT;
+                    else
+                    {
+                        parameterFound = true;
+                        xxValue = assInput.parameterValue[parameterNumber];
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "kkvv")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    if (assInput.parameterValue[parameterNumber] > 0xffff)
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                    else
+                    {
+                        parameterFound = true;
+                        kkValue = (assInput.parameterValue[parameterNumber] >> 8) & 0xff;
+                        vvValue = assInput.parameterValue[parameterNumber] & 0xff;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "[kkvv]")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE_MEM)
+                {
+                    if (assInput.parameterValue[parameterNumber] > 0xffff)
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                    else
+                    {
+                        parameterFound = true;
+                        kkValue = (assInput.parameterValue[parameterNumber] >> 8) & 0xff;
+                        vvValue = assInput.parameterValue[parameterNumber] & 0xff;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "wwtt")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    if (assInput.parameterValue[parameterNumber] > 0xffff)
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                    else
+                    {
+                        parameterFound = true;
+                        wwValue = (assInput.parameterValue[parameterNumber] >> 8) & 0xff;
+                        xxValue = assInput.parameterValue[parameterNumber] & 0xff;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "[wwtt]")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE_MEM)
+                {
+                    if (assInput.parameterValue[parameterNumber] > 0xffff)
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                    else
+                    {
+                        parameterFound = true;
+                        wwValue = (assInput.parameterValue[parameterNumber] >> 8) & 0xff;
+                        xxValue = assInput.parameterValue[parameterNumber] & 0xff;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "brf")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    int delta = (int)assInput.parameterValue[parameterNumber] - (int)(dirAssAddress_ + 1);
+                    if (delta >= 0 && delta <= 255)
+                    {
+                        kkValue = (Word)delta;
+                        parameterFound = true;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "brb")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    int delta = (int)assInput.parameterValue[parameterNumber] - (int)(dirAssAddress_ + 1);
+                    if (delta >= -256 && delta < 0)
+                    {
+                        kkValue = (Word)(delta + 256);
+                        parameterFound = true;
+                        parameterNumber++;
+                    }
+                    else
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter == "sys")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    Word target = assInput.parameterValue[parameterNumber];
+                    if (target & 0x01)
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
+                    else
+                    {
+                        kkValue = 0x80 | ((target & 0xFF) >> 1);
+                        vvValue = (target >> 8) & 0xFF;
+                        sysFound = true;
+                        parameterFound = true;
+                        parameterNumber++;
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter.Left(5) == "c-hex")
             {
@@ -4854,7 +3889,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     highStr.ToLong(&high, 16);
                     
                     if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                        errorValue = ERROR_CARDTRAN_ADDRESS;
+                        errorValue = ASS_ERROR_CARDTRAN_ADDRESS;
                     else
                     {
                         parameterFound = true;
@@ -4863,7 +3898,25 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
+            }
+            if (parameter.Left(6) == "const=")
+            {
+                if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
+                {
+                    wxString constStr = parameter.Mid(6);
+                    long constValue;
+                    if (constStr.ToLong(&constValue, 16))
+                    {
+                        if (assInput.parameterValue[parameterNumber] == constValue)
+                        {
+                            parameterFound = true;
+                            parameterNumber++;
+                        }
+                    }
+                }
+                else
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter.Left(3) == "hex")
             {
@@ -4890,7 +3943,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         else
                         {
                             if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                                errorValue = ERROR_INCORR_ADDRESS;
+                                errorValue = ASS_ERROR_INCORR_ADDRESS;
                             else
                             {
                                 parameterFound = true;
@@ -4902,7 +3955,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     else
                     {
                         if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                            errorValue = ERROR_INCORR_ADDRESS;
+                            errorValue = ASS_ERROR_INCORR_ADDRESS;
                         else
                         {
                             parameterFound = true;
@@ -4912,7 +3965,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter.Left(5) == "s-hex")
             {
@@ -4928,7 +3981,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         high += 0x600;
 
                     if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                        errorValue = ERROR_INCORR_ADDRESS;
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
                     else
                     {
                         parameterFound = true;
@@ -4953,7 +4006,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX;
+                    errorValue = ASS_ERROR_HEX;
             }
             if (parameter.Left(5) == "c-mem")
             {
@@ -4966,7 +4019,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     highStr.ToLong(&high, 16);
                     
                     if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                        errorValue = ERROR_CARDTRAN_ADDRESS;
+                        errorValue = ASS_ERROR_CARDTRAN_ADDRESS;
                     else
                     {
                         parameterFound = true;
@@ -4975,7 +4028,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX_MEM;
+                    errorValue = ASS_ERROR_HEX_MEM;
             }
             if (parameter.Left(3) == "mem")
             {
@@ -4988,7 +4041,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     highStr.ToLong(&high, 16);
 
                     if (assInput.parameterValue[parameterNumber] < low || assInput.parameterValue[parameterNumber] > high)
-                        errorValue = ERROR_INCORR_ADDRESS;
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
                     else
                     {
                         hexValue = assInput.parameterValue[parameterNumber];
@@ -4997,14 +4050,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX_MEM;
+                    errorValue = ASS_ERROR_HEX_MEM;
             }
             if (parameter.Left(3) == "mkk")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE_MEM)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_INCORR_ADDRESS;
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
                     else
                     {
                         kkValue = assInput.parameterValue[parameterNumber];
@@ -5013,14 +4066,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX_MEM;
+                    errorValue = ASS_ERROR_HEX_MEM;
             }
             if (parameter.Left(3) == "mvv")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE_MEM)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_INCORR_ADDRESS;
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
                     else
                     {
                         vvValue = assInput.parameterValue[parameterNumber];
@@ -5029,14 +4082,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX_MEM;
+                    errorValue = ASS_ERROR_HEX_MEM;
             }
             if (parameter.Left(3) == "mww")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE_MEM)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0xff)
-                        errorValue = ERROR_INCORR_ADDRESS;
+                        errorValue = ASS_ERROR_INCORR_ADDRESS;
                     else
                     {
                         wwValue = assInput.parameterValue[parameterNumber];
@@ -5045,7 +4098,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_HEX_MEM;
+                    errorValue = ASS_ERROR_HEX_MEM;
             }
             if (parameter == "Vx")
             {
@@ -5056,7 +4109,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Vy")
             {
@@ -5067,7 +4120,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                errorValue = ERROR_REG_EXP;
+                errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Vz")
             {
@@ -5078,7 +4131,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Vx]")
             {
@@ -5089,7 +4142,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Vx.1]")
             {
@@ -5100,7 +4153,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Vy]")
             {
@@ -5111,7 +4164,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Vy.1]")
             {
@@ -5122,7 +4175,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     parameterNumber++;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Vx1")
             {
@@ -5134,10 +4187,10 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         parameterNumber++;
                     }
                     else
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Vy1")
             {
@@ -5149,10 +4202,10 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         parameterNumber++;
                     }
                     else
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter.Left(1) == "V" && parameter.Len() == 2)
             {
@@ -5162,7 +4215,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     if (assInput.parameterType[parameterNumber] == CHIP8_VX)
                     {
                         if (assInput.parameterValue[parameterNumber] != regNumber)
-                            errorValue = ERROR_INCORRECT_REG;
+                            errorValue = ASS_ERROR_INCORRECT_REG;
                         else
                         {
                             parameterFound = true;
@@ -5170,7 +4223,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         }
                     }
                     else
-                        errorValue = ERROR_REG_EXP;
+                        errorValue = ASS_ERROR_REG_EXP;
                 }
             }
             if (parameter.Left(1) == "R" && parameter.Len() == 2)
@@ -5181,7 +4234,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     if (assInput.parameterType[parameterNumber] == ASS_REG)
                     {
                         if (assInput.parameterValue[parameterNumber] != regNumber || assInput.parameterValue[parameterNumber] > 0x7)
-                            errorValue = ERROR_INCORRECT_REG;
+                            errorValue = ASS_ERROR_INCORRECT_REG;
                         else
                         {
                             parameterFound = true;
@@ -5189,7 +4242,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         }
                     }
                     else
-                        errorValue = ERROR_REG_EXP;
+                        errorValue = ASS_ERROR_REG_EXP;
                 }
             }
             if (parameter.Len() == 1)
@@ -5200,7 +4253,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     if (assInput.parameterType[parameterNumber] == ASS_HEX_VALUE)
                     {
                         if (assInput.parameterValue[parameterNumber] != regNumber)
-                            errorValue = ERROR_SYNTAX;
+                            errorValue = ASS_ERROR_SYNTAX;
                         else
                         {
                             parameterFound = true;
@@ -5208,7 +4261,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         }
                     }
                     else
-                        errorValue = ERROR_SYNTAX;
+                        errorValue = ASS_ERROR_SYNTAX;
                 }
             }
             if (parameter == "Rx")
@@ -5216,7 +4269,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                     else
                     {
                         parameterFound = true;
@@ -5225,14 +4278,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Ry")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                     else
                     {
                         parameterFound = true;
@@ -5241,14 +4294,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Rz")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                     else
                     {
                         parameterFound = true;
@@ -5257,14 +4310,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "Rr")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_INCORRECT_REG;
+                        errorValue = ASS_ERROR_INCORRECT_REG;
                     else
                     {
                         parameterFound = true;
@@ -5273,14 +4326,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Ry]")
             {
                 if (assInput.parameterType[parameterNumber] == AM_REG_MEM)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_SYNTAX;
+                        errorValue = ASS_ERROR_SYNTAX;
                     else
                     {
                         parameterFound = true;
@@ -5289,14 +4342,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
             if (parameter == "[Rz]")
             {
                 if (assInput.parameterType[parameterNumber] == AM_REG_MEM)
                 {
                     if (assInput.parameterValue[parameterNumber] > 0x7)
-                        errorValue = ERROR_SYNTAX;
+                        errorValue = ASS_ERROR_SYNTAX;
                     else
                     {
                         parameterFound = true;
@@ -5305,14 +4358,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_REG_EXP;
+                    errorValue = ASS_ERROR_REG_EXP;
             }
            if (parameter == "RA")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] != 0xA)
-                        errorValue = ERROR_SYNTAX;
+                        errorValue = ASS_ERROR_SYNTAX;
                     else
                     {
                         parameterFound = true;
@@ -5320,14 +4373,14 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_SYNTAX;
+                    errorValue = ASS_ERROR_SYNTAX;
             }
             if (parameter == "RB")
             {
                 if (assInput.parameterType[parameterNumber] == ASS_REG)
                 {
                     if (assInput.parameterValue[parameterNumber] != 0xB)
-                        errorValue = ERROR_SYNTAX;
+                        errorValue = ASS_ERROR_SYNTAX;
                     else
                     {
                         parameterFound = true;
@@ -5335,9 +4388,11 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     }
                 }
                 else
-                    errorValue = ERROR_SYNTAX;
+                    errorValue = ASS_ERROR_SYNTAX;
             }
-            if (parameter == assInput.parameterString[parameterNumber] && assInput.parameterType[parameterNumber] == ASS_STRING)
+            if (parameter == assInput.parameterString[parameterNumber] &&
+                (assInput.parameterType[parameterNumber] == ASS_STRING ||
+                 assInput.parameterType[parameterNumber] == ASS_HEX_VALUE))
             {
                 parameterFound = true;
                 parameterNumber++;
@@ -5352,69 +4407,92 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
             }
             if (parameter == ',')
             {
-                if (assInput.seperator[parameterNumber-1] == ",")
+                // Forth pseudo variant (*_forth.syntax): accept a single space
+                // as well as a comma between parameters, so the comma-free
+                // disassembly display ("LDAND 6007 40") can be assembled
+                // directly. Other pseudo languages still require the comma.
+                if (assInput.seperator[parameterNumber-1] == "," ||
+                    (commandSyntaxFile_.Find("_forth.syntax") != wxNOT_FOUND &&
+                     assInput.seperator[parameterNumber-1] == " "))
                     parameterFound = true;
                 else
-                    errorValue = ERROR_COMMA;
+                    errorValue = ASS_ERROR_COMMA;
             }
             if (parameter == '+')
             {
                 if (assInput.seperator[parameterNumber-1] == "+")
                     parameterFound = true;
                 else
-                    errorValue = ERROR_PLUS;
+                    errorValue = ASS_ERROR_PLUS;
             }
             if (parameter == '-')
             {
                 if (assInput.seperator[parameterNumber-1] == "-")
                     parameterFound = true;
                 else
-                    errorValue = ERROR_MINUS;
+                    errorValue = ASS_ERROR_MINUS;
             }
             if (parameter == '&')
             {
                 if (assInput.seperator[parameterNumber-1] == "&")
                     parameterFound = true;
                 else
-                    errorValue = ERROR_AMP;
+                    errorValue = ASS_ERROR_AMP;
             }
             if (parameter == '=')
             {
                 if (assInput.seperator[parameterNumber-1] == "=")
                     parameterFound = true;
                 else
-                    errorValue = ERROR_EQUAL;
+                    errorValue = ASS_ERROR_EQUAL;
             }
             if (parameter == '/')
             {
                 if (assInput.seperator[parameterNumber-1] == "/")
                     parameterFound = true;
                 else
-                    errorValue = ERROR_SLASH;
+                    errorValue = ASS_ERROR_SLASH;
             }
             if (parameter.Left(3) == "det")
                 parameterFound = true;
+            if (parameter.Left(5) == "stack")
+                parameterFound = true;
+            if (parameter.Left(8) == "force_ds")
+                parameterFound = true;
+            if (parameter.Left(8) == "force_rs")
+                parameterFound = true;
+            if (parameter.Left(10) == "hide_trace")
+                parameterFound = true;
+            if (parameter.Left(4) == "code" && sysFound)
+            {
+                if (parameterNumber == assInput.numberOfParameters)
+                {
+                    *pseudoCode = (int32_t)((kkValue << 8) | vvValue);
+                    return 2;
+                }
+                else
+                    return ASS_ERROR_PAR;
+            }
             if (parameter.Left(4) == "code")
             {
                 if (parameterNumber == assInput.numberOfParameters)
                 {
                     long command;
-                    wxString tempStr;
                     wxString commandStr = parameter.Mid(5,1);
                     commandStr.ToLong(&command, 16);
                     
-                    commandStr = parameter.Mid(6,7);
+                    commandStr = parameter.Mid(6);
                     if (commandStr.Len() < 1)
-                        return ERROR_SYNTAX_FILE;
+                        return ASS_ERROR_SYNTAX_FILE;
                     
                     int pseudoLength = (int)(commandStr.Len() + 1)/2;
                     
-                    *pseudoCode = (int32_t)command << (12+((pseudoLength-2)*8));
+                    *pseudoCode = (int64_t)command << (12+((pseudoLength-2)*8));
                     for (int i=0; i<((pseudoLength*2)-1); i++)
                     {
                         if (commandStr.GetChar(i) == 'a' || commandStr.GetChar(i) == 'j' || commandStr.GetChar(i) == 'b')
                         {
-                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020")
+                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
                             {
                                 if (i == 1)
                                 {
@@ -5445,7 +4523,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         }
                         if (commandStr.GetChar(i) == 'k')
                         {
-                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020")
+                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
                             {
                                 i++;
                                 *pseudoCode |= ( (kkValue & 0xff) << ((pseudoLength-2)*8) );
@@ -5464,7 +4542,12 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                         if (commandStr.GetChar(i) == 'w')
                         {
                             i++;
-                            *pseudoCode |=  wwValue & 0xff;
+                            *pseudoCode |= ( (wwValue & 0xff) << ((pseudoLength-4)*8) );
+                        }
+                        if (commandStr.GetChar(i) == 't')
+                        {
+                            i++;
+                            *pseudoCode |= xxValue & 0xff;
                         }
                         if (commandStr.GetChar(i) == 'd')
                         {
@@ -5531,7 +4614,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
                     return pseudoLength;
                 }
                 else
-                    errorValue = ERROR_PAR;
+                    errorValue = ASS_ERROR_PAR;
             }
             if (!parameterFound)
             {
@@ -5553,7 +4636,7 @@ int DebugWindow::checkParameterPseudo(AssInput assInput, int32_t* pseudoCode)
             }
         }
     }
-    return ERROR_SYNTAX;
+    return ASS_ERROR_SYNTAX;
 }
 
 Byte DebugWindow::getCardtranAddress(long address)
@@ -5566,13 +4649,12 @@ Byte DebugWindow::getCardtranAddress(long address)
 
 int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4, Byte* b5, Byte* b6, Byte* b7, bool allowX)
 {
-    wxString command;
     long registerNumber;
     int ret;
 
     AssInput assInput = getAssInput(*buffer);
     if (assInput.errorCode != 0)  return assInput.errorCode;
-    if (assInput.commandSeperator != " ") return ERROR_COMMAND_SEP;
+    if (assInput.commandSeperator != " ") return ASS_ERROR_COMMAND_SEP;
 
     *b7 = 0xff;
 
@@ -5581,14 +4663,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             ret = getSlot(assInput, b3);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             *b1 = (assInput.parameterValue[1]&0xff00)>>8; 
             *b2 = assInput.parameterValue[1]&0xff; 
             if (assInput.parameterType[1] == ASS_HEX_VALUE && assInput.numberOfParameters <= 2)
                 return MEM_TYPE_OPCODE_JUMP_SLOT;
 
-            return ERROR_SYNTAX; 
+            return ASS_ERROR_SYNTAX; 
         }
         else
         {
@@ -5597,27 +4679,27 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
             if (assInput.parameterType[0] == ASS_HEX_VALUE && assInput.numberOfParameters <= 1)
                 return 21;
 
-            return ERROR_SYNTAX; 
+            return ASS_ERROR_SYNTAX; 
         }
     }
     if (assInput.command == "ADC") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x74; 
         return 1; 
     }
     if (assInput.command == "ADCI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         *b1 = 0x7c;
         return getByte(assInput, b2, allowX);
     }
     if (assInput.command == "ADD") 
     {
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xf4; 
         return 1;
     }
@@ -5629,7 +4711,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "AND") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xf2; 
         return 1; 
     }
@@ -5714,7 +4796,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "BNQ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         *b1 = 0x39;
         return getByte(assInput, b2, allowX);
     }
@@ -5725,7 +4807,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "BQ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         *b1 = 0x31;
         return getByte(assInput, b2, allowX);
     }
@@ -5742,7 +4824,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "DEC")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x20 | registerNumber;
@@ -5751,14 +4833,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "DIS") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x71; 
         return 1; 
     }
     if (assInput.command == "GHI")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x90 | registerNumber;
@@ -5767,7 +4849,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "GLO")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x80 | registerNumber;
@@ -5784,7 +4866,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
                 return 1;
             }
             else
-                return ERROR_PAR;
+                return ASS_ERROR_PAR;
         }
         *b1 = 0x00;
         return 1; 
@@ -5792,7 +4874,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "INC")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x10 | registerNumber;
@@ -5807,7 +4889,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         }
         
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         int lowestInpValue = 1;
         if (cpuType_ == CPU1801)
@@ -5816,7 +4898,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         if (assInput.parameterType[0] == ASS_HEX_VALUE)
         {
             if (assInput.parameterValue[0] < lowestInpValue || assInput.parameterValue[0] > 7)
-                return ERROR_IO;
+                return ASS_ERROR_IO;
 
             *b1 = 0x60 | ((assInput.parameterValue[0] & 0x7)+8); 
             return 1;
@@ -5827,27 +4909,27 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
             *b7 = 0xf0;
             return 1;
         }
-        return ERROR_IO;
+        return ASS_ERROR_IO;
     }
     if (assInput.command == "IRX") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x60; 
         return 1; 
     }
     if (assInput.command == "LBDF")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xc3;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5859,15 +4941,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBNF")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xcb;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5879,15 +4961,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBNQ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xc9;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5899,15 +4981,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBNZ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xca;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5919,15 +5001,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBQ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xc1;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5939,15 +5021,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBR")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xc0;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5959,15 +5041,15 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "LBZ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             *b1 = 0xc2;
             ret = getSlot(assInput, b2);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             ret = getWordPar2(assInput, b3, b4, allowX);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             return MEM_TYPE_OPCODE_LBR_SLOT;
         }
@@ -5980,7 +5062,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "LDV")
     {
         if (assInput.numberOfParameters != 2)
-            return ERROR_REGAND16;
+            return ASS_ERROR_REGAND16;
 
         ret = getRegisterNumber(assInput, &registerNumber, b7, allowX);
         if (ret != 1)
@@ -5999,10 +5081,10 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             if (assInput.numberOfParameters != 3)
-                return ERROR_REGAND16;
+                return ASS_ERROR_REGAND16;
 
             ret = getSlot(assInput, b4);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             assInput.parameterValue[0] = assInput.parameterValue[1];
             assInput.parameterType[0] = assInput.parameterType[1];
@@ -6028,7 +5110,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         else
         {
             if (assInput.numberOfParameters != 2)
-                return ERROR_REGAND16;
+                return ASS_ERROR_REGAND16;
 
             ret = getRegisterNumber(assInput, &registerNumber, b7, allowX);
             if (ret != 1)
@@ -6050,10 +5132,10 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         if (assInput.parameterType[0] == ASS_SLOT)
         {
             if (assInput.numberOfParameters != 3)
-                return ERROR_REGAND16;
+                return ASS_ERROR_REGAND16;
 
             ret = getSlot(assInput, b4);
-            if (ret > ERROR_START)  return ret;
+            if (ret > ASS_ERROR_START)  return ret;
 
             assInput.parameterValue[0] = assInput.parameterValue[1];
             assInput.parameterType[0] = assInput.parameterType[1];
@@ -6079,7 +5161,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         else
         {
             if (assInput.numberOfParameters != 2)
-                return ERROR_REGAND16;
+                return ASS_ERROR_REGAND16;
 
             ret = getRegisterNumber(assInput, &registerNumber, b7, allowX);
             if (ret != 1)
@@ -6099,7 +5181,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "LDA")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x40 | registerNumber;
@@ -6113,7 +5195,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "LDN")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x00 | registerNumber;
@@ -6122,110 +5204,110 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "LDX") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xf0; 
         return 1; 
     }
     if (assInput.command == "LDXA") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x72; 
         return 1; 
     }
     if (assInput.command == "LSDF") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xcf; 
         return 1; 
     }
     if (assInput.command == "LSIE") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xcc; 
         return 1; 
     }
     if (assInput.command == "LSKP") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc8; 
         return MEM_TYPE_OPCODE_LSKP; 
     }
     if (assInput.command == "NLBR") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc8; 
         return 1; 
     }
     if (assInput.command == "LSNF") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc7; 
         return 1; 
     }
     if (assInput.command == "LSNQ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc5; 
         return 1; 
     }
     if (assInput.command == "LSNZ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc6; 
         return 1; 
     }
     if (assInput.command == "LSQ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xcd; 
         return 1; 
     }
     if (assInput.command == "LSZ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xce; 
         return 1; 
     }
     if (assInput.command == "MARK") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x79; 
         return 1; 
     }
     if (assInput.command == "NOP") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xc4; 
         return 1; 
     }
     if (assInput.command == "OR") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xf1; 
         return 1; 
     }
@@ -6237,7 +5319,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "OUT")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         int lowestOutValue = 1;
         if (cpuType_ <= CPU1801)
@@ -6246,7 +5328,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         if (assInput.parameterType[0] == ASS_HEX_VALUE)
         {
             if (assInput.parameterValue[0] < lowestOutValue || assInput.parameterValue[0] > 7)
-                return ERROR_IO;
+                return ASS_ERROR_IO;
 
             *b1 = 0x60 | (assInput.parameterValue[0] & 0x7); 
             return 1;
@@ -6257,12 +5339,12 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
             *b7 = 0xf0;
             return 1;
         }
-        return ERROR_IO;
+        return ASS_ERROR_IO;
     }
     if (assInput.command == "PHI")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0xb0 | registerNumber;
@@ -6271,7 +5353,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "PLO")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0xa0 | registerNumber;
@@ -6279,9 +5361,9 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "PNI")
     {
-        if (cpuType_ != SYSTEM00)  return ERROR_CPU_1801;
+        if (cpuType_ != SYSTEM00)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0xc0 | registerNumber;
@@ -6289,44 +5371,44 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "REQ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x7a; 
         return 1; 
     }
     if (assInput.command == "RET") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x70; 
         return 1; 
     }
     if (assInput.command == "SAV") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x78; 
         return 1; 
     }
     if (assInput.command == "SD") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xf5; 
         return 1; 
     }
     if (assInput.command == "SDB") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x75; 
         return 1; 
     }
     if (assInput.command == "SDBI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         *b1 = 0x7d;
         return getByte(assInput, b2, allowX);
     }
@@ -6338,7 +5420,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "SEP")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0xd0 | registerNumber;
@@ -6346,16 +5428,16 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "SEQ") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x7b; 
         return 1; 
     }
     if (assInput.command == "SEX")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0xe0 | registerNumber;
@@ -6363,83 +5445,83 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "SHL") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_TEMP_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_TEMP_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xfe; 
         return 1; 
     }
     if (assInput.command == "SHLC") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x7e; 
         return 1; 
     }
     if (assInput.command == "RSHL") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x7e; 
         return MEM_TYPE_OPCODE_RSHL; 
     }
     if (assInput.command == "SHR") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xf6; 
         return 1; 
     }
     if (assInput.command == "SHRC") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x76; 
         return 1; 
     }
     if (assInput.command == "RSHR") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x76; 
         return MEM_TYPE_OPCODE_RSHR; 
     }
     if (assInput.command == "NBR" || assInput.command == "NB") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x38; 
         return 1; 
     }
     if (assInput.command == "SKP") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0x38; 
         return MEM_TYPE_OPCODE_SKP; 
     }
     if (assInput.command == "SM") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xf7; 
         return 1; 
     }
     if (assInput.command == "SMB") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x77; 
         return 1; 
     }
     if (assInput.command == "SMBI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         *b1 = 0x7f;
         return getByte(assInput, b2, allowX);
     }
@@ -6451,7 +5533,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "STR")
     {
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
         *b1 = 0x50 | registerNumber;
@@ -6459,16 +5541,16 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "STXD") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0x73; 
         return 1; 
     }
     if (assInput.command == "XOR") 
     { 
         if (assInput.numberOfParameters > 0)
-            return ERROR_TEMP_PAR;
+            return ASS_ERROR_TEMP_PAR;
         *b1 = 0xf3; 
         return 1; 
     }
@@ -6481,125 +5563,125 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     {
         *b1 = 0x68;
         *b2 = 0;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "DTC")
     {
         *b1 = 0x68;
         *b2 = 0x1;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "SPM2")
     {
         *b1 = 0x68;
         *b2 = 0x2;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "SCM2")
     {
         *b1 = 0x68;
         *b2 = 0x3;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "SPM1")
     {
         *b1 = 0x68;
         *b2 = 0x4;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "SCM1")
     {
         *b1 = 0x68;
         *b2 = 0x5;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "LDC")
     {
         *b1 = 0x68;
         *b2 = 0x6;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "STM")
     {
         *b1 = 0x68;
         *b2 = 0x7;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "GEC")
     {
         *b1 = 0x68;
         *b2 = 0x8;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "ETQ")
     {
         *b1 = 0x68;
         *b2 = 0x9;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "XIE")
     {
         *b1 = 0x68;
         *b2 = 0xa;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "XID")
     {
         *b1 = 0x68;
         *b2 = 0xb;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "CIE")
     {
         *b1 = 0x68;
         *b2 = 0xc;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "CID")
     {
         *b1 = 0x68;
         *b2 = 0xd;
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
         return 2;
     }
     if (assInput.command == "DBNZ")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         if (assInput.numberOfParameters > 2)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret = getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x20 | registerNumber;
@@ -6607,11 +5689,11 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "BCI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x3e;
@@ -6619,11 +5701,11 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "BXI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x3f;
@@ -6631,14 +5713,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "RLXA")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x60 | registerNumber;
@@ -6646,39 +5728,39 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "DADC")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
         *b1 = 0x68;
         *b2 = 0x74;
         return 2;
     }
     if (assInput.command == "DSAV")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
         *b1 = 0x68;
         *b2 = 0x76;
         return 2;
     }
     if (assInput.command == "DSMB")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
         *b1 = 0x68;
         *b2 = 0x77;
         return 2;
     }
     if (assInput.command == "DACI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x7c;
@@ -6686,12 +5768,12 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "DSBI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x7f;
@@ -6699,14 +5781,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "SCAL")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 2)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x80 | registerNumber;
@@ -6714,14 +5796,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "SRET")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0x90 | registerNumber;
@@ -6729,14 +5811,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "RSXD")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xa0 | registerNumber;
@@ -6744,14 +5826,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "RNX")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 1)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xb0 | registerNumber;
@@ -6759,14 +5841,14 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "RLDI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 2)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret =  getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xc0 | registerNumber;
@@ -6774,31 +5856,31 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "RLDL") 
     { 
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
 
         if (assInput.numberOfParameters > 2)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         ret = getRegisterNumber(assInput, &registerNumber, b7, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xc0 | registerNumber; 
 
         ret =  getWordPar2(assInput, b3, b4, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         return MEM_TYPE_OPCODE_RLDL; 
     }
     if (assInput.command == "DADD")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         *b1 = 0x68;
         *b2 = 0xf4;
@@ -6806,12 +5888,12 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "DSM")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
 
         *b1 = 0x68;
         *b2 = 0xf7;
@@ -6819,12 +5901,12 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "DADI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xfc;
@@ -6832,12 +5914,12 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     }
     if (assInput.command == "DSMI")
     {
-        if (cpuType_ <= CPU1801)  return ERROR_CPU_1801;
-        if (cpuType_ == CPU1802)  return ERROR_CPU_1802;
-        if (cpuType_ == CPU1804)  return ERROR_CPU_1804;
+        if (cpuType_ <= CPU1801)  return ASS_ERROR_CPU_1801;
+        if (cpuType_ == CPU1802)  return ASS_ERROR_CPU_1802;
+        if (cpuType_ == CPU1804)  return ASS_ERROR_CPU_1804;
 
         ret = getByte(assInput, b3, allowX);
-        if (ret > ERROR_START)  return ret;
+        if (ret > ASS_ERROR_START)  return ret;
 
         *b1 = 0x68;
         *b2 = 0xff;
@@ -6846,7 +5928,7 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
     if (assInput.command == "RETURN")
     {
         if (assInput.numberOfParameters > 0)
-            return ERROR_PAR;
+            return ASS_ERROR_PAR;
         *b1 = 0xd5;
         return 1;
     }
@@ -6855,18 +5937,18 @@ int DebugWindow::assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* 
         *b1 = 0xd4;
         return getWord(assInput, b2, b3, allowX);
     }
-    return ERROR_INST;
+    return ASS_ERROR_INST;
 }
 
 int DebugWindow::getByte(AssInput assInput, Byte* b2, bool allowX)
 {
     if (assInput.numberOfParameters > 1)
-        return ERROR_PAR;
+        return ASS_ERROR_PAR;
 
     if (assInput.parameterType[0] == ASS_HEX_VALUE)
     {
         if (assInput.parameterValue[0] < 0 || assInput.parameterValue[0] > 0xff)
-            return ERROR_8BIT;
+            return ASS_ERROR_8BIT;
 
         *b2 = assInput.parameterValue[0];
         return 2;
@@ -6875,34 +5957,34 @@ int DebugWindow::getByte(AssInput assInput, Byte* b2, bool allowX)
     {
         return 1;
     }
-    return ERROR_8BIT;
+    return ASS_ERROR_8BIT;
 }
 
 int DebugWindow::getSlot(AssInput assInput, Byte* b2)
 {
     if (assInput.numberOfParameters > 3)
-        return ERROR_PAR;
+        return ASS_ERROR_PAR;
 
     if (assInput.parameterType[0] == ASS_SLOT)
     {
         if (assInput.parameterValue[0] < 0 || assInput.parameterValue[0] > 0xff)
-            return ERROR_8BIT;
+            return ASS_ERROR_8BIT;
 
         *b2 = assInput.parameterValue[0];
         return 2;
     }
-    return ERROR_8BIT;
+    return ASS_ERROR_8BIT;
 }
 
 int DebugWindow::getWord(AssInput assInput, Byte* b2, Byte* b3, bool allowX)
 {
     if (assInput.numberOfParameters > 1)
-        return ERROR_PAR;
+        return ASS_ERROR_PAR;
 
     if (assInput.parameterType[0] == ASS_HEX_VALUE)
     {
         if (assInput.parameterValue[0] < 0 || assInput.parameterValue[0] > 0xffff)
-            return ERROR_16BIT;
+            return ASS_ERROR_16BIT;
 
         *b2 = assInput.parameterValue[0] >> 8;
         *b3 = assInput.parameterValue[0] & 0xff;
@@ -6912,18 +5994,18 @@ int DebugWindow::getWord(AssInput assInput, Byte* b2, Byte* b3, bool allowX)
     {
         return 1;
     }
-    return ERROR_8BIT;
+    return ASS_ERROR_8BIT;
 }
 
 int DebugWindow::getWordPar2(AssInput assInput, Byte* b3, Byte* b4, bool allowX)
 {
     if (assInput.numberOfParameters > 2)
-        return ERROR_PAR;
+        return ASS_ERROR_PAR;
 
     if (assInput.parameterType[1] == ASS_HEX_VALUE)
     {
         if (assInput.parameterValue[1] < 0 || assInput.parameterValue[1] > 0xffff)
-            return ERROR_16BIT;
+            return ASS_ERROR_16BIT;
 
         *b3 = assInput.parameterValue[1] >> 8;
         *b4 = assInput.parameterValue[1] & 0xff;
@@ -6933,7 +6015,7 @@ int DebugWindow::getWordPar2(AssInput assInput, Byte* b3, Byte* b4, bool allowX)
     {
         return 2;
     }
-    return ERROR_8BIT;
+    return ASS_ERROR_8BIT;
 }
 
 int DebugWindow::getRegisterNumber(AssInput assInput, long* registerNumber, Byte* b7, bool allowX)
@@ -6941,7 +6023,7 @@ int DebugWindow::getRegisterNumber(AssInput assInput, long* registerNumber, Byte
     if (assInput.parameterType[0] == ASS_HEX_VALUE)
     {
         if (assInput.parameterValue[0] < 0 || assInput.parameterValue[0] > 0xf)
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         *registerNumber = assInput.parameterValue[0];
         return 1;
     }
@@ -6956,7 +6038,7 @@ int DebugWindow::getRegisterNumber(AssInput assInput, long* registerNumber, Byte
         *b7 = 0xf0;
         return 1;
     }
-    return ERROR_REG;
+    return ASS_ERROR_REG;
 }
 
 int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
@@ -6966,7 +6048,17 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
         buffer.Left(6)== "[V0V1]" || buffer.Left(4)== "V0V1" || buffer.Left(6)== "[V2V3]" || buffer.Left(4)== "V2V3" ||
         buffer.Left(2)== "[I" || buffer.Left(3)== "V9]"|| buffer.Left(3)== "[I]" || buffer.Left(4)== "[>I]" ||
         buffer.Left(6)== "SWITCH" || buffer.Left(4)== "SWAP" || buffer.Left(2)== "ST" || buffer.Left(4)== "READ" ||
-        buffer.Left(2)== "DR" || buffer.Left(3)== "RAM" || buffer.Left(6)== "SETCOL" || buffer.Left(4)== "SKSP" || buffer.Left(4)== "SYNC")
+        buffer.Left(2)== "DR" || buffer.Left(3)== "RAM" || buffer.Left(6)== "SETCOL" || buffer.Left(4)== "SKSP" || buffer.Left(4)== "SYNC" ||
+        buffer.Left(3)== "TOS" || buffer.Left(3)== "NOS" ||
+        buffer.Left(3)== "EF1" || buffer.Left(3)== "EF2" || buffer.Left(3)== "EF3" || buffer.Left(4)== "DROP" ||
+        buffer.Left(5)== "[TOS]" || buffer.Left(5)== "[NOS]" || buffer.Left(5)== "[3OS]" ||
+        buffer.Left(4)== "[RP]" || buffer.Left(4)== "DROP" ||  buffer.Left(2)== "SW" || buffer.Left(2)== "R"|| buffer.Left(2)== "RE" || buffer.Left(2)== "RC" || buffer.Left(2)== "R2" ||
+        buffer.Left(5)== "FRAME" || buffer.Left(3)== "CLR" ||
+        buffer.Left(2)== "CS" ||
+        buffer.Left(2)== "VA" || buffer.Left(2)== "VB" || buffer.Left(2)== "VC" || buffer.Left(2)== "VD" || buffer.Left(2)== "VE" ||
+        buffer.Left(4)== "[VE]" ||
+        buffer.Left(2)== ">R" || buffer.Left(1)== "@"  || buffer.Left(1)== "!" || buffer.Left(2)== "C!" ||
+        buffer.Left(2)== "ON" || buffer.Left(3)== "OFF" || buffer.Left(4)== "SWAP")
     {
         *type = ASS_STRING;
         return 0;
@@ -6975,9 +6067,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Right(buffer.Len()-1);
         if (!buffer.ToLong(value, 16))
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         if (*value < 0 || *value > 15)
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         *type = CHIP8_VX;
         return 0;
     }
@@ -6985,9 +6077,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Right(buffer.Len()-1);
         if (!buffer.ToLong(value, 16))
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         if (*value < 0 || *value > 15)
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         *type = ASS_REG;
         return 0;
     }
@@ -6995,9 +6087,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Right(buffer.Len()-1);
         if (!buffer.ToLong(value, 16))
-            return ERROR_SLOT;
+            return ASS_ERROR_SLOT;
         if (*value < 0 || *value > 255)
-            return ERROR_SLOT;
+            return ASS_ERROR_SLOT;
         *type = ASS_SLOT;
         return 0;
     }
@@ -7005,9 +6097,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Mid(2, 1);
         if (!buffer.ToLong(value, 16))
-        return ERROR_REG;
+        return ASS_ERROR_REG;
         if (*value < 0 || *value > 15)
-        return ERROR_REG;
+        return ASS_ERROR_REG;
         *type = CHIP8_VX_MEM_1;
         return 0;
     }
@@ -7015,9 +6107,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Mid(2, 1);
         if (!buffer.ToLong(value, 16))
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         if (*value < 0 || *value > 15)
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         *type = CHIP8_VX_MEM;
         return 0;
     }
@@ -7025,9 +6117,9 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     {
         buffer = buffer.Mid(2, 1);
         if (!buffer.ToLong(value, 16))
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         if (*value < 0 || *value > 15)
-            return ERROR_REG;
+            return ASS_ERROR_REG;
         *type = AM_REG_MEM;
         return 0;
     }
@@ -7058,37 +6150,6 @@ int DebugWindow::translateChipParameter(wxString buffer, long* value, int* type)
     return 0;
 }
 
-int DebugWindow::getRegister(wxString buffer)
-{
-    if (buffer == "D")  return TREG_D;
-    if (buffer == "DF")  return TREG_DF;
-    if (buffer == "P")  return TREG_P;
-    if (buffer == "X")  return TREG_X;
-    if (buffer == "T")  return TREG_T;
-    if (buffer == "B")  return TREG_B;
-    if (buffer == "CH")  return TREG_CH;
-    if (buffer == "CN")  return TREG_CNTR;
-    if (buffer == "CNTR")  return TREG_CNTR;
-    if (buffer == "Q")  return TREG_Q;
-    if (buffer == "R0")  return TREG_R0;
-    if (buffer == "R1")  return TREG_R1;
-    if (buffer == "R2")  return TREG_R2;
-    if (buffer == "R3")  return TREG_R3;
-    if (buffer == "R4")  return TREG_R4;
-    if (buffer == "R5")  return TREG_R5;
-    if (buffer == "R6")  return TREG_R6;
-    if (buffer == "R7")  return TREG_R7;
-    if (buffer == "R8")  return TREG_R8;
-    if (buffer == "R9")  return TREG_R9;
-    if (buffer == "RA")  return TREG_RA;
-    if (buffer == "RB")  return TREG_RB;
-    if (buffer == "RC")  return TREG_RC;
-    if (buffer == "RD")  return TREG_RD;
-    if (buffer == "RE")  return TREG_RE;
-    if (buffer == "RF")  return TREG_RF;
-    return TREG_FAULT;
-}
-
 void DebugWindow::onDebugSaveDump(wxCommandEvent&WXUNUSED(event))
 {
 //    int num = 0;
@@ -7096,7 +6157,7 @@ void DebugWindow::onDebugSaveDump(wxCommandEvent&WXUNUSED(event))
     Byte value;
     Word startAddress = 0, endAddress;
     wxFile outputFile;
-    wxString fileName, memoryStr, number, strValue, line;
+    wxString fileName, memoryStr, strValue, line;
 
     endAddress = getAddressMask();
     
@@ -7158,6 +6219,11 @@ void DebugWindow::onDebugSaveDump(wxCommandEvent&WXUNUSED(event))
         case STUDIO_IV_COLOR:
             memoryStr = "Studio IV Color Ram";
             fileName = "studioivcolorramdump";
+        break;
+
+        case SCN2672_RAM:
+            memoryStr = "SCN2672 Video Ram";
+            fileName = "scn2672ramdump";
         break;
 
         case V_6845:
@@ -7332,6 +6398,8 @@ void DebugWindow::onDebugSaveDump(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::onDegubPauseButton(wxCommandEvent&WXUNUSED(event))
 {
+    if (!p_Main->computerAlive())
+        return;
     if (p_Computer->getSteps() < 0)
         p_Computer->setSteps(0);
     else
@@ -7341,6 +6409,8 @@ void DebugWindow::onDegubPauseButton(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::setPauseState()
 {
+    if (!p_Main->computerAlive())
+        return;
     if (p_Computer->getSteps() == 0)
     {
         XRCCTRL(*this, "DebugPauseButton", wxBitmapButton)->SetBitmapLabel(pauseOnBitmap);
@@ -7359,7 +6429,7 @@ void DebugWindow::setPauseState()
             XRCCTRL(*this, "DebugStepButton", wxBitmapButton)->Enable(false);
         }
     }
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void DebugWindow::onDegugStepButton(wxCommandEvent&WXUNUSED(event))
@@ -7369,23 +6439,24 @@ void DebugWindow::onDegugStepButton(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::onDebugRunButton(wxCommandEvent&WXUNUSED(event))
 {
+    if (p_Computer->consumeCt2425ResetOnRun())
+    {
+        p_Computer->resetCpu();
+        p_Computer->resetComputer();
+    }
+
     p_Computer->setSteps(-1);
     setPauseState();
 
     long runAddress = get16BitValue("DebugRunAddress");
     if (runAddress == -1)  return;
 
-    p_Computer->setScratchpadRegister(p_Computer->getProgramCounter(), runAddress);
+    p_Computer->setScratchpadRegister(p_Computer->getProgramCounter(), runAddress, NO_TREG_TRACE);
 }
 
 void DebugWindow::onRunAddress(wxCommandEvent&WXUNUSED(event))
 {
     get16BitValue("DebugRunAddress");
-}
-
-void DebugWindow::onBreakPointAddress(wxCommandEvent&WXUNUSED(event))
-{
-    get16BitValue("BreakPointAddress");
 }
 
 void DebugWindow::onTregValue(wxCommandEvent&WXUNUSED(event))
@@ -7402,7 +6473,7 @@ void DebugWindow::onNumberOfSteps(wxCommandEvent&WXUNUSED(event))
 
 void DebugWindow::SetDebugMode()
 {
-    if (trace_ || traceTrap_ || traceDma_ || traceInt_ || numberOfBreakPoints_ > 0 || numberOfTraps_ > 0 || numberOfTregs_ > 0)
+    if (trace_ || traceDma_ || traceInt_ || traceSync_ || numberOfBreakPointsAndTraps_ > 0)
         updateDebugMenu(true);
     else
         updateDebugMenu(false);
@@ -7420,7 +6491,7 @@ void DebugWindow::onLog(wxCommandEvent& WXUNUSED(event))
 {
 //    wxSetWorkingDirectory (workingDir_);
 //    int num = 0;
-    wxString fileName, number;
+    wxString fileName;
 
     fileName = wxFileSelector( "Select the log file to save",
                                debugDir_, "trace.log",
@@ -7460,6 +6531,10 @@ void DebugWindow::onDebugDisChip8(wxCommandEvent& WXUNUSED(event))
 void DebugWindow::onClear(wxCommandEvent& WXUNUSED(event))
 {
     traceWindowPointer->Clear();
+
+    wxCriticalSectionLocker locker(traceBackCriticalSection_);
+    traceBackIndex_ = 0;
+    traceBackCount_ = 0;
 }
 
 void DebugWindow::onTrace(wxCommandEvent& WXUNUSED(event))
@@ -7473,9 +6548,33 @@ void DebugWindow::onTrace(wxCommandEvent& WXUNUSED(event))
     SetDebugMode();
 }
 
+void DebugWindow::onTraceBack(wxCommandEvent& WXUNUSED(event))
+{
+    traceBack_ = !traceBack_;
+    if (computerRunning_)
+        p_Computer->setTraceBackStatus(traceBack_);
+}
+
 void DebugWindow::onTraceDma(wxCommandEvent& WXUNUSED(event))
 {
-    traceDma_ = !traceDma_;
+    if (traceDma_)
+    {
+        XRCCTRL(*this, "DmaButton", wxToggleButton)->SetValue(true);
+        XRCCTRL(*this, "DmaButton", wxToggleButton)->SetLabel("D-MT");
+        traceDma_ = false;
+        traceDmaMt_ = true;
+    }
+    else
+    {
+        if (traceDmaMt_)
+        {
+            XRCCTRL(*this, "DmaButton", wxToggleButton)->SetLabel("DMA");
+            traceDma_ = false;
+            traceDmaMt_ = false;
+        }
+        else
+            traceDma_ = true;
+    }
     if (computerRunning_)
     {
         p_Computer->setDmaTraceStatus(traceDma_);
@@ -7495,6 +6594,17 @@ void DebugWindow::onTraceInt(wxCommandEvent& WXUNUSED(event))
     SetDebugMode();
 }
 
+void DebugWindow::onTraceSync(wxCommandEvent& WXUNUSED(event))
+{
+    traceSync_ = !traceSync_;
+    if (computerRunning_)
+    {
+//        p_Computer->setSyncTraceStatus(traceSync_);
+        enableDebugGui(true);
+    }
+    SetDebugMode();
+}
+
 void DebugWindow::onChip8TraceInt(wxCommandEvent& WXUNUSED(event))
 {
     traceChip8Int_ = !traceChip8Int_;
@@ -7508,19 +6618,23 @@ void DebugWindow::onChip8TraceInt(wxCommandEvent& WXUNUSED(event))
 
 void DebugWindow::onTraceTrap(wxCommandEvent& WXUNUSED(event))
 {
-    traceTrap_ = !traceTrap_;
-    if (traceTrap_)
+    breakTrap_ = !breakTrap_;
+/*    if (!breakTrap_)
     {
         XRCCTRL(*this, "TrapWindowText", wxStaticText)->SetLabel("Instr. Trace:");
-        XRCCTRL(*this, "TrapSet", wxButton)->SetLabel("Instr. Trace:");
+        XRCCTRL(*this, "TrapSet", wxButton)->SetLabel("Instr. Trace");
+        XRCCTRL(*this, "MemWindowText", wxStaticText)->SetLabel("Mem. Trace:");
+        XRCCTRL(*this, "MemSet", wxButton)->SetLabel("Mem. Trace");
     }
     else
     {
-        XRCCTRL(*this, "TrapWindowText", wxStaticText)->SetLabel("Instr. Traps:");
-        XRCCTRL(*this, "TrapSet", wxButton)->SetLabel("Instr. Trap:");
+        XRCCTRL(*this, "TrapWindowText", wxStaticText)->SetLabel("Instr Traps:");
+        XRCCTRL(*this, "TrapSet", wxButton)->SetLabel("Instr. Trap");
+        XRCCTRL(*this, "MemWindowText", wxStaticText)->SetLabel("Mem. Traps:");
+        XRCCTRL(*this, "MemSet", wxButton)->SetLabel("Mem. Trap");
     }
     enableDebugGui(true);
-    SetDebugMode();
+    SetDebugMode();*/
 }
 
 void DebugWindow::onInt(wxCommandEvent& WXUNUSED(event))
@@ -7533,360 +6647,12 @@ void DebugWindow::onReset(wxCommandEvent& WXUNUSED(event))
     p_Computer->onReset();
 }
 
-void DebugWindow::onBreakPointSet(wxCommandEvent&WXUNUSED(event))
-{
-    if (numberOfBreakPoints_ == 64)
-    {
-        (void)wxMessageBox( "Maximum number of Break Points set\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        return;
-    }
-
-    long breakPointAddress = get16BitValue("BreakPointAddress");
-    if (breakPointAddress == -1)
-    {
-        (void)wxMessageBox( "No Break Point value specified\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        return;
-    }
-
-    breakPoints_[numberOfBreakPoints_] = breakPointAddress;
-    breakPointsSelected_[numberOfBreakPoints_] = true;
-    addBreakPoint();
-    SetDebugMode();
-}
-
-void DebugWindow::onTregSet(wxCommandEvent&WXUNUSED(event))
-{
-    wxString printBuffer, strValue;
-
-    char reg = XRCCTRL(*this,"TregRegister",wxChoice)->GetCurrentSelection();
-
-    if ((reg >= TREG_D) && (reg <= TREG_RF))
-    {
-        long tregValue = get16BitValue("TregValue");
-        if (tregValue == -1)
-        {
-            (void)wxMessageBox( "No Register Value value specified\n",
-                                        "Emma 02", wxICON_ERROR | wxOK );
-            return;
-        }
-
-        if (numberOfTregs_ == 64)
-        {
-            (void)wxMessageBox( "Maximum number of Register Traps set\n",
-                                        "Emma 02", wxICON_ERROR | wxOK );
-            return;
-        }
-
-        if ((reg >= TREG_R0) && (reg <= TREG_RF))
-        {
-            if (tregValue > 0xffff)
-            {
-                (void)wxMessageBox( "Please specify value of 16 bit max\n",
-                                            "Emma 02", wxICON_ERROR | wxOK );
-                return;
-            }
-        }
-        else
-        {
-            if (reg <= TREG_T)
-            {
-                if (tregValue > 0xff)
-                {
-                    (void)wxMessageBox( "Please specify value of 8 bit max\n",
-                                                "Emma 02", wxICON_ERROR | wxOK );
-                    return;
-                }
-            }
-            else
-            {
-                if (tregValue > 1)
-                {
-                    (void)wxMessageBox( "Please specify value of 0 or 1\n",
-                                                "Emma 02", wxICON_ERROR | wxOK );
-                    return;
-                }
-            }
-        }
-
-        tregs_[numberOfTregs_][0] = reg;
-        tregs_[numberOfTregs_][1] = tregValue;
-        tregsSelected_[numberOfTregs_] = true;
-        addTreg();
-        SetDebugMode();
-    }
-    else
-    {
-        (void)wxMessageBox( "No register specified\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-    }
-
-}
-
-void DebugWindow::onTrapCommand(wxCommandEvent&event)
-{
-    int command = event.GetSelection();
-    wxString value = XRCCTRL(*this, "TrapValue", wxTextCtrl)->GetValue();
-
-    if (opCode2[command] == 0x30)
-    {
-        XRCCTRL(*this, "TrapValue", wxTextCtrl)->Enable(numberOfBytes[command] > 1);
-        if (numberOfBytes[command] == 2)
-        {
-            XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetMaxLength(2);
-            if (value != "")
-                XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetValue(value.Right(2));
-        }
-        if (numberOfBytes[command] == 3)
-            XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetMaxLength(4);
-    }
-    else
-    {
-        XRCCTRL(*this, "TrapValue", wxTextCtrl)->Enable(numberOfBytes[command] > 2);
-        if (numberOfBytes[command] == 3)
-        {
-            XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetMaxLength(2);
-            if (value != "")
-                XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetValue(value.Right(2));
-        }
-        if (numberOfBytes[command] == 4)
-            XRCCTRL(*this, "TrapValue", wxTextCtrl)->SetMaxLength(4);
-    }
-
-    XRCCTRL(*this, "TrapRegister", wxChoice)->Enable(useRegister[command]);
-}
-
-void DebugWindow::onTrapSet(wxCommandEvent&WXUNUSED(event))
-{
-    if (numberOfTraps_ == 64)
-    {
-        (void)wxMessageBox( "Maximum number of Command Traps set\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        return;
-    }
-
-    int command = XRCCTRL(*this,"TrapCommand",wxChoice)->GetCurrentSelection();
-    wxString strValue = XRCCTRL(*this,"TrapValue",wxTextCtrl)->GetValue(), errorCode;
-    long trapValue;
-
-    if ((command >= 0) && (command <= 118))
-    {
-        traps_[numberOfTraps_][7] = 0xff;
-        traps_[numberOfTraps_][0] = numberOfBytes[command];
-        traps_[numberOfTraps_][1] = opCode[command];
-        traps_[numberOfTraps_][8] = macro[command];
-
-        if (opCode[command] == 0x68)
-        {
-            if (cpuType_ >= minCpuType[command])
-            {
-                traps_[numberOfTraps_][2] = opCode2[command];
-                if (useRegister[command])
-                {
-                    int registerValue = XRCCTRL(*this,"TrapRegister",wxChoice)->GetCurrentSelection()-1;
-                    if ((registerValue >= 0) && (registerValue <= 0xf))
-                    {
-                        traps_[numberOfTraps_][2] |= registerValue;
-                    }
-                    else
-                    {
-                        traps_[numberOfTraps_][7] = 0xf0;
-                    }
-                }
-                if (traps_[numberOfTraps_][0] == 3)
-                {
-                    strValue = strValue.MakeUpper();
-                    if (strValue == "X")
-                    {
-                        traps_[numberOfTraps_][0] = 2;
-                    }
-                    else
-                    {
-                        if (!strValue.ToLong(&trapValue, 16))
-                        {
-                            (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                                        "Emma 02", wxICON_ERROR | wxOK );
-                            return;
-                        }
-                        if (trapValue > 0xff)
-                        {
-                            (void)wxMessageBox( "Please specify value of 8 bit max\n",
-                                                        "Emma 02", wxICON_ERROR | wxOK );
-                            return;
-                        }
-                        else
-                        {
-                            traps_[numberOfTraps_][3] = trapValue;
-                        }
-                    }
-                }
-                if (traps_[numberOfTraps_][0] == 4)
-                {
-                    strValue = strValue.MakeUpper();
-                    if (strValue == "X")
-                    {
-                        traps_[numberOfTraps_][0] = 2;
-                    }
-                    else
-                    {
-                        if (!strValue.ToLong(&trapValue, 16))
-                        {
-                            (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                                        "Emma 02", wxICON_ERROR | wxOK );
-                            return;
-                        }
-                        if (trapValue > 0xffff)
-                        {
-                            (void)wxMessageBox( "Please specify value of 16 bit max\n",
-                                                        "Emma 02", wxICON_ERROR | wxOK );
-                            return;
-                        }
-                        else
-                        {
-                            traps_[numberOfTraps_][3] = (trapValue >> 8) & 0xff;
-                            traps_[numberOfTraps_][4] = trapValue & 0xff;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (cpuType_ <= CPU1801)
-                    errorCode = "Not supported on CDP1801\n";
-                if (cpuType_ == CPU1802)
-                    errorCode = "Not supported on CDP1802\n";
-                if (cpuType_ == CPU1804)
-                    errorCode = "Not supported on CDP1804\n";
-                (void)wxMessageBox( errorCode,
-                                            "Emma 02", wxICON_ERROR | wxOK );
-                return;
-            }
-        }
-        else
-        {
-            if (cpuType_ < minCpuType[command])
-            {
-                errorCode = "Not supported on CDP1801\n";
-                (void)wxMessageBox( errorCode,
-                                   "Emma 02", wxICON_ERROR | wxOK );
-                return;
-            }
-            
-            if (useRegister[command])
-            {
-                int registerValue = XRCCTRL(*this,"TrapRegister",wxChoice)->GetCurrentSelection()-1;
-                if ((registerValue >= 0) && (registerValue <= 0xf))
-                {
-                    traps_[numberOfTraps_][1] |= registerValue;
-                }
-                else
-                {
-                    traps_[numberOfTraps_][7] = 0xf0;
-                }
-            }
-            if (opCode[command] == 0x61 || opCode[command] == 0x69)
-            {
-                strValue = strValue.MakeUpper();
-                traps_[numberOfTraps_][0] = 1;
-                if (strValue == "X")
-                {
-                    traps_[numberOfTraps_][7] = 0xf8;
-                }
-                else
-                {
-                    if (!strValue.ToLong(&trapValue))
-                    {
-                        (void)wxMessageBox( "Please specify value 0 to 7\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                    if ((trapValue >= 0) && (trapValue <= 7))
-                    {
-                        traps_[numberOfTraps_][1] = traps_[numberOfTraps_][1] + trapValue - 1;
-                    }
-                    else
-                    {
-                        (void)wxMessageBox( "Please specify value 0 to 7\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                }
-            }
-            if (traps_[numberOfTraps_][0] == 2)
-            {
-                strValue = strValue.MakeUpper();
-                if (strValue == "X")
-                {
-                    traps_[numberOfTraps_][0] = 1;
-                }
-                else
-                {
-                    if (!strValue.ToLong(&trapValue, 16))
-                    {
-                        (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                    if (trapValue > 0xff)
-                    {
-                        (void)wxMessageBox( "Please specify value of 8 bit max\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                    else
-                    {
-                        traps_[numberOfTraps_][2] = trapValue;
-                    }
-                }
-            }
-            if (traps_[numberOfTraps_][0] == 3)
-            {
-                strValue = strValue.MakeUpper();
-                if (strValue == "X")
-                {
-                    traps_[numberOfTraps_][0] = 1;
-                }
-                else
-                {
-                    if (!strValue.ToLong(&trapValue, 16))
-                    {
-                        (void)wxMessageBox( "Please specify value in hexadecimal\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                    if (trapValue > 0xffff)
-                    {
-                        (void)wxMessageBox( "Please specify value of 16 bit max\n",
-                                                    "Emma 02", wxICON_ERROR | wxOK );
-                        return;
-                    }
-                    else
-                    {
-                        traps_[numberOfTraps_][2] = (trapValue >> 8) & 0xff;
-                        traps_[numberOfTraps_][3] = trapValue & 0xff;
-                    }
-                }
-            }
-        }
-    }
-    else
-    {
-        (void)wxMessageBox( "No command specified\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        return;
-    }
-    trapsSelected_[numberOfTraps_] = true;
-    addTrap();
-    SetDebugMode();
-}
-
 void DebugWindow::D(wxCommandEvent&WXUNUSED(event))
 {
     long value = get8BitValue("D");
     if (value == -1)  return;
 
-    p_Computer->setAccumulator(value);
+    p_Computer->setAccumulator(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::P(wxCommandEvent&WXUNUSED(event))
@@ -7894,8 +6660,7 @@ void DebugWindow::P(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("P");
     if (value == -1)  return;
 
-
-    p_Computer->setProgramCounter(value);
+    p_Computer->setProgramCounter(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::X(wxCommandEvent&WXUNUSED(event))
@@ -7903,7 +6668,7 @@ void DebugWindow::X(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("X");
     if (value == -1)  return;
 
-    p_Computer->setDataPointer(value);
+    p_Computer->setDataPointer(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::T(wxCommandEvent&WXUNUSED(event))
@@ -7911,7 +6676,7 @@ void DebugWindow::T(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("T");
     if (value == -1)  return;
 
-    p_Computer->setRegisterT(value);
+    p_Computer->setRegisterT(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::B(wxCommandEvent&WXUNUSED(event))
@@ -7919,7 +6684,7 @@ void DebugWindow::B(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("B");
     if (value == -1)  return;
     
-    p_Computer->setRegisterB(value);
+    p_Computer->setRegisterB(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::CH(wxCommandEvent&WXUNUSED(event))
@@ -7927,7 +6692,7 @@ void DebugWindow::CH(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("CH");
     if (value == -1)  return;
     
-    p_Computer->setCounterJamValue(value);
+    p_Computer->setCounterJamValue(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::CNTR(wxCommandEvent&WXUNUSED(event))
@@ -7935,7 +6700,7 @@ void DebugWindow::CNTR(wxCommandEvent&WXUNUSED(event))
     long value = get8BitValue("CNTR");
     if (value == -1)  return;
     
-    p_Computer->setCounterTimer(value);
+    p_Computer->setCounterTimer(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::DF(wxCommandEvent&WXUNUSED(event))
@@ -7943,7 +6708,7 @@ void DebugWindow::DF(wxCommandEvent&WXUNUSED(event))
     long value = getBitValue("DF");
     if (value == -1)  return;
 
-    p_Computer->setDataFlag(value);
+    p_Computer->setDataFlag(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::Q(wxCommandEvent&WXUNUSED(event))
@@ -7951,7 +6716,7 @@ void DebugWindow::Q(wxCommandEvent&WXUNUSED(event))
     long value = getBitValue("Q");
     if (value == -1)  return;
 
-    p_Computer->setFlipFlopQ(value);
+    p_Computer->setFlipFlopQ(value, NO_TREG_TRACE);
 }
 
 void DebugWindow::IE(wxCommandEvent&WXUNUSED(event))
@@ -8017,7 +6782,7 @@ void DebugWindow::chip8I(wxCommandEvent&WXUNUSED(event))
         p_Computer->writeMemDebug(0x27f7, value&0xff, false);
     }
     else
-        p_Computer->setScratchpadRegister(CHIP8_I, value);
+        p_Computer->setScratchpadRegister(CHIP8_I, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::Vx(wxCommandEvent&event)
@@ -8029,7 +6794,20 @@ void DebugWindow::Vx(wxCommandEvent&event)
     wxString buttonNumber = buttonName.Last();
     long number;
     if (buttonNumber.ToLong(&number, 16))
-        p_Computer->writeMemDebug(p_Computer->getChip8baseVar() + number, value, false);
+    {
+        if (pseudoType_ == "PTC")
+        {
+            // PTC: 16-bit big-endian, consecutive from BASE (VA=+0, VB=+2, VC=+4, VD=+6, VE=+8)
+            if (number >= 0xA && number <= 0xE)
+            {
+                Word addr = p_Computer->getChip8baseVar() + (number - 0xA) * 2;
+                p_Computer->writeMemDebug(addr, (value >> 8) & 0xFF, false);
+                p_Computer->writeMemDebug(addr + 1, value & 0xFF, false);
+            }
+        }
+        else
+            p_Computer->writeMemDebug(p_Computer->getChip8baseVar() + number, value, false);
+    }
 }
 
 void DebugWindow::R0(wxCommandEvent&WXUNUSED(event))
@@ -8037,7 +6815,7 @@ void DebugWindow::R0(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R0");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(0, value);
+    p_Computer->setScratchpadRegister(0, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R1(wxCommandEvent&WXUNUSED(event))
@@ -8045,7 +6823,7 @@ void DebugWindow::R1(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R1");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(1, value);
+    p_Computer->setScratchpadRegister(1, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R2(wxCommandEvent&WXUNUSED(event))
@@ -8053,7 +6831,7 @@ void DebugWindow::R2(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R2");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(2, value);
+    p_Computer->setScratchpadRegister(2, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R3(wxCommandEvent&WXUNUSED(event))
@@ -8061,7 +6839,7 @@ void DebugWindow::R3(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R3");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(3, value);
+    p_Computer->setScratchpadRegister(3, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R4(wxCommandEvent&WXUNUSED(event))
@@ -8069,7 +6847,7 @@ void DebugWindow::R4(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R4");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(4, value);
+    p_Computer->setScratchpadRegister(4, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R5(wxCommandEvent&WXUNUSED(event))
@@ -8077,7 +6855,7 @@ void DebugWindow::R5(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R5");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(5, value);
+    p_Computer->setScratchpadRegister(5, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R6(wxCommandEvent&WXUNUSED(event))
@@ -8085,7 +6863,7 @@ void DebugWindow::R6(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R6");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(6, value);
+    p_Computer->setScratchpadRegister(6, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R7(wxCommandEvent&WXUNUSED(event))
@@ -8093,7 +6871,7 @@ void DebugWindow::R7(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R7");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(7, value);
+    p_Computer->setScratchpadRegister(7, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R8(wxCommandEvent&WXUNUSED(event))
@@ -8101,7 +6879,7 @@ void DebugWindow::R8(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R8");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(8, value);
+    p_Computer->setScratchpadRegister(8, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::R9(wxCommandEvent&WXUNUSED(event))
@@ -8109,7 +6887,7 @@ void DebugWindow::R9(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R9");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(9, value);
+    p_Computer->setScratchpadRegister(9, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RA(wxCommandEvent&WXUNUSED(event))
@@ -8117,7 +6895,7 @@ void DebugWindow::RA(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R10");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(10, value);
+    p_Computer->setScratchpadRegister(10, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RB(wxCommandEvent&WXUNUSED(event))
@@ -8125,7 +6903,7 @@ void DebugWindow::RB(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R11");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(11, value);
+    p_Computer->setScratchpadRegister(11, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RC(wxCommandEvent&WXUNUSED(event))
@@ -8133,7 +6911,7 @@ void DebugWindow::RC(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R12");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(12, value);
+    p_Computer->setScratchpadRegister(12, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RD(wxCommandEvent&WXUNUSED(event))
@@ -8141,7 +6919,7 @@ void DebugWindow::RD(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R13");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(13, value);
+    p_Computer->setScratchpadRegister(13, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RE(wxCommandEvent&WXUNUSED(event))
@@ -8149,7 +6927,7 @@ void DebugWindow::RE(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R14");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(14, value);
+    p_Computer->setScratchpadRegister(14, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::RF(wxCommandEvent&WXUNUSED(event))
@@ -8157,7 +6935,7 @@ void DebugWindow::RF(wxCommandEvent&WXUNUSED(event))
     long value = get16BitValue("R15");
     if (value == -1)  return;
 
-    p_Computer->setScratchpadRegister(15, value);
+    p_Computer->setScratchpadRegister(15, value, NO_TREG_TRACE);
 }
 
 void DebugWindow::O1(wxCommandEvent&WXUNUSED(event))
@@ -8264,15 +7042,15 @@ void DebugWindow::onProtectedMode(wxCommandEvent&event)
 
 void DebugWindow::onDebugDisplayPageSpinUp(wxSpinEvent&WXUNUSED(event))
 {
-    debugDisplayPageSpinUp();
+    debugDisplayPageSpinUp(0x100);
 }
 
-void DebugWindow::debugDisplayPageSpinUp()
+void DebugWindow::debugDisplayPageSpinUp(Word offset)
 {
     long address = get16BitValue("DebugDisplayPage");
     if (address == -1)  return;
 
-    address += 0x100;
+    address += offset;
 
     Word ramMask = getAddressMask();
 
@@ -8294,10 +7072,14 @@ void DebugWindow::debugDisplayPageSpinUp()
 
 void DebugWindow::onDebugDisplayPageSpinDown(wxSpinEvent&WXUNUSED(event))
 {
+    onDebugDisplayPageSpinDown(0x100);
+}
+void DebugWindow::onDebugDisplayPageSpinDown(Word offset)
+{
     long address = get16BitValue("DebugDisplayPage");
     if (address == -1)  return;
 
-    address -= 0x100;
+    address -= offset;
 
     Word ramMask = getAddressMask();
 
@@ -8325,29 +7107,17 @@ void DebugWindow::directAss()
     int bitmapWidth = assWidth_;
     uint64_t executed;
     
-    wxFont* exactFont;
-    wxFont* exactFontBold;
-#if defined(__WXMAC__)
-    exactFont = new wxFont(fontSize_+2, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-    exactFontBold = new wxFont(fontSize_+2, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD );
-#else
-    exactFont = new wxFont(fontSize_+1, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-    exactFontBold = new wxFont(fontSize_+1, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD );
-#endif
+    wxFont* exactFont = new wxFont(debuggerFontPointSize_, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+    wxFont* exactFontBold = new wxFont(debuggerFontPointSize_, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD );
     
-    int numberOfDebugLines = numberOfDebugLines_;
+    int paneOffset = (selectedTab_ == PROFILERTAB) ? windowInfo.profilerOffset : windowInfo.assemblerOffset;
+    int numberOfDebugLines = debugAreaLines(paneOffset);
     
     switch (selectedTab_)
     {
-        case DIRECTASSTAB:
-            bitmapWidth = assWidth_;
-            dcAss.SelectObject(*assBmp);
-        break;
-            
         case PROFILERTAB:
             bitmapWidth = profilerWidth_;
             dcAss.SelectObject(*profilerBmp);
-            numberOfDebugLines -= PROFILER_OFFSET;
         break;
 
         default:
@@ -8362,7 +7132,7 @@ void DebugWindow::directAss()
     dcAss.SetPen(wxPen(guiBackGround_));
     dcAss.SetBrush(wxBrush(guiBackGround_));
     dcAss.SetTextBackground(guiBackGround_);
-    dcAss.DrawRectangle(0, 0, bitmapWidth, numberOfDebugLines*lineSpace_+4);
+    dcAss.DrawRectangle(0, 0, bitmapWidth, debugAreaHeight(paneOffset));
 
     if (selectedTab_ == DIRECTASSTAB)
     {
@@ -8460,7 +7230,7 @@ void DebugWindow::directAss()
         else
         {
             if (executed > 0)
-                executedStr = wxNumberFormatter::ToString((double)executed, 0);
+                executedStr = EMMA_NUMBER_STRING(executed, 0);
             numberOfSpaces = 26 - (int)executedStr.Len();
         }
 
@@ -8930,6 +7700,30 @@ void DebugWindow::directAss()
 
                 command = p_Computer->readMemDebug(address);
 
+                if (checkQuintupleCommand(command))
+                {
+                    line += 1;
+                    if (line == EDIT_ROW && selectedTab_ == DIRECTASSTAB)
+                    {
+                        dcAss.SetTextForeground(guiTextColour[GUI_COL_BLACK]);
+                        dcAss.SetFont(*exactFontBold);
+                        dirAssAddress_ = address;
+                        dcAss.DrawText(">", 1, 1+line*lineSpace_);
+                        dcAss.DrawText("<", bitmapWidth-9, 1+EDIT_ROW*lineSpace_);
+                        dcAss.SetTextForeground(guiTextColour[GUI_COL_STEEL]);
+                    }
+                    else
+                        dcAss.SetFont(*exactFont);
+                    if (line < numberOfDebugLines)
+                    {
+                        wxString opBytes2;
+                        opBytes2.Printf("%02X%02X",
+                            p_Computer->readMemDebug(address+3),
+                            p_Computer->readMemDebug(address+4));
+                        dcAss.DrawText(opBytes2, 57, 1+line*lineSpace_);
+                    }
+                }
+
                 if (!checkSingleCommand(command))
                     address+=2;
                 else
@@ -8941,6 +7735,32 @@ void DebugWindow::directAss()
                 if (checkQuadrupleCommand(command))
                     address+=2;
 
+                if (checkQuintupleCommand(command))
+                    address+=3;
+
+                address&=0xffff;
+            break;
+
+            case MEM_TYPE_PSEUDO_3:
+                if (line == EDIT_ROW && selectedTab_ == DIRECTASSTAB)
+                {
+                    dcAss.SetTextForeground(guiTextColour[GUI_COL_BLACK]);
+                    dcAss.SetFont(*exactFontBold);
+                    dirAssAddress_ = address - 3;
+                    dcAss.DrawText(">", 1, 1+line*lineSpace_);
+                    dcAss.DrawText("<", bitmapWidth-9, 1+EDIT_ROW*lineSpace_);
+                }
+                else
+                    dcAss.SetFont(*exactFont);
+                dcAss.SetTextForeground(guiTextColour[GUI_COL_STEEL]);
+                {
+                    wxString opBytes2;
+                    opBytes2.Printf("%02X%02X",
+                        p_Computer->readMemDebug(address),
+                        p_Computer->readMemDebug(address+1));
+                    dcAss.DrawText(opBytes2, 57, 1+line*lineSpace_);
+                }
+                address+=2;
                 address&=0xffff;
             break;
                 
@@ -9012,7 +7832,7 @@ void DebugWindow::directAss()
                     dcAss.DrawText(printBufferAddress, 1+charWidth_, 1+line*lineSpace_);
                     count = 0;
                     memType = p_Computer->readMemDataType(address, &executed);
-                    while (count < 4 && (memType == MEM_TYPE_UNDEFINED || memType == MEM_TYPE_DATA ||  memType == MEM_TYPE_TEXT || memType == MEM_TYPE_PSEUDO_2 || memType == MEM_TYPE_OPERAND))
+                    while (count < 4 && (memType == MEM_TYPE_UNDEFINED || memType == MEM_TYPE_DATA ||  memType == MEM_TYPE_TEXT || memType == MEM_TYPE_PSEUDO_2 || memType == MEM_TYPE_PSEUDO_3 || memType == MEM_TYPE_OPERAND))
                     {
                         printBufferOpcode.Printf("%02X", p_Computer->readMemDebug(address));
                         switch (memType)
@@ -9069,11 +7889,11 @@ void DebugWindow::directAss()
     switch (selectedTab_)
     {
         case DIRECTASSTAB:
-            XRCCTRL(*this, "AssBitmap", wxStaticBitmap)->SetBitmap(*assBmp);
+            XRCCTRL(*this, "AssBitmap", DebugBitmapView)->SetBitmap(*assBmp, wxSize(assWidth_, debugAreaHeight(windowInfo.assemblerOffset)));
         break;
 
         case PROFILERTAB:
-            XRCCTRL(*this, "ProfilerBitmap", wxStaticBitmap)->SetBitmap(*profilerBmp);
+            XRCCTRL(*this, "ProfilerBitmap", DebugBitmapView)->SetBitmap(*profilerBmp, wxSize(profilerWidth_, debugAreaHeight(windowInfo.profilerOffset)));
         break;
     }
     int range = XRCCTRL(*this,"AssRangeType",wxChoice)->GetCurrentSelection();
@@ -9183,146 +8003,14 @@ void DebugWindow::drawAssCharacter(Word address, int line, int count)
 
 }
 
-void DebugWindow::onAssEnter(wxCommandEvent&WXUNUSED(event))
+void DebugWindow::assemble1802Line(wxString& debugIn, Byte& b1, Byte& b2, Byte& b3, Byte& b4, Byte& b5, Byte& b6, Byte& b7, int& count, Byte& typeOpcode, Byte& typeOperand1, Byte& typeOperand2, Byte& typeOperand3, Byte& typeOperand4, Byte& typeOperand5)
 {
-    if (!computerRunning_)
-    {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_COMPUTER_RUNNING-ERROR_START-1]);
-        return;
-    }
-    
-    wxString debugIn, address, error;
-    Byte b1, b2, b3=0, b4=0, b5=0, b6=0, b7;
-    int count;
-    Word addressValue = dirAssAddress_;
-    Byte typeOpcode, typeOperand1=MEM_TYPE_OPERAND, typeOperand2=MEM_TYPE_OPERAND, typeOperand3=MEM_TYPE_OPERAND, typeOperand4=MEM_TYPE_OPERAND, typeOperand5=MEM_TYPE_OPERAND;
-    int    dataViewCount = 4;
-    uint64_t executed;
-
-    debugIn = assInputWindowPointer->GetValue();
-    debugIn = debugIn.Trim(false);
-
-    if (debugIn.Left(1) == "\"" || debugIn.Left(1) == "'" )
-    {
-        Byte highLight = 0;
-        Byte character;
-        if (debugIn.Left(1) == "\"")
-            highLight = 0x80;
-
-        for (size_t i=1; i<debugIn.Len(); i++)
-        {
-            character = debugIn.GetChar(i);
-            if (computerConfiguration.studio4VideoConfiguration.defined && pseudoType_ != "AM4KBAS2020")
-            {
-                switch(character)
-                {
-                    case '?':character = 0x24; break;
-                    case '!':character = 0x25; break;
-                    case '@':character = 0x26; break;
-                    case '-':character = 0x27; break;
-                    case '+':character = 0x28; break;
-                    case '%': character = 0x29; break;
-                    case ':':character = 0x2a; break;
-                    case '/': character = 0x2b; break;
-                    case '$': character = 0x2c; break;
-                    case '=': character = 0x2d; break;
-                    case '#': character = 0x2e; break;
-                    case ' ': character = 0x2f; break;
-                }
-                if (character>=0x30 && character<=0x39)
-                    character -= 0x30;
-                if (character>=0x41 && character<=0x5a)
-                    character = character-0x41+0xa;
-                if (character>=0x61 && character<=0x7a)
-                    character = character-0x61+0xa;
-            }
-            character |= highLight;
-            p_Computer->writeMemDebug(addressValue, character, true);
-            p_Computer->writeMemDataType(addressValue++, MEM_TYPE_TEXT);
-            assInputWindowPointer->Clear();
-            if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB))
-            {
-                dataViewCount--;
-                if (dataViewCount <= 0)
-                {
-                    assSpinDown();
-                    dataViewCount = 4;
-                }
-            }
-            else
-                assSpinDown();
-            directAss();
-            assErrorDisplay("");
-        }
-        return;
-    }
-
-    if (debugIn.Left(1) == "#")
-    {
-        long nextByte, maskByte, byteValue;
-        int shift;
-        wxString seperator, nextByteString;
-        debugIn = debugIn.Right(debugIn.Len()-1);
-        
-        while (debugIn.Len() > 0)
-        {
-            nextByteString = extractNextWord(&debugIn, &seperator);
-            
-            if (nextByteString.ToLong(&nextByte, 16))
-            {
-                maskByte = 0xFF;
-                shift = 0;
-                while (nextByte > maskByte)
-                {
-                    maskByte = maskByte << 8;
-                    shift += 8;
-                    
-                    if (maskByte == 0)
-                    {
-                        assErrorDisplay(DirAssErrorCodes[ERROR_HEX_TO_HIGH-ERROR_START-1]);
-                        return;
-                    }
-                }
-                while (shift >= 0)
-                {
-                    byteValue = nextByte & maskByte;
-                    p_Computer->writeMemDebug(addressValue, byteValue >> shift, true);
-                    if (p_Computer->readMemDataType(addressValue, &executed) < MEM_TYPE_OPERAND_SEP_X_1 || p_Computer->readMemDataType(addressValue, &executed) > MEM_TYPE_OPERAND_SEP_X_4)
-                        p_Computer->writeMemDataType(addressValue++, MEM_TYPE_DATA);
-                    nextByte = nextByte - byteValue;
-                    shift -= 8;
-                    maskByte = maskByte >> 8;
-
-                    assInputWindowPointer->Clear();
-                    if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB))
-                    {
-                        dataViewCount--;
-                        if (dataViewCount <= 0)
-                        {
-                            assSpinDown();
-                            dataViewCount = 4;
-                        }
-                    }
-                    else
-                        assSpinDown();
-                    directAss();
-                    assErrorDisplay("");
-                }
-            }
-            else
-            {
-                assErrorDisplay(DirAssErrorCodes[ERROR_HEX-ERROR_START-1]);
-                return;
-            }
-        }
-        return;
-    }
-
-    debugIn = debugIn.MakeUpper();
-
-    if (debugIn == "")  return;
-
     typeOpcode = MEM_TYPE_OPCODE;
+    typeOperand1 = MEM_TYPE_OPERAND;
+    typeOperand2 = MEM_TYPE_OPERAND;
+    typeOperand3 = MEM_TYPE_OPERAND;
+    typeOperand4 = MEM_TYPE_OPERAND;
+    typeOperand5 = MEM_TYPE_OPERAND;
     count = assemble(&debugIn, &b1, &b2, &b3, &b4, &b5, &b6, &b7, false);
     if (count == 21)
     {
@@ -9430,14 +8118,196 @@ void DebugWindow::onAssEnter(wxCommandEvent&WXUNUSED(event))
             break;
        }
     }
+}
 
-    if (pseudoLoaded_ && (count == ERROR_INST || count == ERROR_TEMP_PAR || count == ERROR_TEMP_CPU_1801))
+void DebugWindow::onAssEnter(wxCommandEvent&WXUNUSED(event))
+{
+    if (!computerRunning_)
     {
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_COMPUTER_RUNNING-ASS_ERROR_START-1]);
+        return;
+    }
+    
+    wxString debugIn;
+    Byte b1, b2, b3=0, b4=0, b5=0, b6=0, b7;
+    int count;
+    Word addressValue = dirAssAddress_;
+    Byte typeOpcode, typeOperand1=MEM_TYPE_OPERAND, typeOperand2=MEM_TYPE_OPERAND, typeOperand3=MEM_TYPE_OPERAND, typeOperand4=MEM_TYPE_OPERAND, typeOperand5=MEM_TYPE_OPERAND;
+    int    dataViewCount = 4;
+    uint64_t executed;
+
+    debugIn = assInputWindowPointer->GetValue();
+    debugIn = debugIn.Trim(false);
+
+    if (debugIn.Left(1) == "\"" || debugIn.Left(1) == "'" )
+    {
+        Byte highLight = 0;
+        Byte character;
+        if (debugIn.Left(1) == "\"")
+            highLight = 0x80;
+
+        for (size_t i=1; i<debugIn.Len(); i++)
+        {
+            character = debugIn.GetChar(i);
+            if (computerConfiguration.studio4VideoConfiguration.defined && pseudoType_ != "AM4KBAS2020")
+            {
+                switch(character)
+                {
+                    case '?':character = 0x24; break;
+                    case '!':character = 0x25; break;
+                    case '@':character = 0x26; break;
+                    case '-':character = 0x27; break;
+                    case '+':character = 0x28; break;
+                    case '%': character = 0x29; break;
+                    case ':':character = 0x2a; break;
+                    case '/': character = 0x2b; break;
+                    case '$': character = 0x2c; break;
+                    case '=': character = 0x2d; break;
+                    case '#': character = 0x2e; break;
+                    case ' ': character = 0x2f; break;
+                }
+                if (character>=0x30 && character<=0x39)
+                    character -= 0x30;
+                if (character>=0x41 && character<=0x5a)
+                    character = character-0x41+0xa;
+                if (character>=0x61 && character<=0x7a)
+                    character = character-0x61+0xa;
+            }
+            character |= highLight;
+            p_Computer->writeMemDebug(addressValue, character, true);
+            p_Computer->writeMemDataType(addressValue++, MEM_TYPE_TEXT);
+            assInputWindowPointer->Clear();
+            if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB))
+            {
+                dataViewCount--;
+                if (dataViewCount <= 0)
+                {
+                    assSpinDown();
+                    dataViewCount = 4;
+                }
+            }
+            else
+                assSpinDown();
+            directAss();
+            assErrorDisplay("");
+        }
+        return;
+    }
+
+    if (debugIn.Left(1) == "#")
+    {
+        long nextByte, maskByte, byteValue;
+        int shift;
+        wxString seperator, nextByteString;
+        debugIn = debugIn.Right(debugIn.Len()-1);
+        
+        while (debugIn.Len() > 0)
+        {
+            nextByteString = extractNextWord(&debugIn, &seperator);
+            
+            if (nextByteString.ToLong(&nextByte, 16))
+            {
+                maskByte = 0xFF;
+                shift = 0;
+                while (nextByte > maskByte)
+                {
+                    maskByte = maskByte << 8;
+                    shift += 8;
+                    
+                    if (maskByte == 0)
+                    {
+                        assErrorDisplay(disAssErrorCodes[ASS_ERROR_HEX_TO_HIGH-ASS_ERROR_START-1]);
+                        return;
+                    }
+                }
+                while (shift >= 0)
+                {
+                    byteValue = nextByte & maskByte;
+                    p_Computer->writeMemDebug(addressValue, byteValue >> shift, true);
+                    if (p_Computer->readMemDataType(addressValue, &executed) < MEM_TYPE_OPERAND_SEP_X_1 || p_Computer->readMemDataType(addressValue, &executed) > MEM_TYPE_OPERAND_SEP_X_4)
+                        p_Computer->writeMemDataType(addressValue++, MEM_TYPE_DATA);
+                    nextByte = nextByte - byteValue;
+                    shift -= 8;
+                    maskByte = maskByte >> 8;
+
+                    assInputWindowPointer->Clear();
+                    if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB))
+                    {
+                        dataViewCount--;
+                        if (dataViewCount <= 0)
+                        {
+                            assSpinDown();
+                            dataViewCount = 4;
+                        }
+                    }
+                    else
+                        assSpinDown();
+                    directAss();
+                    assErrorDisplay("");
+                }
+            }
+            else
+            {
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_HEX-ASS_ERROR_START-1]);
+                return;
+            }
+        }
+        return;
+    }
+
+    debugIn = debugIn.MakeUpper();
+
+    if (debugIn == "")  return;
+
+    // The AssType dropdown selects the preferred instruction set for the direct
+    // assembler. When "Pseudo" is selected (the last item) and a pseudo language
+    // is loaded, pseudo mnemonics take priority over 1802 mnemonics that share
+    // the same name (e.g. ADD, SUB, PUSH, RSTOR, NOOP). Any other selection
+    // keeps the original behavior: 1802 first, pseudo as fallback.
+    int assType = XRCCTRL(*this,"AssType",wxChoice)->GetCurrentSelection();
+    bool pseudoPriority = (pseudoLoaded_ && assType == 9);
+
+    // Assemble the line as an 1802 instruction and apply the special
+    // return-value handling for multi-byte macros (LDL/LDRL/LDV), jumps, etc.
+    // Performed by assemble1802Line() so the code also compiles as C++98
+    // (the former local lambda was a C++11 construct).
+
+    if (pseudoPriority)
+    {
+        // Pseudo first: try the pseudo assembler, fall back to 1802 if it fails.
         typeOpcode = MEM_TYPE_PSEUDO_1;
         typeOperand1 = MEM_TYPE_PSEUDO_2;
         typeOperand2 = MEM_TYPE_PSEUDO_2;
         typeOperand3 = MEM_TYPE_PSEUDO_2;
-        count = assemblePseudo(&debugIn, &b1, &b2, &b3, &b4);
+        typeOperand4 = MEM_TYPE_PSEUDO_2;
+        count = assemblePseudo(&debugIn, &b1, &b2, &b3, &b4, &b5);
+        if (count == 5)
+        {
+            typeOperand3 = MEM_TYPE_PSEUDO_3;
+            typeOperand4 = MEM_TYPE_PSEUDO_2;
+        }
+        if (count <= 0 || count > 5)
+            assemble1802Line(debugIn, b1, b2, b3, b4, b5, b6, b7, count, typeOpcode, typeOperand1, typeOperand2, typeOperand3, typeOperand4, typeOperand5);
+    }
+    else
+    {
+        // 1802 first (original behavior), pseudo as fallback.
+        assemble1802Line(debugIn, b1, b2, b3, b4, b5, b6, b7, count, typeOpcode, typeOperand1, typeOperand2, typeOperand3, typeOperand4, typeOperand5);
+
+        if (pseudoLoaded_ && (count == ASS_ERROR_INST || count == ASS_ERROR_TEMP_PAR || count == ASS_ERROR_TEMP_CPU_1801))
+        {
+            typeOpcode = MEM_TYPE_PSEUDO_1;
+            typeOperand1 = MEM_TYPE_PSEUDO_2;
+            typeOperand2 = MEM_TYPE_PSEUDO_2;
+            typeOperand3 = MEM_TYPE_PSEUDO_2;
+            typeOperand4 = MEM_TYPE_PSEUDO_2;
+            count = assemblePseudo(&debugIn, &b1, &b2, &b3, &b4, &b5);
+            if (count == 5)
+            {
+                typeOperand3 = MEM_TYPE_PSEUDO_3;
+                typeOperand4 = MEM_TYPE_PSEUDO_2;
+            }
+        }
     }
 
     if (count > 0 && count < 7)
@@ -9510,17 +8380,19 @@ void DebugWindow::onAssEnter(wxCommandEvent&WXUNUSED(event))
             p_Computer->writeMemDataType(addressValue++, MEM_TYPE_OPCODE);
         }*/
 
-        while (p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_2  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_3  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_5  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_2  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_3  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_5 || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_PSEUDO_2)
+        while (p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_2  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_3  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LD_5  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_2  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_3  || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_OPERAND_LDR_5 || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_PSEUDO_2 || p_Computer->readMemDataType(addressValue, &executed) == MEM_TYPE_PSEUDO_3)
         {
             p_Computer->writeMemDebug(addressValue, 0, true);
             p_Computer->writeMemDataType(addressValue++, MEM_TYPE_DATA);
         }
 
         assInputWindowPointer->Clear();
-        if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB) || typeOpcode == MEM_TYPE_OPCODE || typeOpcode == MEM_TYPE_JUMP   || typeOpcode == MEM_TYPE_JUMP_REV || typeOpcode == MEM_TYPE_OPCODE_LDL_SLOT || typeOpcode == MEM_TYPE_OPCODE_LDRL_SLOT || typeOpcode == MEM_TYPE_OPCODE_LDRL || (typeOpcode >= MEM_TYPE_OPCODE_RSHR && typeOpcode <= MEM_TYPE_OPCODE_LDL))
+        if ((dataViewDump && selectedTab_ == DIRECTASSTAB) || (dataViewProfiler && selectedTab_ == PROFILERTAB) || typeOpcode == MEM_TYPE_OPCODE || typeOpcode == MEM_TYPE_PSEUDO_1 || typeOpcode == MEM_TYPE_JUMP   || typeOpcode == MEM_TYPE_JUMP_REV || typeOpcode == MEM_TYPE_OPCODE_LDL_SLOT || typeOpcode == MEM_TYPE_OPCODE_LDRL_SLOT || typeOpcode == MEM_TYPE_OPCODE_LDRL || (typeOpcode >= MEM_TYPE_OPCODE_RSHR && typeOpcode <= MEM_TYPE_OPCODE_LDL))
         {
             assSpinDown();
             if (typeOpcode == MEM_TYPE_OPCODE_LDV || typeOpcode == MEM_TYPE_OPCODE_LDL || typeOpcode == MEM_TYPE_OPCODE_LDL_SLOT || typeOpcode == MEM_TYPE_OPCODE_LDRL || typeOpcode == MEM_TYPE_OPCODE_LDRL_SLOT)
+                assSpinDown();
+            if (typeOpcode == MEM_TYPE_PSEUDO_1 && count == 5)
                 assSpinDown();
         }
         else
@@ -9531,7 +8403,7 @@ void DebugWindow::onAssEnter(wxCommandEvent&WXUNUSED(event))
     }
     else
     {
-        assErrorDisplay(DirAssErrorCodes[count-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[count-ASS_ERROR_START-1]);
     }
 }
 
@@ -9675,7 +8547,7 @@ int DebugWindow::setMemLabel(Word labelAddress, bool removeMemLabel)
 void DebugWindow::checkSlotAddressWarning(Word branchAddress)
 {
     if (slotAddress(branchAddress))
-        assErrorDisplay(DirAssErrorCodes[WARNING_MISSING_SLOT_ADDRESS-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[WARNING_MISSING_SLOT_ADDRESS-ASS_ERROR_START-1]);
 }
 
 bool DebugWindow::slotAddress(Word branchAddress)
@@ -9869,6 +8741,16 @@ void DebugWindow::assSpinDown()
             }
         break;
 
+        case MEM_TYPE_PSEUDO_3:
+            dirAssStart_++;
+            dirAssStart_&=0xffff;
+            while (p_Computer->readMemDataType(dirAssStart_, &executed) == MEM_TYPE_PSEUDO_2)
+            {
+                dirAssStart_++;
+                dirAssStart_&=0xffff;
+            }
+        break;
+
         case MEM_TYPE_DATA:
         case MEM_TYPE_TEXT:
         case MEM_TYPE_UNDEFINED:
@@ -9985,6 +8867,14 @@ void DebugWindow::assSpinUp()
             }
         break;
 
+        case MEM_TYPE_PSEUDO_3:
+            while (p_Computer->readMemDataType(dirAssStart_, &executed) != MEM_TYPE_PSEUDO_1)
+            {
+                dirAssStart_--;
+                dirAssStart_&=0xffff;
+            }
+        break;
+
         case MEM_TYPE_DATA:
         case MEM_TYPE_TEXT:
         case MEM_TYPE_UNDEFINED:
@@ -10061,11 +8951,7 @@ void DebugWindow::onAssSpinPageUp(wxSpinEvent&WXUNUSED(event))
     if (!computerRunning_)
         return;
 
-    int numberOfDebugLines;
-    if (selectedTab_ == PROFILERTAB)
-        numberOfDebugLines = numberOfDebugLines_-PROFILER_OFFSET;
-    else
-        numberOfDebugLines = numberOfDebugLines_;
+    int numberOfDebugLines = debugAreaLines((selectedTab_ == PROFILERTAB) ? windowInfo.profilerOffset : windowInfo.assemblerOffset);
 
     for (int i=0; i<numberOfDebugLines; i++)
         assSpinUp();
@@ -10079,11 +8965,7 @@ void DebugWindow::onAssSpinPageUp(wxScrollEvent&WXUNUSED(event))
     if (!computerRunning_)
         return;
 
-    int numberOfDebugLines;
-    if (selectedTab_ == PROFILERTAB)
-        numberOfDebugLines = numberOfDebugLines_-PROFILER_OFFSET;
-    else
-        numberOfDebugLines = numberOfDebugLines_;
+    int numberOfDebugLines = debugAreaLines((selectedTab_ == PROFILERTAB) ? windowInfo.profilerOffset : windowInfo.assemblerOffset);
 
     for (int i=0; i<numberOfDebugLines; i++)
         assSpinUp();
@@ -10099,11 +8981,7 @@ void DebugWindow::onProfilerSpinPageUp(wxScrollEvent&WXUNUSED(event))
     if (!computerRunning_)
         return;
 
-    int numberOfDebugLines;
-    if (selectedTab_ == PROFILERTAB)
-        numberOfDebugLines = numberOfDebugLines_-PROFILER_OFFSET;
-    else
-        numberOfDebugLines = numberOfDebugLines_;
+    int numberOfDebugLines = debugAreaLines((selectedTab_ == PROFILERTAB) ? windowInfo.profilerOffset : windowInfo.assemblerOffset);
 
     for (int i=0; i<numberOfDebugLines; i++)
         assSpinUp();
@@ -10116,11 +8994,7 @@ void DebugWindow::onProfilerSpinPageUp(wxScrollEvent&WXUNUSED(event))
 
 void DebugWindow::onAssSpinPageUp()
 {
-    int numberOfDebugLines;
-    if (selectedTab_ == PROFILERTAB)
-        numberOfDebugLines = numberOfDebugLines_-PROFILER_OFFSET;
-    else
-        numberOfDebugLines = numberOfDebugLines_;
+    int numberOfDebugLines = debugAreaLines((selectedTab_ == PROFILERTAB) ? windowInfo.profilerOffset : windowInfo.assemblerOffset);
 
     for (int i=0; i<numberOfDebugLines; i++)
         assSpinUp();
@@ -10142,7 +9016,7 @@ void DebugWindow::onAssMark(wxCommandEvent&WXUNUSED(event))
     long start = get16BitValue("AssStartType");
     if (start == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_ADDRESS-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_ADDRESS-ASS_ERROR_START-1]);
         return;
     }
 
@@ -10161,12 +9035,12 @@ void DebugWindow::onAssMark(wxCommandEvent&WXUNUSED(event))
         long end = get16BitValue("AssEndType");
         if (end == -1)
         {
-            assErrorDisplay(DirAssErrorCodes[ERROR_NO_ADDRESS-ERROR_START-1]);
+            assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_ADDRESS-ASS_ERROR_START-1]);
             return;
         }
         if (end < start)
         {
-            assErrorDisplay(DirAssErrorCodes[ERROR_END_START-ERROR_START-1]);
+            assErrorDisplay(disAssErrorCodes[ASS_ERROR_END_START-ASS_ERROR_START-1]);
             return;
         }
         for (long address=start; address<=end; address++)
@@ -10187,12 +9061,12 @@ void DebugWindow::onAssRangeSpinUp(wxSpinEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
     }
     else
     {
@@ -10207,12 +9081,12 @@ void DebugWindow::onAssRangeSpinDown(wxSpinEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
     }
     else
     {
@@ -10319,7 +9193,7 @@ int DebugWindow::markType(long *addrLong, int type)
                 address++;
             }
             else
-            {    assErrorDisplay(DirAssErrorCodes[ERROR_TEMP_CPU_1801-ERROR_START-1]);
+            {    assErrorDisplay(disAssErrorCodes[ASS_ERROR_TEMP_CPU_1801-ASS_ERROR_START-1]);
                 return 1;
             }
             for (int i=1; i<bytes; i++)
@@ -10355,7 +9229,7 @@ int DebugWindow::markType(long *addrLong, int type)
         case 5:
             if (p_Computer->readMemDebug(address) != 0xF8 || (p_Computer->readMemDebug(address+2)&0xF0) != 0xB0 || p_Computer->readMemDebug(address+3) != 0xF8 || (p_Computer->readMemDebug(address+5)&0xF0) != 0xA0)
             {
-                assErrorDisplay(DirAssErrorCodes[ERROR_MACRO_NOT_FOUND-ERROR_START-1]);
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_MACRO_NOT_FOUND-ASS_ERROR_START-1]);
                 return 1;
             }
             p_Computer->writeMemDataType(address++, MEM_TYPE_OPCODE_LDL);
@@ -10368,7 +9242,7 @@ int DebugWindow::markType(long *addrLong, int type)
         case 6:
             if (p_Computer->readMemDebug(address) != 0xF8 || (p_Computer->readMemDebug(address+5)&0xF0) != 0xB0 || p_Computer->readMemDebug(address+3) != 0xF8 || (p_Computer->readMemDebug(address+2)&0xF0) != 0xA0)
             {
-                assErrorDisplay(DirAssErrorCodes[ERROR_MACRO_NOT_FOUND-ERROR_START-1]);
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_MACRO_NOT_FOUND-ASS_ERROR_START-1]);
                 return 1;
             }
             p_Computer->writeMemDataType(address++, MEM_TYPE_OPCODE_LDRL);
@@ -10380,7 +9254,7 @@ int DebugWindow::markType(long *addrLong, int type)
         break;
         case 7:
             if (p_Computer->readMemDebug(address) != 0xF8 || (p_Computer->readMemDebug(address+2)&0xF0) != 0xB0 || p_Computer->readMemDebug(address+3) != 0xF8 || (p_Computer->readMemDebug(address+5)&0xF0) != 0xA0)
-            {    assErrorDisplay(DirAssErrorCodes[ERROR_MACRO_NOT_FOUND-ERROR_START-1]);
+            {    assErrorDisplay(disAssErrorCodes[ASS_ERROR_MACRO_NOT_FOUND-ASS_ERROR_START-1]);
                 return 1;
             }
             p_Computer->writeMemDataType(address++, MEM_TYPE_OPCODE_LDV);
@@ -10455,13 +9329,13 @@ int DebugWindow::markType(long *addrLong, int type)
                     }
                     else
                     {
-                        assErrorDisplay(DirAssErrorCodes[ERROR_MACRO_NOT_FOUND-ERROR_START-1]);
+                        assErrorDisplay(disAssErrorCodes[ASS_ERROR_MACRO_NOT_FOUND-ASS_ERROR_START-1]);
                         return 1;
                     }
                 break;
 
                 default:
-                    assErrorDisplay(DirAssErrorCodes[ERROR_MACRO_NOT_FOUND-ERROR_START-1]);
+                    assErrorDisplay(disAssErrorCodes[ASS_ERROR_MACRO_NOT_FOUND-ASS_ERROR_START-1]);
                     return 1;
                 break;
             }
@@ -10481,10 +9355,17 @@ int DebugWindow::markType(long *addrLong, int type)
                 p_Computer->writeMemDataType(address++, MEM_TYPE_PSEUDO_2);
                 p_Computer->writeMemDataType(address++, MEM_TYPE_PSEUDO_2);
             }
+
+            if (checkQuintupleCommand(command))
+            {
+                p_Computer->writeMemDataType(address++, MEM_TYPE_PSEUDO_2);
+                p_Computer->writeMemDataType(address++, MEM_TYPE_PSEUDO_3);
+                p_Computer->writeMemDataType(address++, MEM_TYPE_PSEUDO_2);
+            }
         break;
     }
     Word clearAddress = address;
-    while (p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_PSEUDO_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_3 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_5 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_3 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_5)
+    while (p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_PSEUDO_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_PSEUDO_3 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_3 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LD_5 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_2 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_3 || p_Computer->readMemDataType(clearAddress, &executed) == MEM_TYPE_OPERAND_LDR_5)
         p_Computer->writeMemDataType(clearAddress++, MEM_TYPE_DATA);
     setMemLabel((Word)*addrLong, false);
     return 0;
@@ -10541,7 +9422,7 @@ void DebugWindow::onAssFrom()
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (!findWorkingRang())
@@ -10564,7 +9445,7 @@ void DebugWindow::onAssFromL()
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (!findWorkingRang())
@@ -10587,7 +9468,7 @@ void DebugWindow::onAssFromV()
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (!findWorkingRang())
@@ -11143,7 +10024,7 @@ bool DebugWindow::findWorkingRang()
     }
     if (workingRange_ == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_DEBUG_ADDRESS-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_DEBUG_ADDRESS-ASS_ERROR_START-1]);
         return false;
     }
     return true;
@@ -11154,12 +10035,12 @@ void DebugWindow::onInsert(wxCommandEvent&WXUNUSED(event))
     uint64_t executed;
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -11193,7 +10074,7 @@ void DebugWindow::insertByte(Word insertAddress, Byte instruction, int branchAdd
 {
     uint64_t executed;
 //    if (insertAddress > dirAssDataEndVector[workingRange_] || insertAddress < dirAssProgramStartVector[workingRange_])
-//        assErrorDisplay(DirAssErrorCodes[ERROR_DEBUG_ADDRESS-ERROR_START-1]);
+//        assErrorDisplay(disAssErrorCodes[ASS_ERROR_DEBUG_ADDRESS-ASS_ERROR_START-1]);
     Byte chip8_instruction;
     Word endAddr;
 
@@ -11219,7 +10100,7 @@ void DebugWindow::insertByte(Word insertAddress, Byte instruction, int branchAdd
     }
 
     if (lastUsedAddr >= endAddr - 17)
-        assErrorDisplay(DirAssErrorCodes[ERROR_MEMORY_WARNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_MEMORY_WARNING-ASS_ERROR_START-1]);
 
     p_Computer->writeMemDebug(insertAddress, instruction, true);
     if (instruction != 0)
@@ -11798,12 +10679,12 @@ void DebugWindow::onDelete(wxCommandEvent&WXUNUSED(event))
     
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -11853,7 +10734,7 @@ void DebugWindow::onDelete(wxCommandEvent&WXUNUSED(event))
             if (p_Computer->readMemDataType(dirAssAddress_, &executed) == MEM_TYPE_PSEUDO_1)
             {
                 deleteByte(dirAssAddress_, false);
-                while (p_Computer->readMemDataType(dirAssAddress_, &executed) == MEM_TYPE_PSEUDO_2)
+                while (p_Computer->readMemDataType(dirAssAddress_, &executed) == MEM_TYPE_PSEUDO_2 || p_Computer->readMemDataType(dirAssAddress_, &executed) == MEM_TYPE_PSEUDO_3)
                 {
                     if (pseudoType_ == "CARDTRAN")
                     {
@@ -11899,7 +10780,7 @@ void DebugWindow::onDelete(wxCommandEvent&WXUNUSED(event))
 void DebugWindow::deleteByte(Word insertAddress, bool secondCardtranDelete)
 {
 //    if (insertAddress > dirAssDataEndVector[workingRange_] || insertAddress < dirAssProgramStartVector[workingRange_])
-//        assErrorDisplay(DirAssErrorCodes[ERROR_DEBUG_ADDRESS-ERROR_START-1]);
+//        assErrorDisplay(disAssErrorCodes[ASS_ERROR_DEBUG_ADDRESS-ASS_ERROR_START-1]);
     Byte chip8_instruction;
     Word endAddr;
     uint64_t executed;
@@ -12488,12 +11369,12 @@ void DebugWindow::onAssSave(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0 || workingRange_ == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -12504,7 +11385,7 @@ void DebugWindow::onAssLoadAll(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
@@ -12538,11 +11419,11 @@ void DebugWindow::loadAll(wxString configFileName)
         configFileIn.Open(configFileName);
     else
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_FILE_NOTFOUND-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_FILE_NOTFOUND-ASS_ERROR_START-1]);
         return;
     }
 
-    wxString numberStr, str, addressStr;
+    wxString numberStr, addressStr;
     long addressLong;
     int number = 0;
     
@@ -12569,8 +11450,8 @@ void DebugWindow::loadAll(wxString configFileName)
             dirAssFileNameVector[number] = identifier;
 
             wxString tempStr = configFileIn.GetNextLine();
-            tempStr.Replace("\\", wxFileName::GetPathSeparator(wxPATH_NATIVE));
-            tempStr.Replace("/", wxFileName::GetPathSeparator(wxPATH_NATIVE));
+            tempStr.Replace("\\", wxString(wxFileName::GetPathSeparator(wxPATH_NATIVE)));
+            tempStr.Replace("/", wxString(wxFileName::GetPathSeparator(wxPATH_NATIVE)));
             if (tempStr.Left(2) == "c:" || tempStr.Left(2) == "C:")
                 dirAssDirNameVector[number] = tempStr;
             else
@@ -12603,7 +11484,7 @@ void DebugWindow::loadAll(wxString configFileName)
     {
         if (!onAssLoad(i))
         {
-            assErrorDisplay(DirAssErrorCodes[ERROR_FILE_NOTFOUND-ERROR_START-1]);
+            assErrorDisplay(disAssErrorCodes[ASS_ERROR_FILE_NOTFOUND-ASS_ERROR_START-1]);
             return;
         }
     }
@@ -12623,14 +11504,14 @@ void DebugWindow::loadAll(wxString configFileName)
         shownRange_ = 0;
         showConfiguration();
     }
-    assErrorDisplay(DirAssErrorCodes[ERROR_CONF_LOADED-ERROR_START-1]);
+    assErrorDisplay(disAssErrorCodes[ASS_ERROR_CONF_LOADED-ASS_ERROR_START-1]);
 }
 
 void DebugWindow::onAssSaveSb(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerConfiguration.superBoardConfiguration.defined)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMX_SB_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMX_SB_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
@@ -12766,12 +11647,12 @@ void DebugWindow::onAssSaveAll(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     if (lastRange_ <= 0)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -12814,7 +11695,7 @@ void DebugWindow::onAssNew(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
@@ -12989,6 +11870,8 @@ void DebugWindow::saveScrtValues(wxString Game)
 void DebugWindow::onDebugScrt(wxCommandEvent&event)
 {
     computerConfiguration.debuggerConfiguration.mode = event.IsChecked();
+    if (p_Computer != NULL)
+        p_Computer->setScrtLearnOn(computerConfiguration.debuggerConfiguration.mode);
     
     if (computerRunning_)
     {
@@ -13029,11 +11912,72 @@ void DebugWindow::onDebugRetAddress(wxCommandEvent& WXUNUSED(event))
     computerConfiguration.debuggerConfiguration.returnAddress = value;
 }
 
+// Run-time learned CALL/RETURN stub (todo 12.26). Adds the (register, address) pair to the
+// configured list when it is new, makes it the active pair and refreshes the debugger fields.
+void DebugWindow::scrtLearned(bool isCall, long registerValue, long address)
+{
+    std::vector<ScrtAddressConfiguration> &list = isCall ? computerConfiguration.debuggerConfiguration.callAddresses : computerConfiguration.debuggerConfiguration.returnAddresses;
+
+    bool known = false;
+    for (std::vector<ScrtAddressConfiguration>::iterator scrtInfo = list.begin(); scrtInfo != list.end(); ++scrtInfo)
+    {
+        if (scrtInfo->registerValue == registerValue && scrtInfo->address == address)
+            known = true;
+    }
+    if (!known)
+    {
+        ScrtAddressConfiguration addressInfo;
+        addressInfo.registerValue = registerValue;
+        addressInfo.address = (Word)address;
+        addressInfo.initial = false;
+        list.push_back(addressInfo);
+    }
+
+    if (isCall)
+    {
+        computerConfiguration.debuggerConfiguration.callRegister = registerValue;
+        computerConfiguration.debuggerConfiguration.callAddress = address;
+        if (mode_.gui)
+            EmmaCallAfter(this, &DebugWindow::updateScrtCallFieldsGui, registerValue, address);
+    }
+    else
+    {
+        computerConfiguration.debuggerConfiguration.returnRegister = registerValue;
+        computerConfiguration.debuggerConfiguration.returnAddress = address;
+        if (mode_.gui)
+            EmmaCallAfter(this, &DebugWindow::updateScrtReturnFieldsGui, registerValue, address);
+    }
+}
+
+void DebugWindow::updateScrtCallFieldsGui(long registerValue, long address)
+{
+    if (!mode_.gui)
+        return;
+
+    wxString valueString;
+    valueString.Printf("%01X", (int)registerValue);
+    XRCCTRL(*this,"DebugCallReg",wxTextCtrl)->ChangeValue(valueString);
+    valueString.Printf("%04X", (int)address);
+    XRCCTRL(*this,"DebugCallAddress",wxTextCtrl)->ChangeValue(valueString);
+}
+
+void DebugWindow::updateScrtReturnFieldsGui(long registerValue, long address)
+{
+    if (!mode_.gui)
+        return;
+
+    wxString valueString;
+    valueString.Printf("%01X", (int)registerValue);
+    XRCCTRL(*this,"DebugRetReg",wxTextCtrl)->ChangeValue(valueString);
+    valueString.Printf("%04X", (int)address);
+    XRCCTRL(*this,"DebugRetAddress",wxTextCtrl)->ChangeValue(valueString);
+}
+
 void DebugWindow::onAssStore(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
     onAssStore();
@@ -13043,7 +11987,7 @@ void DebugWindow::onAssStore()
 {
     if (shownRange_ == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13063,7 +12007,7 @@ void DebugWindow::onAssStore()
 
     if (name == "")
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_INVALID_FILE_NAME-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_INVALID_FILE_NAME-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13072,7 +12016,7 @@ void DebugWindow::onAssStore()
 
     if (start >= codeEnd || codeEnd > end || start == -1 || codeEnd == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_INVALID_START-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_INVALID_START-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13082,7 +12026,7 @@ void DebugWindow::onAssStore()
         {
             if (codeEnd > computerConfiguration.slotConfiguration.end || end > computerConfiguration.slotConfiguration.end)
             {
-                assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                 return;
             }
         }
@@ -13090,7 +12034,7 @@ void DebugWindow::onAssStore()
         {
             if (start < computerConfiguration.slotConfiguration.start || end > computerConfiguration.slotConfiguration.end)
             {
-                assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                 return;
             }
         }
@@ -13098,7 +12042,7 @@ void DebugWindow::onAssStore()
         {
             if (start < computerConfiguration.slotConfiguration.start || codeEnd < computerConfiguration.slotConfiguration.start)
             {
-                assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                 return;
             }
         }
@@ -13115,7 +12059,7 @@ void DebugWindow::onAssStore()
                     {
                         if (codeEnd >= range->end || end >= range->end)
                         {
-                            assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                            assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                             return;
                         }
                     }
@@ -13123,7 +12067,7 @@ void DebugWindow::onAssStore()
                     {
                         if (start < range->start || end >= range->end)
                         {
-                            assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                            assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                             return;
                         }
                     }
@@ -13131,7 +12075,7 @@ void DebugWindow::onAssStore()
                     {
                         if (start < range->start || codeEnd < range->start)
                         {
-                            assErrorDisplay(DirAssErrorCodes[ERROR_SLOT_RANGE-ERROR_START-1]);
+                            assErrorDisplay(disAssErrorCodes[ASS_ERROR_SLOT_RANGE-ASS_ERROR_START-1]);
                             return;
                         }
                     }
@@ -13172,13 +12116,13 @@ void DebugWindow::onAssDir(wxCommandEvent& WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
     if (shownRange_ == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13273,7 +12217,7 @@ bool DebugWindow::saveAll(wxString configFileName)
 
     setOut1(out1);
 
-    assErrorDisplay(DirAssErrorCodes[ERROR_CONF_SAVED-ERROR_START-1]);
+    assErrorDisplay(disAssErrorCodes[ASS_ERROR_CONF_SAVED-ASS_ERROR_START-1]);
     return true;
 }
 
@@ -13281,14 +12225,13 @@ void DebugWindow::onAssSave(int range)
 {
     Byte value;
     wxFile outputFile;
-    wxString fileName, memoryStr, strValue, line;
+    wxString fileName;
 
     fileName = dirAssDirNameVector[range] + pathSeparator_ + dirAssFileNameVector[range];
 
     wxFileName FullPath = wxFileName(fileName, wxPATH_NATIVE);
     wxString name = FullPath.GetName();
     wxString path = FullPath.GetPath();
-    wxString ext = FullPath.GetExt();
 
     setOut1(dirAssSlotVector[range]);
 
@@ -13418,7 +12361,7 @@ void DebugWindow::onAssCopy(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13427,7 +12370,7 @@ void DebugWindow::onAssCopy(wxCommandEvent&WXUNUSED(event))
     long destination = get16BitValue("AssCopyTo");
     if (start == -1 || end == -1 || destination == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
 
@@ -13593,7 +12536,7 @@ void DebugWindow::onAssCopy(wxCommandEvent&WXUNUSED(event))
 
             correctAddress++;
         }
-        assErrorDisplay(DirAssErrorCodes[ERROR_COPIED_JUMPS-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COPIED_JUMPS-ASS_ERROR_START-1]);
     }
     else
     {
@@ -13613,7 +12556,7 @@ void DebugWindow::onAssCopy(wxCommandEvent&WXUNUSED(event))
                 p_Computer->writeMemDebug(destination--, p_Computer->readMemDebug(address--), true);
             }
         }
-        assErrorDisplay(DirAssErrorCodes[ERROR_COPIED_NO_JUMPS-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COPIED_NO_JUMPS-ASS_ERROR_START-1]);
     }
 }
 
@@ -13621,17 +12564,17 @@ void DebugWindow::onAssDis(wxCommandEvent&WXUNUSED(event))
 {
     if (!computerRunning_)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_COMPUTER_NOT_RUNNING-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_COMPUTER_NOT_RUNNING-ASS_ERROR_START-1]);
         return;
     }
 
-    wxString fileName, number, printBufferOpcode;
+    wxString fileName;
 
     long start = get16BitValue("AssCopyStart");
     long end = get16BitValue("AssCopyEnd");
     if (start == -1 || end == -1)
     {
-        assErrorDisplay(DirAssErrorCodes[ERROR_NO_RANGE-ERROR_START-1]);
+        assErrorDisplay(disAssErrorCodes[ASS_ERROR_NO_RANGE-ASS_ERROR_START-1]);
         return;
     }
     
@@ -13650,8 +12593,6 @@ void DebugWindow::onAssDis(wxCommandEvent&WXUNUSED(event))
         return;
 
     wxFileName FullPath = wxFileName(fileName, wxPATH_NATIVE);
-    wxString name = FullPath.GetName();
-    wxString path = FullPath.GetPath();
     wxString ext = FullPath.GetExt();
 
     if (ext == "txt")
@@ -13681,7 +12622,7 @@ void DebugWindow::onAssDis(wxCommandEvent&WXUNUSED(event))
     
         Word address = (Word)start;
     
-        wxString line, tempLine, characters, newChar, text, label, addressAndOpcode;
+        wxString line, tempLine, characters, text, label, addressAndOpcode;
         Byte value, command;
         Word textStart, branchAddress;
         
@@ -13748,7 +12689,7 @@ void DebugWindow::onAssDis(wxCommandEvent&WXUNUSED(event))
                     pos = line.Find(';', true);
                     line.SetChar(pos, '\a');
                     line.Replace(";", "\n        ");
-                    line.Replace('\a', ';');
+                    line.Replace(wxString(wxT('\a')), wxT(";"));
                     pos = line.Find('\n', true);
                     tempLine = line.Right(line.Len()-pos);
                     pos = tempLine.Find(';', true);
@@ -13879,6 +12820,28 @@ void DebugWindow::onAssDis(wxCommandEvent&WXUNUSED(event))
                     
                     if (checkQuadrupleCommand(command))
                     {
+                        value = p_Computer->readMemDebug(address++);
+                        if (value >= 0xa0)
+                            text.Printf(", %03XH", value);
+                        else
+                            text.Printf(", %02XH", value);
+                        line = line + text;
+                        value = p_Computer->readMemDebug(address++);
+                        if (value >= 0xa0)
+                            text.Printf(", %03XH", value);
+                        else
+                            text.Printf(", %02XH", value);
+                        line = line + text;
+                    }
+
+                    if (checkQuintupleCommand(command))
+                    {
+                        value = p_Computer->readMemDebug(address++);
+                        if (value >= 0xa0)
+                            text.Printf(", %03XH", value);
+                        else
+                            text.Printf(", %02XH", value);
+                        line = line + text;
                         value = p_Computer->readMemDebug(address++);
                         if (value >= 0xa0)
                             text.Printf(", %03XH", value);
@@ -14210,7 +13173,7 @@ void DebugWindow::assDirOld(wxString fileName, long start, long end)
                     line.Printf("%04X: ", address);
                     int count = 0;
                     memType = p_Computer->readMemDataType(address, &executed);
-                    while (count < 4 && (memType == MEM_TYPE_UNDEFINED || memType == MEM_TYPE_DATA || memType == MEM_TYPE_PSEUDO_2 || memType == MEM_TYPE_OPERAND))
+                    while (count < 4 && (memType == MEM_TYPE_UNDEFINED || memType == MEM_TYPE_DATA || memType == MEM_TYPE_PSEUDO_2 || memType == MEM_TYPE_PSEUDO_3 || memType == MEM_TYPE_OPERAND))
                     {
                         value = p_Computer->readMem(address);
                         printBufferOpcode.Printf("%02X ", value);
@@ -14272,7 +13235,6 @@ void DebugWindow::assLog(Byte value)
     if (!(computerRunning_ && computerConfiguration.debuggerConfiguration.videoLog_active))
         return;
 
-    wxString character;
     Byte converted = value&0x7f;
 
     if (value == 0 && lastLogValue_ != -1)
@@ -14309,7 +13271,7 @@ void DebugWindow::addressLog(Word value)
     writingToLog_ = true;
     wxString buffer;
     buffer.Printf("%04X ",value);
-    dirAssLogFile_.Write(buffer, 5);
+    dirAssLogFile_.Write(buffer.mb_str(), 5);
     writingToLog_ = false;
     
     if (!computerConfiguration.debuggerConfiguration.videoLog_active)
@@ -14343,8 +13305,8 @@ void DebugWindow::paintDebugBackground()
     dcDebugBackground.SetPen(wxPen(guiBackGround_));
     dcDebugBackground.SetBrush(wxBrush(guiBackGround_));
 
-    dcDebugBackground.DrawRectangle(0, 0, assWidth_, numberOfDebugLines_*lineSpace_+4);
-    XRCCTRL(*this,"AssScrollbar",wxScrollBar)->SetSize(-1, numberOfDebugLines_*lineSpace_+4);
+    dcDebugBackground.DrawRectangle(0, 0, assWidth_, debugAreaHeight(windowInfo.assemblerOffset));
+    XRCCTRL(*this,"AssScrollbar",wxScrollBar)->SetSize(-1, debugAreaHeight(windowInfo.assemblerOffset));
     
     dcDebugBackground.SelectObject(*profilerBmp);
 //    dcDebugBackground.SetPen(wxPen(wxColour(windowInfo.red, windowInfo.green, windowInfo.blue)));
@@ -14352,16 +13314,28 @@ void DebugWindow::paintDebugBackground()
     dcDebugBackground.SetPen(wxPen(guiBackGround_));
     dcDebugBackground.SetBrush(wxBrush(guiBackGround_));
     
-    dcDebugBackground.DrawRectangle(0, 0, profilerWidth_, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4);
-    XRCCTRL(*this,"ProfilerScrollbar",wxScrollBar)->SetSize(-1, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4);
+    dcDebugBackground.DrawRectangle(0, 0, profilerWidth_, debugAreaHeight(windowInfo.profilerOffset));
+    XRCCTRL(*this,"ProfilerScrollbar",wxScrollBar)->SetSize(-1, debugAreaHeight(windowInfo.profilerOffset));
 
     
     dcDebugBackground.SelectObject(wxNullBitmap);
     if (xmlLoaded_)
     {
-        XRCCTRL(*this, "AssBitmap", wxStaticBitmap)->SetBitmap(*assBmp);
-        XRCCTRL(*this, "ProfilerBitmap", wxStaticBitmap)->SetBitmap(*profilerBmp);
+        XRCCTRL(*this, "AssBitmap", DebugBitmapView)->SetBitmap(*assBmp, wxSize(assWidth_, debugAreaHeight(windowInfo.assemblerOffset)));
+        XRCCTRL(*this, "ProfilerBitmap", DebugBitmapView)->SetBitmap(*profilerBmp, wxSize(profilerWidth_, debugAreaHeight(windowInfo.profilerOffset)));
     }
+}
+
+int DebugWindow::debugAreaLines(int offset) const
+{
+    int lines = numberOfDebugLines_ - offset;
+    return lines < 0 ? 0 : lines;
+}
+
+int DebugWindow::debugAreaHeight(int offset) const
+{
+    int height = debugAreaLines(offset) * lineSpace_ + 4;
+    return height < 4 ? 4 : height;
 }
 
 void DebugWindow::changeNumberOfDebugLines(int height)
@@ -14371,14 +13345,22 @@ void DebugWindow::changeNumberOfDebugLines(int height)
     delete assBmp;
     delete profilerBmp;
 
-    numberOfDebugLines_ = (int) (height / lineSpace_);
-    
-    assBmp = new wxBitmap(assWidth_, numberOfDebugLines_*lineSpace_+4, 24);
-    XRCCTRL(*this,"AssScrollbar",wxScrollBar)->SetSize(-1, numberOfDebugLines_*lineSpace_+4);
+    numberOfDebugLines_ = height / lineSpace_;
+    if (numberOfDebugLines_ < 1)
+        numberOfDebugLines_ = 1;
 
-    profilerBmp = new wxBitmap(profilerWidth_, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4, 24);
-    XRCCTRL(*this,"ProfilerScrollbar",wxScrollBar)->SetSize(-1, (numberOfDebugLines_-PROFILER_OFFSET)*lineSpace_+4);
+    int assemblerHeight = debugAreaHeight(windowInfo.assemblerOffset);
+    int profilerHeight = debugAreaHeight(windowInfo.profilerOffset);
 
+    assBmp = new wxBitmap(assWidth_, assemblerHeight, 24);
+    XRCCTRL(*this,"AssScrollbar",wxScrollBar)->SetSize(-1, assemblerHeight);
+    XRCCTRL(*this, "AssBitmap", DebugBitmapView)->SetMinSize(wxSize(assWidth_, assemblerHeight));
+
+    profilerBmp = new wxBitmap(profilerWidth_, profilerHeight, 24);
+    XRCCTRL(*this,"ProfilerScrollbar",wxScrollBar)->SetSize(-1, profilerHeight);
+    XRCCTRL(*this, "ProfilerBitmap", DebugBitmapView)->SetMinSize(wxSize(profilerWidth_, profilerHeight));
+
+    Layout();
     paintDebugBackground();
     directAss();
 }
@@ -14630,11 +13612,7 @@ void DebugWindow::ShowCharacters(Word address, int y)
 
 void DebugWindow::ShowStandardCharacter(Word address)
 {
-#if defined(__WXMAC__)
-    wxFont exactFont(fontSize_+2, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-#else
-    wxFont exactFont(fontSize_+1, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-#endif
+    wxFont exactFont(debuggerFontPointSize_, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
 
     for (int j=0; j<16; j++)
     {
@@ -14659,10 +13637,7 @@ void DebugWindow::ShowStandardCharacter(Word address)
         else
             dcLine.DrawText(character, (j*charWidth_), -1);
     #else
-        if (fontSize_ == 9)
-            dcLine.DrawText(character, (j*charWidth_), 1);
-        else
-            dcLine.DrawText(character, (j*charWidth_), -2);
+        dcLine.DrawText(character, (j*charWidth_), charBaselineOffset_);
     #endif
     }
 }
@@ -14759,7 +13734,15 @@ void DebugWindow::DebugDisplayMap()
                 break;
 
                 case COLOURRAM:
-                    value.Printf ("C.");
+                    value.Printf ("C2");
+                break;
+
+                case COLOURRAM1864:
+                    value.Printf ("C4");
+                break;
+
+                case COLOURRAMST4:
+                    value.Printf ("CS");
                 break;
 
                 case ROM:
@@ -15329,6 +14312,65 @@ void DebugWindow::DebugDisplay1864ColorRam()
     }
 }
 
+void DebugWindow::DebugDisplayScn2672Ram()
+{
+    if (!(computerConfiguration.scn2672Configuration.defined))
+    {
+        if (xmlLoaded_)
+        {
+            XRCCTRL(*this, "MEM_Message", wxStaticText)->SetLabel("SCN2672 not running");
+            XRCCTRL(*this, "DebugMemType", wxChoice)->SetSelection(0);
+        }
+        return;
+    }
+
+    long start = get16BitValue("DebugDisplayPage");
+    if (start == -1)  return;
+    XRCCTRL(*this, "DebugDisplayPage", HexEdit)->saveNumber((int)start);
+
+    wxString idReference, value;
+
+    Word ramMask = getAddressMask();
+    while (start > ramMask)
+        start -=  (ramMask + 1);
+
+    memoryStart_ = (unsigned int)start;
+    p_Computer->setDebugMemoryStart(start);
+
+    XRCCTRL(*this, "MEM_Message", wxStaticText)->SetLabel("");
+
+    for (int x=0; x<16; x++)
+    {
+        idReference.Printf("TOP_HEADER%01X", x);
+        value.Printf("  %01X", (unsigned int)((start+x)&0xf));
+        XRCCTRL(*this, idReference, wxStaticText)->SetLabel(value);
+    }
+    for (int y=0; y<16; y++)
+    {
+        idReference.Printf("MEM_HEADER%01X", y);
+        XRCCTRL(*this, idReference, wxStaticText)->SetForegroundColour(guiTextColour[GUI_COL_BLACK]);
+
+        value.Printf("%04X", (unsigned int)start);
+        XRCCTRL(*this, idReference, wxStaticText)->SetLabel(value);
+
+        ShowCharacters(start, y);
+        for (int x=0; x<16; x++)
+        {
+            idReference.Printf("MEM%01X%01X", y, x);
+            value.Printf("%02X", debugReadMem(start));
+
+            XRCCTRL(*this, idReference, MemEdit)->SetForegroundColour(guiTextColour[GUI_COL_BLACK]);
+
+            XRCCTRL(*this, idReference, wxTextCtrl)->ChangeValue("");
+            XRCCTRL(*this, idReference, MemEdit)->ChangeValue(value);
+
+            start++;
+            while (start > ramMask)
+            start -=  (ramMask + 1);
+        }
+    }
+}
+
 void DebugWindow::DebugDisplay6845CharRom()
 {
     if (!(computerConfiguration.mc6845Configuration.defined))
@@ -15804,8 +14846,12 @@ void DebugWindow::onEditMemory(wxCommandEvent&event)
                 setMemoryType((int)id, VP570RAM);
             else if (strValue == "N.")
                 setMemoryType((int)id, NVRAM);
-            else if (strValue == "C.")
+            else if (strValue == "C2")
                 setMemoryType((int)id, COLOURRAM);
+            else if (strValue == "C4")
+                setMemoryType((int)id, COLOURRAM1864);
+            else if (strValue == "CS")
+                setMemoryType((int)id, COLOURRAMST4);
             else if (strValue == " ")
                 setMemoryType((int)id, UNDEFINED);
             else if (strValue == "")
@@ -15843,6 +14889,9 @@ void DebugWindow::onEditMemory(wxCommandEvent&event)
                                         "M. = Mapped RAM\n"
                                         "E. = VP570 Expansion RAM\n"
                                         "N. = NVRAM\n"
+                                        "C2 = CDP1862 Colour RAM access\n"
+                                        "C4 = CDP1864 Colour RAM access\n"
+                                        "CS = RCA Studio IV Colour RAM access\n"
                                         "CP = CDP1805 CPU RAM\n"
                                         "PR = 1870 Page RAM\n"
                                         "CR = 1870 Character RAM or\n"
@@ -15851,7 +14900,6 @@ void DebugWindow::onEditMemory(wxCommandEvent&event)
                                         "M5 = MC6845 Video RAM\n"
                                         "MR = MC6845 Register or Mapped ROM\n"
                                         "TC = Test Cartridge ROM\n"
-                                        "C. = Victory or Vip Colour RAM access\n"
                                         "P.  = Partly RAM\n"
                                         "\nNote: some options are only allowed\n"
                                         "in specific cases.\n",
@@ -15872,6 +14920,7 @@ void DebugWindow::onEditMemory(wxCommandEvent&event)
         case CDP_1862:
         case CDP_1864:
         case STUDIO_IV_COLOR:
+        case SCN2672_RAM:
         case V_6845:
         case I_8275:
         case I_8275_RAM:
@@ -15897,7 +14946,7 @@ void DebugWindow::onEditMemory(wxCommandEvent&event)
             {
                 if (id == 255)
                 {
-                    debugDisplayPageSpinUp();
+                    debugDisplayPageSpinUp(0x100);
                     XRCCTRL(*this, "MEM00", MemEdit)->SetFocus();
                     XRCCTRL(*this, "MEM00", MemEdit)->SelectAll();
                 }
@@ -15976,6 +15025,202 @@ void DebugWindow::setMemoryType(int id, int setType)
         (void)wxMessageBox( "Only RAM (.), ROM (R), MAPPED RAM (M.), MAPPED ROM (MR), CDP1870 (PR/CR), MC6845 (M5/MR), MC6847 (M7) or UNDEFINED (space) allowed in Xml emulation\n",
                                     "Emma 02", wxICON_ERROR | wxOK );
     }
+}
+
+#if defined(__WXMSW__)
+static void setW2kBorderlessTextCtrlHeights(wxWindow* parent)
+{
+    wxWindowList& children = parent->GetChildren();
+    for (wxWindowList::compatibility_iterator node = children.GetFirst();
+         node; node = node->GetNext())
+    {
+        wxWindow* child = node->GetData();
+        wxTextCtrl* textCtrl = wxDynamicCast(child, wxTextCtrl);
+        if (textCtrl != NULL &&
+            (textCtrl->GetWindowStyle() & wxNO_BORDER) != 0 &&
+            (textCtrl->GetWindowStyle() & wxTE_MULTILINE) == 0)
+        {
+            wxSize size = textCtrl->GetSize();
+            int textHeight = textCtrl->GetCharHeight();
+            if (size.x > 0 && textHeight >= 4)
+            {
+                // Preserve the XRC width. Passing -1 as the width here resets
+                // the minimum width to the wx 2.8 best-size default, making the
+                // Memory Dump columns much wider than their XRC dimensions.
+                textCtrl->SetMinSize(wxSize(size.x, textHeight));
+            }
+        }
+        setW2kBorderlessTextCtrlHeights(child);
+    }
+}
+#endif
+
+#if defined(__linux__)
+static void setLinuxCompactTextCtrlHeights(wxWindow* parent)
+{
+    wxWindowList& children = parent->GetChildren();
+    for (wxWindowList::compatibility_iterator node = children.GetFirst();
+         node; node = node->GetNext())
+    {
+        wxWindow* child = node->GetData();
+        wxTextCtrl* textCtrl = wxDynamicCast(child, wxTextCtrl);
+        if (textCtrl != NULL &&
+            (textCtrl->GetWindowStyle() & wxNO_BORDER) != 0 &&
+            (textCtrl->GetWindowStyle() & wxTE_MULTILINE) == 0)
+        {
+            wxSize size = textCtrl->GetSize();
+            int textHeight = textCtrl->GetCharHeight();
+            if (size.x > 0 && textHeight >= 4)
+            {
+                // Keep the XRC width. GTK's entry minimum height (theme/CSR)
+                // otherwise stretches the Memory Dump 256-byte grid and the
+                // 1802/Pseudo debugger register, flag and I/O fields to
+                // 29-33 px per row instead of the 22 px seen on Windows, macOS
+                // and Fedora.
+                textCtrl->SetMinSize(wxSize(size.x, textHeight + 3));
+            }
+        }
+        setLinuxCompactTextCtrlHeights(child);
+    }
+}
+
+void DebugWindow::setLinuxDebugEditSizes()
+{
+    wxPanel* pages[3] =
+    {
+        XRCCTRL(*this, "MemoryDump", wxPanel),
+        XRCCTRL(*this, "PanelTrace", wxPanel),
+        XRCCTRL(*this, "PanelChip8", wxPanel)
+    };
+    for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
+    {
+        if (pages[i] != NULL)
+        {
+            setLinuxCompactTextCtrlHeights(pages[i]);
+            pages[i]->Layout();
+        }
+    }
+}
+
+void DebugWindow::setLinuxDebugButtonLabels()
+{
+    // The shared Windows/Linux XRC keeps padding spaces around some Debugger
+    // 1802 button labels so the Windows wxBU_EXACTFIT buttons get the intended
+    // width. Leave those XRC labels untouched and trim only on Linux, where
+    // wxGTK sizes the buttons from the label text. Run this before
+    // defaultGuiSize_ is measured so the default window width uses the compact
+    // trace row, and update the trace page layout so the DebugRight marker
+    // moves with it.
+    wxToggleButton* traceButton = XRCCTRL(*this, "TraceButton", wxToggleButton);
+    if (traceButton != NULL)
+        traceButton->SetLabel("Trace");
+    wxToggleButton* traceTrapButton = XRCCTRL(*this, "TraceTrapButton", wxToggleButton);
+    if (traceTrapButton != NULL)
+        traceTrapButton->SetLabel("Break");
+    wxToggleButton* dmaButton = XRCCTRL(*this, "DmaButton", wxToggleButton);
+    if (dmaButton != NULL)
+        dmaButton->SetLabel("DMA");
+
+    wxWindow* buttons[] =
+    {
+        traceButton,
+        XRCCTRL(*this, "TraceBackButton", wxToggleButton),
+        traceTrapButton,
+        dmaButton,
+        XRCCTRL(*this, "IntButton", wxToggleButton),
+        XRCCTRL(*this, "SyncButton", wxToggleButton),
+        XRCCTRL(*this, "ClearButton", wxButton),
+        XRCCTRL(*this, "DebugRunButton", wxButton)
+    };
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++)
+    {
+        if (buttons[i] == NULL)
+            continue;
+        buttons[i]->InvalidateBestSize();
+#if defined(__WXGTK3__)
+        // wxGTK3 honors wxBU_EXACTFIT in wxButton (Clear/RUN) by zeroing the
+        // button CSS padding, but wxToggleButton ignores it and keeps the GTK
+        // theme padding (~16 px per side). Give the row buttons Windows-like
+        // tight spacing around the text instead of the wide default padding.
+        wxWindowGtkCssAccess::ApplyCssStyle(buttons[i],
+            "button { padding-left: 2px; padding-right: 2px; }");
+#endif
+    }
+
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace != NULL)
+        panelTrace->Layout();
+}
+
+void DebugWindow::setLinuxDebugChoiceSizes()
+{
+    // wxGTK's wxChoice best size carries much more padding and arrow space
+    // than the item text needs (~62 px extra on GTK2, ~40 px on GTK3). That
+    // makes the first three Debugger 1802 grid columns (Log/Reset/Read,
+    // Gen. INT/ADC and D/Rx) far wider than their text. Give the four trap
+    // register/command and memory type choices a minimum width based on the
+    // widest item text plus the GTK arrow/padding, so the columns shrink but
+    // longer selections (CNTR, DSMB, Write) still fit. Run this before
+    // defaultGuiSize_ is measured so the DebugRight marker and the default
+    // window width follow the narrower grid.
+    static const char* choiceIds[] =
+    {
+        "TregRegister",
+        "TrapCommand",
+        "TrapRegister",
+        "TmemType"
+    };
+    for (size_t i = 0; i < sizeof(choiceIds) / sizeof(choiceIds[0]); i++)
+    {
+        wxChoice* choice = XRCCTRL(*this, choiceIds[i], wxChoice);
+        if (choice == NULL)
+            continue;
+        int widest = 0;
+        for (unsigned int j = 0; j < choice->GetCount(); j++)
+        {
+            wxSize extent = choice->GetTextExtent(choice->GetString(j));
+            if (extent.x > widest)
+                widest = extent.x;
+        }
+        int target = widest + 38;
+        if (widest > 0 && target < choice->GetBestSize().x)
+        {
+            choice->SetMinSize(wxSize(target, -1));
+            choice->InvalidateBestSize();
+        }
+    }
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace != NULL)
+        panelTrace->Layout();
+}
+#endif
+
+void DebugWindow::setW2kDebugEditSizes()
+{
+#if defined(__WXMSW__)
+    int osMajorVersion = 0;
+    int osMinorVersion = 0;
+    wxGetOsVersion(&osMajorVersion, &osMinorVersion);
+    if (osMajorVersion != 5 || osMinorVersion != 0)
+        return;
+
+    wxPanel* memoryDump = XRCCTRL(*this, "MemoryDump", wxPanel);
+    wxPanel* debugger1802 = XRCCTRL(*this, "PanelTrace", wxPanel);
+    wxPanel* debuggerPseudo = XRCCTRL(*this, "PanelChip8", wxPanel);
+
+    // These pages use borderless single-line text controls for the memory
+    // bytes/address and debugger register, I/O, flag and pseudo-register
+    // fields. wx 2.8 gives them extra vertical space on Windows 2000, leaving
+    // their text high in the control. Match the font height while retaining
+    // each field's XRC width, then lay out the page sizers again.
+    setW2kBorderlessTextCtrlHeights(memoryDump);
+    setW2kBorderlessTextCtrlHeights(debugger1802);
+    setW2kBorderlessTextCtrlHeights(debuggerPseudo);
+
+    memoryDump->Layout();
+    debugger1802->Layout();
+    debuggerPseudo->Layout();
+#endif
 }
 
 void DebugWindow::memoryDisplaySetGuiSize(int offset)
@@ -16088,6 +15333,10 @@ void DebugWindow::memoryDisplay()
             DebugDisplay8275VideoRam();
         break;
             
+        case SCN2672_RAM:
+            DebugDisplayScn2672Ram();
+        break;
+
         case V_6845:
             DebugDisplay6845CharRom();
         break;
@@ -16175,6 +15424,10 @@ Word DebugWindow::getAddressMask()
         case V_6845:
         case V_6847:
             return 0x7ff;
+        break;
+
+        case SCN2672_RAM:
+            return 0x7fff;
         break;
 
         case V_6847_RAM:
@@ -16288,7 +15541,7 @@ void DebugWindow::onDebugEmsPage(wxCommandEvent&WXUNUSED(event))
     XRCCTRL(*this, "DebugEmsNumber", HexEdit)->saveNumber((int)emsNumber_);
     XRCCTRL(*this, "DebugEmsPage", HexEdit)->saveNumber((int)page);
 
-    if (emsNumber_ >= computerConfiguration.emsMemoryConfiguration.size())
+    if (emsNumber_ < 0 || (size_t)emsNumber_ >= computerConfiguration.emsMemoryConfiguration.size())
         emsNumber_ = computerConfiguration.emsMemoryConfiguration.size() - 1;
 
     if (page > computerConfiguration.emsMemoryConfiguration[emsNumber_].output.mask)
@@ -16316,7 +15569,7 @@ void DebugWindow::onDebugEmsNumber(wxCommandEvent&WXUNUSED(event))
     XRCCTRL(*this, "DebugEmsNumber", HexEdit)->saveNumber((int)emsNumber_);
     XRCCTRL(*this, "DebugEmsPage", HexEdit)->saveNumber((int)page);
 
-    if (emsNumber_ >= computerConfiguration.emsMemoryConfiguration.size())
+    if (emsNumber_ < 0 || (size_t)emsNumber_ >= computerConfiguration.emsMemoryConfiguration.size())
         emsNumber_ = computerConfiguration.emsMemoryConfiguration.size() - 1;
 
     if (page > computerConfiguration.emsMemoryConfiguration[emsNumber_].output.mask)
@@ -16505,6 +15758,14 @@ Byte DebugWindow::debugReadMem(Word address)
                 return 0;
         break;
             
+        case SCN2672_RAM:
+            if (computerConfiguration.scn2672Configuration.defined)
+                return p_Computer->readScn2672Ram(address);
+            else
+                return 0;
+    break;
+        break;
+
         case V_6845:
             if (computerConfiguration.mc6845Configuration.defined)
                 return p_Computer->read6845CharRom(address);
@@ -16609,6 +15870,11 @@ void DebugWindow::debugWriteMem(Word address, Byte value)
                 p_Computer->write8275VideoRam(address, value);
         break;
             
+        case SCN2672_RAM:
+            if (computerConfiguration.scn2672Configuration.defined)
+                p_Computer->writeScn2672Ram(address, value);
+        break;
+
         case V_6845:
             if (computerConfiguration.mc6845Configuration.defined)
                 p_Computer->write6845CharRom(address, value);
@@ -16669,7 +15935,7 @@ void DebugWindow::updateTitle()
         title = title + " ** CPU STOPPED **";
     p_Computer->SetTitle(getRunningComputerText() + title);
     p_Computer->updateTitle(title);
-    p_Computer->setDebugMode(debugMode_, chip8DebugMode_, trace_, traceDma_, traceInt_, traceChip8Int_);
+    p_Computer->setDebugMode(debugMode_, chip8DebugMode_, trace_, traceBack_, traceDma_, traceInt_, traceChip8Int_);
 }
 
 void DebugWindow::updateDebugMenu(bool debugMode)
@@ -16682,10 +15948,10 @@ void DebugWindow::updateDebugMenu(bool debugMode)
             p_Computer->setPercentageClock(1);
         else
             p_Computer->setPercentageClock(percentageClock_);
-        p_Main->eventUpdateTitle();
+        p_Main->guiUpdateTitle();
     }
     XRCCTRL(*this,"PercentageClock", wxSlider)->Enable(debugMode_);
-    XRCCTRL(*this,"PercentageClockText", wxStaticText)->Enable(debugMode_);
+//    XRCCTRL(*this,"PercentageClockText", wxStaticText)->Enable(debugMode_);
 }
 
 void DebugWindow::onDebugMode(wxCommandEvent&event)
@@ -16706,7 +15972,7 @@ void DebugWindow::updateChip8DebugMenu(bool debugMode)
 {
     chip8DebugMode_ = debugMode;
     XRCCTRL(*this,"Chip8DebugMode", wxCheckBox)->SetValue(chip8DebugMode_);
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void DebugWindow::onChip8DebugMode(wxCommandEvent&event)
@@ -16719,12 +15985,14 @@ void DebugWindow::onChip8DebugMode(wxCommandEvent&event)
         else
             p_Computer->setPercentageClock(percentageClock_);
     }
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
     enableChip8DebugGui(true);
 }
 
 void DebugWindow::onChip8PauseButton(wxCommandEvent&WXUNUSED(event))
 {
+    if (!p_Main->computerAlive())
+        return;
     if (chip8Steps_ < 0)
     {
         XRCCTRL(*this, "Chip8PauseButton", wxBitmapButton)->SetBitmapLabel(pauseOnBitmap);
@@ -16735,6 +16003,8 @@ void DebugWindow::onChip8PauseButton(wxCommandEvent&WXUNUSED(event))
     else
     {
         chip8Steps_ = -1;
+        chip8StepOver_ = false;        // leave run mode with a clean step state
+        chip8HideReturnStack_ = -1;
         p_Computer->setSteps(-1);
     }
     updateChip8DebugMenu(true);
@@ -16761,7 +16031,7 @@ void DebugWindow::setChip8PauseState()
             XRCCTRL(*this, "Chip8StepButton", wxBitmapButton)->Enable(false);
         }
     }
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void DebugWindow::onChip8StepButton(wxCommandEvent&WXUNUSED(event))
@@ -16771,6 +16041,8 @@ void DebugWindow::onChip8StepButton(wxCommandEvent&WXUNUSED(event))
         chip8Steps_ = 1;
 
     chip8Steps_++;
+    chip8StepOver_ = false;            // each press is a fresh step
+    chip8HideReturnStack_ = -1;
     setChip8PauseState();
 //    p_Computer->setSteps(-1);
     performChip8Step_ = true;
@@ -16786,7 +16058,53 @@ void DebugWindow::pseudoTrace(Word address)
     chip8DebugTrace(pseudoDisassemble(address, true, false));
 }
 
-wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainLoop, bool* chip8register12bit, bool* pseudoLoaded)
+// True when the .syntax file marks this opcode with "hide_trace" - meaning
+// its internal bytecode execution should be hidden from the pseudo trace
+// until the instruction returns. Populated by definePseudoCommands().
+bool DebugWindow::hideTraceCommand(Byte command)
+{
+    for (size_t i = 0; i < hideTraceCommandNumber_; i++)
+    {
+        if (hideTraceCommand_[i] == command)
+            return true;
+    }
+    return false;
+}
+
+// Returns the PTC trace phase for the bytecode instruction at chip8PC:
+//   0 = SHOW   normal instruction (not involved in a hidden compound opcode)
+//   1 = HIDE   still inside a hidden compound opcode's procedure
+//   2 = ENTER  this instruction is a compound opcode that just began hiding
+//   3 = LAND   the compound opcode's final RET has completed; this is the
+//              first instruction after it
+// Hiding state is tracked on the PTC return stack (register R2). The final
+// RET that returns from the compound opcode is detected when R2 returns to
+// the depth recorded at ENTER (this happens only on that final RET, since the
+// hidden procedure runs at R2 <= depth and its internal RETs restore R2 to the
+// procedure's own level, which is below depth).
+int DebugWindow::chip8PtcTracePhase(Word chip8PC)
+{
+    int returnStack = p_Computer->getScratchpadRegister(2);
+
+    if (chip8HideReturnStack_ >= 0)
+    {
+        // Inside (or returned from) a hidden compound opcode.
+        if (returnStack == chip8HideReturnStack_)
+        {
+            chip8HideReturnStack_ = -1;   // final RET completed -> landing
+            return 3;                     // LAND
+        }
+        return 1;                         // HIDE
+    }
+    if (hideTraceCommand(p_Computer->readMemDebug(chip8PC)))
+    {
+        chip8HideReturnStack_ = returnStack;   // record entry depth
+        return 2;                              // ENTER
+    }
+    return 0;                                  // SHOW
+}
+
+wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainLoop, size_t* pseudoMainLoopCount, bool* chip8register12bit, Byte* pseudoProgramCounter, Byte* pseudoDataStack, bool* pseudoLoaded)
 {
     wxTextFile defFile;
 
@@ -16795,8 +16113,10 @@ wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainL
 
     *pseudoLoaded = false;
     *pseudoBaseVar = 0;
-    *pseudoMainLoop = 0;
+    *pseudoMainLoopCount = 0;
     *chip8register12bit = false;
+    *pseudoProgramCounter = 5;
+    *pseudoDataStack = 0xD;
     commandSyntaxFile_ = applicationDirectory_ + "Chip8.syntax";
 
     if (defFile.Open(applicationDirectory_ + "pseudo.def"))
@@ -16839,9 +16159,24 @@ wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainL
                 }
                 if (definition == "LOOP" && *pseudoLoaded)
                 {
+                    while (pseudoLine.Len() > 0 && *pseudoMainLoopCount < 8)
+                    {
+                        addressStr = extractWord(&pseudoLine);
+                        if (addressStr.ToLong(&loop, 16))
+                            pseudoMainLoop[(*pseudoMainLoopCount)++] = loop;
+                    }
+                }
+                if (definition == "PC" && *pseudoLoaded)
+                {
                     addressStr = extractWord(&pseudoLine);
-                    if (addressStr.ToLong(&loop, 16))
-                        *pseudoMainLoop = loop;
+                    if (addressStr.ToLong(&value, 16))
+                        *pseudoProgramCounter = (Byte)value;
+                }
+                if (definition == "DS" && *pseudoLoaded)
+                {
+                    addressStr = extractWord(&pseudoLine);
+                    if (addressStr.ToLong(&value, 16))
+                        *pseudoDataStack = (Byte)value;
                 }
                 if (definition == "FILE" && *pseudoLoaded)
                 {
@@ -16868,6 +16203,30 @@ wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainL
     }
     defFile.Close();
 
+    // Optional pseudo language variant: when the XML debugger config requests
+    // "forth" (e.g. <debugger><pseudo>forth</pseudo></debugger>) and the
+    // detected syntax file has a *_forth.syntax counterpart, switch to it
+    // (e.g. PTC701_R1.7.syntax -> PTC701_R1.7_forth.syntax). pseudoType_ stays
+    // unchanged so all pseudoType_ == "PTC"/"MSI88" handling still applies.
+    if (*pseudoLoaded && p_Computer->getPseudoVariant() == "forth")
+    {
+        wxString forthFileName = commandSyntaxFile_;
+        if (forthFileName.Right(7) == ".syntax")
+        {
+            forthFileName = forthFileName.Left(forthFileName.Len() - 7) + "_forth.syntax";
+            if (wxFile::Exists(forthFileName))
+            {
+                commandSyntaxFile_ = forthFileName;
+                if (mode_.gui)
+                {
+                    wxString label = XRCCTRL(*this, "Chip8Type", wxStaticText)->GetLabel();
+                    if (label.Find(" (Forth)") == wxNOT_FOUND)
+                        XRCCTRL(*this, "Chip8Type", wxStaticText)->SetLabel(label + " (Forth)");
+                }
+            }
+        }
+    }
+
     if (*pseudoLoaded)
         p_Main->definePseudoCommands();
     else
@@ -16883,7 +16242,7 @@ void DebugWindow::forcePseudoDefinition(wxString pseudoType, wxString filename, 
     pseudoLoaded_ = true;
     commandSyntaxFile_ = applicationDirectory_ + filename;
 //    XRCCTRL(*this, "Chip8Type", wxStaticText)->SetLabel(pseudoName);
-    p_Main->eventSetStaticTextValue("Chip8Type", pseudoName);
+    p_Main->guiSetStaticTextValue("Chip8Type", pseudoName);
     p_Main->definePseudoCommands();
 }
 
@@ -16898,8 +16257,11 @@ void DebugWindow::definePseudoCommands()
     singleByteCommandNumber_ = 0;
     trippleByteCommandNumber_ = 0;
     quadrupleByteCommandNumber_ = 0;
+    quintupleByteCommandNumber_ = 0;
     jumpCommandNumber_ = 0;
     branchCommandNumber_ = 0;
+    hideTraceCommandNumber_ = 0;
+    hideTraceCommand_.clear();
 
     if (inFile.Open(commandSyntaxFile_))
     {
@@ -16912,8 +16274,15 @@ void DebugWindow::definePseudoCommands()
             if (pseudoLine.Len() > 0)
             {
                 commandText = " " + pseudoLine;
-                while (commandText.Len() <= 6)
+                // Forth pseudo variant (*_forth.syntax): display mnemonics with
+                // exactly one space before the parameter field (e.g. "LIT 81D7",
+                // "?BRANCH 1E40"). Other pseudo languages keep the original
+                // fixed-width padding to at least 6 characters.
+                if (commandSyntaxFile_.Find("_forth.syntax") != wxNOT_FOUND)
                     commandText = commandText + " ";
+                else
+                    while (commandText.Len() <= 6)
+                        commandText = commandText + " ";
                 
                 pseudoLine=inFile.GetNextLine();
                 while (pseudoLine.Left(1) != "/")
@@ -16922,7 +16291,56 @@ void DebugWindow::definePseudoCommands()
                     pseudoCodeDetails_.resize(psuedoNumber_);
                     
                     pseudoCodeDetails_[psuedoNumber_-1].commandText = commandText;
-                    
+
+                    // Detect a "hide_trace" marker (e.g. "[TOS] , 78B7 hide_trace code=59").
+                    // When present, record the opcode so the debugger hides that
+                    // instruction's internal bytecode trace, then strip the marker
+                    // so the rest of the parser (parameterText etc.) is unaffected.
+                    bool hideTraceCmd = false;
+                    int hidePos = pseudoLine.Find("hide_trace");
+                    if (hidePos != wxNOT_FOUND)
+                    {
+                        hideTraceCmd = true;
+                        pseudoLine = pseudoLine.Left(hidePos).Trim(true) + " " +
+                                     pseudoLine.Mid(hidePos + 10).Trim(true);
+                    }
+                    if (hideTraceCmd)
+                    {
+                        int codePos2 = pseudoLine.Find("code=");
+                        if (codePos2 != wxNOT_FOUND)
+                        {
+                            wxString hexPart;
+                            wxString codeVal = pseudoLine.Mid(codePos2 + 5);
+                            for (size_t hc = 0; hc < codeVal.Len(); hc++)
+                            {
+                                EMMA_UNICHAR ch = codeVal.GetChar(hc);
+                                if ((ch >= wxT('0') && ch <= wxT('9')) ||
+                                    (ch >= wxT('a') && ch <= wxT('f')) ||
+                                    (ch >= wxT('A') && ch <= wxT('F')))
+                                    hexPart += ch;
+                                else
+                                    break;
+                            }
+                            long hideLong = 0;
+                            if (hexPart.ToLong(&hideLong, 16))
+                            {
+                                bool foundHt = false;
+                                for (size_t i = 0; i < hideTraceCommandNumber_; i++)
+                                {
+                                    if (hideTraceCommand_[i] == (Byte)hideLong)
+                                        foundHt = true;
+                                }
+                                if (!foundHt)
+                                {
+                                    hideTraceCommandNumber_++;
+                                    hideTraceCommand_.resize(hideTraceCommandNumber_);
+                                    hideTraceCommand_[hideTraceCommandNumber_-1] = (Byte)hideLong;
+                                }
+                            }
+                        }
+                    }
+
+                    command_offset = 0;
                     pseudoCodeDetails_[psuedoNumber_-1].length = 2;
                     if (pseudoLine.Mid(pseudoLine.Len()-7,1) == "=")
                     {
@@ -16965,6 +16383,22 @@ void DebugWindow::definePseudoCommands()
                         }
                     }
 
+                    if (pseudoLine.Mid(pseudoLine.Len()-11,1) == "=")
+                    {
+                        command_offset = 6;
+                        pseudoCodeDetails_[psuedoNumber_-1].length = 5;
+
+                        subCommand = pseudoLine.Mid(pseudoLine.Len()-10,2);
+
+                        if (subCommand.ToLong(&commandLong, 16))
+                        {
+                            quintupleByteCommandNumber_++;
+                            quintupleByteCommand_.resize(quintupleByteCommandNumber_);
+                            
+                            quintupleByteCommand_[quintupleByteCommandNumber_-1] = (Byte)commandLong;
+                        }
+                    }
+
                     subCommand = pseudoLine.Right(4+command_offset);
                     if (subCommand.Mid(1,1) == "=")
                     {
@@ -16980,7 +16414,11 @@ void DebugWindow::definePseudoCommands()
                         }
                         command = subCommand.Left(1);
                         subCommand = pseudoLine.Right(1);
-                        pseudoCodeDetails_[psuedoNumber_-1].parameterText = pseudoLine.Left(pseudoLine.Len()-7);
+                        int codePos = pseudoLine.Find("code=");
+                        if (codePos != wxNOT_FOUND)
+                            pseudoCodeDetails_[psuedoNumber_-1].parameterText = pseudoLine.Left(codePos);
+                        else
+                            pseudoCodeDetails_[psuedoNumber_-1].parameterText = "";
                     }
                     else
                     {
@@ -17134,6 +16572,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
     Byte chip8_opcode2 = p_Computer->readMemDebug(dis_address + 1);
     Byte chip8_opcode3 = 0;
     Byte chip8_opcode4 = 0;
+    Byte chip8_opcode5 = 0;
 
     wxString buffer, detailsBuffer, addressStr, charBufferStr;
     buffer = "";
@@ -17142,7 +16581,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
     Byte command = chip8_opcode1 >> 4;
     Word address = ((chip8_opcode1 & 0xf) << 8) + chip8_opcode2;
     
-    Byte nibble[5];
+    Byte nibble[9];
     nibble[0] = chip8_opcode1&0xf;
     nibble[1] = (chip8_opcode2>>4)&0xf;
     nibble[2] = chip8_opcode2&0xf;
@@ -17158,12 +16597,17 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
 
     Word valueI, RegisterA, RegisterB;
     
-    if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020")
+    if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
     {
         chip8_opcode3 = p_Computer->readMemDebug(dis_address + 2);
         chip8_opcode4 = p_Computer->readMemDebug(dis_address + 3);
+        chip8_opcode5 = p_Computer->readMemDebug(dis_address + 4);
         nibble[3] = (chip8_opcode3>>4)&0xf;
         nibble[4] = chip8_opcode3&0xf;
+        nibble[5] = (chip8_opcode4>>4)&0xf;
+        nibble[6] = chip8_opcode4&0xf;
+        nibble[7] = (chip8_opcode5>>4)&0xf;
+        nibble[8] = chip8_opcode5&0xf;
     }
     
     if (pseudoType_ == "STIV")
@@ -17198,28 +16642,27 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
     Word addressRZ = p_Computer->getChip8baseVar() + rZ*2;
 //    Byte valueX = p_Computer->readMemDebug(addressX);
     Byte valueY = p_Computer->readMemDebug(addressY);
-
+    Word sysAddr = 0;
 
     //Calculation variables
     size_t hexValueDigits;
-    Byte kkValue = 0, ddValue = 0, lValue = 0, nValue = 0, oValue = 0, pValue = 0, qValue = 0, vvValue = 0, wwValue = 0, registerR = 0, registerX = 0, registerY = 0, registerZ = 0;
+    Byte kkValue = 0, ddValue = 0, lValue = 0, nValue = 0, oValue = 0, pValue = 0, qValue = 0, vvValue = 0, wwValue = 0, xxValue = 0, registerR = 0, registerX = 0, registerY = 0, registerZ = 0;
     char currentChar;
     bool commandFound, parameterFound;
-    wxString tempStr1, tempStr2;
-    wxString parameterStr, parameter, firstParameter, secondParameter, regNumberStr, detailsStr;
+    wxString parameterStr, parameter, firstParameter, secondParameter;
     
-    buffer = " Illegal instruction";
+    buffer.Printf(" Illegal instruction %02X", chip8_opcode1);
 
     if (showOpcode)
     {
-        if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020")
+        if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
             addressStr.Printf("%04X: %02X%02X    ", dis_address, chip8_opcode1, chip8_opcode2);
         else
             addressStr.Printf("%04X: %02X%02X", dis_address, chip8_opcode1, chip8_opcode2);
     }
     else
     {
-        if (pseudoType_ == "STIV")
+        if (pseudoType_ == "STIV" || pseudoType_ == "SUPERCHIP" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
             addressStr.Printf("%04X", dis_address);
         else
             addressStr.Printf("%03X", dis_address&0xfff);
@@ -17305,6 +16748,10 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                 {
                     wwValue = chip8_opcode4;
                 }
+                if (currentChar == 't')
+                {
+                    xxValue = chip8_opcode5;
+                }
                 if (currentChar == 'x')
                 {
                     if (registerX == 0xff)
@@ -17343,7 +16790,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                     switch (pseudoCodeDetails_[pseudoNr].length)
                     {
                         case 1:
-                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020")
+                            if (pseudoType_ == "AMVBAS" || pseudoType_ == "AM4KBAS1978" || pseudoType_ == "AM4KBAS" || pseudoType_ == "AM4KBASPLUS" || pseudoType_ == "AM4KBAS2020" || pseudoType_ == "PTC" || pseudoType_ == "MSI88")
                                 addressStr.Printf("%04X: %02X      ", dis_address, chip8_opcode1);
                             else
                                 addressStr.Printf("%04X: %02X  ", dis_address, chip8_opcode1);
@@ -17356,11 +16803,18 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                         case 4:
                             addressStr.Printf("%04X: %02X%02X%02X%02X", dis_address, chip8_opcode1, chip8_opcode2, chip8_opcode3, chip8_opcode4);
                         break;
+
+                        case 5:
+                            addressStr.Printf("%04X: %02X%02X%02X  ", dis_address, chip8_opcode1, chip8_opcode2, chip8_opcode3);
+                        break;
                     }
                 }
 
                 wxString pseudoLine = pseudoCodeDetails_[pseudoNr].parameterText;
                 wxString pseudoLineCopy = pseudoLine;
+                wxString commandText = pseudoCodeDetails_[pseudoNr].commandText;
+                commandText.Trim(false);
+                commandText.Trim(true);
                 firstParameter = extractWord(&pseudoLineCopy);
                 pseudoLine = pseudoCodeDetails_[pseudoNr].parameterText;
                 
@@ -17408,10 +16862,58 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                         parameterStr.Printf("%02X", wwValue);
                         parameterFound = true;
                     }
+                    if (parameter == "tt")
+                    {
+                        parameterStr.Printf("%02X", xxValue);
+                        parameterFound = true;
+                    }
+                    if (parameter == "kkvv")
+                    {
+                        parameterStr.Printf("%04X", (kkValue << 8) | vvValue);
+                        parameterFound = true;
+                    }
+                    if (parameter == "[kkvv]")
+                    {
+                        parameterStr.Printf("[%04X]", (kkValue << 8) | vvValue);
+                        parameterFound = true;
+                    }
+                    if (parameter == "wwtt")
+                    {
+                        parameterStr.Printf("%04X", (wwValue << 8) | xxValue);
+                        parameterFound = true;
+                    }
+                    if (parameter == "[wwtt]")
+                    {
+                        parameterStr.Printf("[%04X]", (wwValue << 8) | xxValue);
+                        parameterFound = true;
+                    }
+                    if (parameter == "sys")
+                    {
+                        sysAddr = (chip8_opcode2 << 8) | ((chip8_opcode1 & 0x7F) << 1);
+                        parameterStr.Printf("%04X", sysAddr);
+                        parameterFound = true;
+                    }
+                    if (parameter == "brf")
+                    {
+                        Word target = dis_address + 1 + chip8_opcode2;
+                        parameterStr.Printf("%04X", target);
+                        parameterFound = true;
+                    }
+                    if (parameter == "brb")
+                    {
+                        Word target = dis_address + 1 + chip8_opcode2 - 256;
+                        parameterStr.Printf("%04X", target);
+                        parameterFound = true;
+                    }
                     if (parameter.Left(5) == "c-hex")
                     {
                         address = 0x200 + (((ddValue & 0xf0) >> 4) * 10 + (ddValue & 0xf)) * 2;
                         parameterStr.Printf("%03X", address);
+                        parameterFound = true;
+                    }
+                    if (parameter.Left(6) == "const=")
+                    {
+                        parameterStr = parameter.Mid(6);
                         parameterFound = true;
                     }
                     if (parameter.Left(3) == "hex")
@@ -17480,7 +16982,35 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                     }
                     if (parameter.Left(3) == "mem")
                     {
-                        if (hexValueDigits == 3)
+                        if (pseudoCodeDetails_[pseudoNr].length == 1)
+                        {
+                            // 1-byte combined opcode (e.g. MSI-88 "PUSH [810A]"
+                            // / "PUSH 810B+[810A]"): the address is fixed in the
+                            // .syntax parameter ("mem=810A"), not in operand
+                            // bytes (opcode2/3 belong to the next instruction),
+                            // so display the parameter's address directly.
+                            Word memAddr = 0;
+                            wxString addrPart = parameter.Mid(4);
+                            int dashPos = addrPart.Find('-');
+                            if (dashPos != wxNOT_FOUND)
+                                addrPart = addrPart.Left(dashPos);
+                            long memAddrLong = 0;
+                            if (addrPart.ToLong(&memAddrLong, 16))
+                            {
+                                memAddr = (Word)memAddrLong;
+                                parameterStr.Printf("[%04X]", memAddr);
+                            }
+                            else
+                                parameterStr = "[" + addrPart + "]";
+                            parameterFound = true;
+                        }
+                        else if (hexValueDigits == 4)
+                        {
+                            address = (chip8_opcode2 << 8) + chip8_opcode3;
+                            parameterStr.Printf("%04X", address);
+                            parameterStr = "["+ parameterStr + "]";
+                        }
+                        else if (hexValueDigits == 3)
                         {
                             parameterStr.Printf("%03X", address);
                             parameterStr = "["+ parameterStr + "]";
@@ -17488,15 +17018,12 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                         else
                         {
                             parameterStr.Printf("%02X", address&0xff);
-                            if (parameter.Mid(5,1) == "0")
+                            if (parameter.Mid(4,2) == "00")
                                 parameterStr = "["+ parameterStr + "]";
+                            else if (parameter.Mid(4,1) == "0")
+                                parameterStr = "["+ parameter.Mid(5,1) + parameterStr + "]";
                             else
-                            {
-                                if (parameter.Mid(4,1) == "0")
-                                    parameterStr = "["+ parameter.Mid(5,1) + parameterStr + "]";
-                                else
-                                    parameterStr = "["+ parameter.Mid(4,2) + parameterStr + "]";
-                            }
+                                parameterStr = "["+ parameter.Mid(4,2) + parameterStr + "]";
                         }
                         parameterFound = true;
                     }
@@ -17601,7 +17128,15 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                     }
                     if (parameter == ',')
                     {
-                        parameterStr = ", ";
+                        // Forth pseudo variant (*_forth.syntax): separate
+                        // parameters with a single space instead of a comma,
+                        // e.g. "LDAND 6007 40" instead of "LDAND 6007, 40".
+                        // The assembler accepts both forms (see the ',' case in
+                        // checkParameterPseudo), so the display round-trips.
+                        if (commandSyntaxFile_.Find("_forth.syntax") != wxNOT_FOUND)
+                            parameterStr = " ";
+                        else
+                            parameterStr = ", ";
                         parameterFound = true;
                     }
                     if (parameter == '+')
@@ -17636,6 +17171,26 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                         if (includeDetails)
                             additionalDetailsPrintStr_ = parameter.Right(parameter.Len()-4);
                     }
+                    if (parameter.Left(5) == "stack")
+                    {
+                        parameterFound = true;
+                        parameterStr = "";
+                        additionalChip8StackDetails_ = true;
+                    }
+                    if (parameter.Left(8) == "force_ds")
+                    {
+                        parameterFound = true;
+                        parameterStr = "";
+                        additionalChip8StackDetails_ = true;
+                        additionalChip8ForceDsDetails_ = true;
+                    }
+                    if (parameter.Left(8) == "force_rs")
+                    {
+                        parameterFound = true;
+                        parameterStr = "";
+                        additionalChip8StackDetails_ = true;
+                        additionalChip8ForceRsDetails_ = true;
+                    }
                     if (parameter.Left(3) == "det")
                     {
                         parameterFound = true;
@@ -17655,7 +17210,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                                 additionalDetailsAddress_ = addressRX;
                                 additionalDetailsPrintStr_.Printf("R%01X=", rX);
                                 additionalDetailsPrintStr_ += "%04X";
-                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R;
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
                             }
                             if (firstParameter == "Ry")
                             {
@@ -17663,7 +17218,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                                 additionalDetailsAddress_ = addressRY;
                                 additionalDetailsPrintStr_.Printf("R%01X=", rY);
                                 additionalDetailsPrintStr_ += "%04X";
-                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R;
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
                             }
                             if (firstParameter == "Rz")
                             {
@@ -17671,7 +17226,7 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                                 additionalDetailsAddress_ = addressRZ;
                                 additionalDetailsPrintStr_.Printf("R%01X=", rZ);
                                 additionalDetailsPrintStr_ += "%04X";
-                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R;
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
                             }
                             if (firstParameter == "[Rx]")
                             {
@@ -17811,6 +17366,240 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                                 additionalDetailsPrintStr_ += "%02X";
                                 additionalChip8DetailsType_ = PSEUDO_DETAILS_MI;
                             }
+                            if (firstParameter == "VA" || firstParameter == "VB" || firstParameter == "VC" || firstParameter == "VD" || firstParameter == "VE" | commandText == "@+VE!")
+                            {
+                                additionalChip8Details_ = true;
+                                int varIndex = 0;
+                                if (firstParameter == "VB") varIndex = 1;
+                                else if (firstParameter == "VC") varIndex = 2;
+                                else if (firstParameter == "VD") varIndex = 3;
+                                else if (firstParameter == "VE") varIndex = 4;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar() + (varIndex * 2);
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            // "RET" (standard syntax) or "EXIT" (Forth variant syntax):
+                            // show the return address from the R2 return stack.
+                            if (commandText == "RET" || commandText == "EXIT" || commandText == "EXIT4" || commandText == "EXIT8")
+                            {
+                                additionalChip8Details_ = true;
+                                Word r2 = p_Computer->getScratchpadRegister(2);
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(r2) << 8) + p_Computer->readMemDebug(r2 + 1);
+                                additionalDetailsPrintStr_ = "->%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_RETURN;
+                            }
+/*                            if (firstParameter == "[TOS]" || firstParameter == "!" || commandText.Find('!') != wxNOT_FOUND)
+                            {
+                                additionalChip8Details_ = true;
+                                Word rd = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(rd) << 8) + p_Computer->readMemDebug(rd + 1);
+                                // "LD24" (standard syntax) or "! (24-bit)" (Forth variant):
+                                // 24-bit zero-extended store of NOS at [TOS].
+                                if (commandText == "LD24" || commandText == "!24")
+                                {
+                                    additionalDetailsPrintStr_ = "[%04X]=%02X%02X%02X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_24;
+                                }
+                                else
+                                {
+                                    secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                    secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                    if (secondParameter == "NOS" || commandText.Find('C') == wxNOT_FOUND)
+                                    {
+                                        additionalDetailsPrintStr_ = "[%04X]=%04X";
+                                        additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_16;
+                                    }
+                                    else
+                                    {
+                                        additionalDetailsPrintStr_ = "[%04X]=%02X";
+                                        additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_8;
+                                    }
+                                }
+                            }
+                            if (firstParameter == "[NOS]")
+                            {
+                                additionalChip8Details_ = true;
+                                Word rd = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(rd + 2) << 8) + p_Computer->readMemDebug(rd + 3);
+                                additionalDetailsPrintStr_ = "[%04X]=%02X%02X%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_24;
+                            }
+                            if (firstParameter == "mem=6000-60FF")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x6000 + chip8_opcode2;
+                                if (secondParameter == "TOS")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", 0x6000 + chip8_opcode2);
+                                    additionalDetailsPrintStr_ += "%04X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                                }
+                                if (secondParameter == "TOS.0")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", 0x6000 + chip8_opcode2);
+                                    additionalDetailsPrintStr_ += "%02X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                                }
+                            }
+                            if (firstParameter == "mem=7800-78FF")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x7800 + chip8_opcode2;
+                                if (secondParameter == "TOS")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", 0x7800 + chip8_opcode2);
+                                    additionalDetailsPrintStr_ += "%04X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                                }
+                                if (secondParameter == "TOS.0")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", 0x7800 + chip8_opcode2);
+                                    additionalDetailsPrintStr_ += "%02X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                                }
+                            }
+                            if (firstParameter == "mem=0000-FFFF")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = (chip8_opcode2 << 8) + chip8_opcode3;
+                                if (secondParameter == "TOS")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", (chip8_opcode2 << 8) + chip8_opcode3);
+                                    additionalDetailsPrintStr_ += "%04X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                                }
+                                if (secondParameter == "TOS.0")
+                                {
+                                    additionalDetailsPrintStr_.Printf("[%04X]=", (chip8_opcode2 << 8) + chip8_opcode3);
+                                    additionalDetailsPrintStr_ += "%02X";
+                                    additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                                }
+                            }*/
+                            if (parameter.Left(9) == "det_mtos8")
+                            {
+                                additionalChip8Details_ = true;
+                                Word rd = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(rd) << 8) + p_Computer->readMemDebug(rd + 1);
+                                additionalDetailsPrintStr_ = "[%04X]=%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_8;
+                            }
+                            if (parameter.Left(10) == "det_mtos16")
+                            {
+                                additionalChip8Details_ = true;
+                                Word rd = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(rd) << 8) + p_Computer->readMemDebug(rd + 1);
+                                additionalDetailsPrintStr_ = "[%04X]=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_16;
+                            }
+                            if (parameter.Left(10) == "det_mtos24")
+                            {
+                                additionalChip8Details_ = true;
+                                Word rd = p_Computer->getScratchpadRegister(p_Computer->getPseudoDataStack());
+                                additionalDetailsAddress_ = (p_Computer->readMemDebug(rd) << 8) + p_Computer->readMemDebug(rd + 1);
+                                additionalDetailsPrintStr_ = "[%04X]=%02X%02X%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_MTOS_24;
+                            }
+                            if (parameter.Left(8) == "det_r_16")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = (chip8_opcode2 << 8) + chip8_opcode3;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", (chip8_opcode2 << 8) + chip8_opcode3);
+                                additionalDetailsPrintStr_ += "%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(7) == "det_r_8")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = (chip8_opcode2 << 8) + chip8_opcode3;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", (chip8_opcode2 << 8) + chip8_opcode3);
+                                additionalDetailsPrintStr_ += "%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                            }
+                            if (parameter.Left(9) == "det_60_16")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x6000 + chip8_opcode2;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", 0x6000 + chip8_opcode2);
+                                additionalDetailsPrintStr_ += "%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(8) == "det_60_8")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x6000 + chip8_opcode2;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", 0x6000 + chip8_opcode2);
+                                additionalDetailsPrintStr_ += "%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                            }
+                            if (parameter.Left(9) == "det_70_16")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x7800 + chip8_opcode2;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", 0x7800 + chip8_opcode2);
+                                additionalDetailsPrintStr_ += "%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(8) == "det_70_8")
+                            {
+                                secondParameter = extractWord(&pseudoLineCopy); // read ,
+                                secondParameter = extractWord(&pseudoLineCopy); // read second parameter
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = 0x7800 + chip8_opcode2;
+                                additionalDetailsPrintStr_.Printf("[%04X]=", 0x7800 + chip8_opcode2);
+                                additionalDetailsPrintStr_ += "%02X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_8;
+                            }
+                            if (parameter.Left(6) == "det_VA")
+                            {
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar();
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(6) == "det_VB")
+                            {
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar() + 2;
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(6) == "det_VC")
+                            {
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar() + 4;
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(6) == "det_VD")
+                            {
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar() + 6;
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
+                            if (parameter.Left(6) == "det_VE")
+                            {
+                                additionalChip8Details_ = true;
+                                additionalDetailsAddress_ = p_Computer->getChip8baseVar() + 6;
+                                additionalDetailsPrintStr_ = firstParameter + "=%04X";
+                                additionalChip8DetailsType_ = PSEUDO_DETAILS_R_16;
+                            }
                             if (!additionalChip8Details_)
                             {
                                 additionalChip8Details_ = true;
@@ -17827,6 +17616,8 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
                         parameterStr.Replace(" ","",true);
                     buffer += parameterStr;
                 }
+                if (addressStr.Len() - 6 + buffer.Len() > 28)
+                    buffer.Replace(", ", ",", true);
                 while (buffer.Len() < 21 && addressStr != "")
                     buffer += " ";
                 buffer = addressStr + buffer;
@@ -17847,45 +17638,156 @@ wxString DebugWindow::pseudoDisassemble(Word dis_address, bool includeDetails, b
 
 wxString DebugWindow::addDetails()
 {
-    wxString buffer, v2String;
+    wxString buffer = "", bufferLine2 = "",  v2String;
     Word valueI;
-
-    switch (additionalChip8DetailsType_)
+    
+    if (additionalChip8Details_)
     {
-        case PSEUDO_DETAILS_X:
-            buffer.Printf(additionalDetailsPrintStr_, p_Computer->readMemDebug(additionalDetailsAddress_));
-            if (additionalDetailsAddressV2_ != 0)
+        switch (additionalChip8DetailsType_)
+        {
+            case PSEUDO_DETAILS_X:
+                buffer.Printf(" " + additionalDetailsPrintStr_, p_Computer->readMemDebug(additionalDetailsAddress_));
+                if (additionalDetailsAddressV2_ != 0)
+                {
+                    v2String.Printf(additionalDetailsPrintStrV2_, p_Computer->readMemDebug(additionalDetailsAddressV2_));
+                    buffer += v2String;
+                }
+                break;
+                
+            case PSEUDO_DETAILS_R_8:
+                buffer.Printf(" " + additionalDetailsPrintStr_, p_Computer->readMemDebug(additionalDetailsAddress_));
+                break;
+                
+            case PSEUDO_DETAILS_R_16:
+                buffer.Printf(" " + additionalDetailsPrintStr_, (p_Computer->readMemDebug(additionalDetailsAddress_) << 8) + p_Computer->readMemDebug(additionalDetailsAddress_+1));
+                break;
+                
+            case PSEUDO_DETAILS_MR:
+                buffer.Printf(" " + additionalDetailsPrintStr_, p_Computer->readMemDebug((p_Computer->readMemDebug(additionalDetailsAddress_) << 8) + p_Computer->readMemDebug(additionalDetailsAddress_+1)));
+                break;
+                
+            case PSEUDO_DETAILS_I:
+                if (pseudoType_ == "STIV")
+                    valueI = (p_Computer->readMemDebug(0x27f6)<<8)+p_Computer->readMemDebug(0x27f7);
+                else
+                    valueI = p_Computer->getScratchpadRegister(CHIP8_I) & 0xfff;
+                buffer.Printf(" " + additionalDetailsPrintStr_, valueI);
+                break;
+                
+            case PSEUDO_DETAILS_MI:
+                if (pseudoType_ == "STIV")
+                    valueI = (p_Computer->readMemDebug(0x27f6)<<8)+p_Computer->readMemDebug(0x27f7);
+                else
+                    valueI = p_Computer->getScratchpadRegister(CHIP8_I) & 0xfff;
+                buffer.Printf(" " + additionalDetailsPrintStr_, p_Computer->readMemDebug(additionalDetailsAddress_));
+                break;
+                                
+            case PSEUDO_DETAILS_RETURN:
+                buffer.Printf(" " + additionalDetailsPrintStr_, additionalDetailsAddress_);
+                break;
+                
+            case PSEUDO_DETAILS_MTOS_8:
             {
-                v2String.Printf(additionalDetailsPrintStrV2_, p_Computer->readMemDebug(additionalDetailsAddressV2_));
-                buffer += v2String;
+                buffer.Printf(" " + additionalDetailsPrintStr_, additionalDetailsAddress_, p_Computer->readMemDebug(additionalDetailsAddress_));
             }
-        break;
-      
-        case PSEUDO_DETAILS_R:
-            buffer.Printf(additionalDetailsPrintStr_, (p_Computer->readMemDebug(additionalDetailsAddress_) << 8) + p_Computer->readMemDebug(additionalDetailsAddress_+1));
-        break;
-            
-        case PSEUDO_DETAILS_MR:
-            buffer.Printf(additionalDetailsPrintStr_, p_Computer->readMemDebug((p_Computer->readMemDebug(additionalDetailsAddress_) << 8) + p_Computer->readMemDebug(additionalDetailsAddress_+1)));
-        break;
-            
-        case PSEUDO_DETAILS_I:
-            if (pseudoType_ == "STIV")
-                valueI = (p_Computer->readMemDebug(0x27f6)<<8)+p_Computer->readMemDebug(0x27f7);
-            else
-                valueI = p_Computer->getScratchpadRegister(CHIP8_I) & 0xfff;
-            buffer.Printf(additionalDetailsPrintStr_, valueI);
+                break;
+                
+            case PSEUDO_DETAILS_MTOS_16:
+            {
+                buffer.Printf(" " + additionalDetailsPrintStr_, additionalDetailsAddress_, (p_Computer->readMemDebug(additionalDetailsAddress_) << 8) + p_Computer->readMemDebug(additionalDetailsAddress_ + 1));
+            }
+                break;
+                
+            case PSEUDO_DETAILS_MTOS_24:
+            {
+                buffer.Printf(" " + additionalDetailsPrintStr_, additionalDetailsAddress_,
+                              p_Computer->readMemDebug(additionalDetailsAddress_),
+                              p_Computer->readMemDebug(additionalDetailsAddress_ + 1),
+                              p_Computer->readMemDebug(additionalDetailsAddress_ + 2));
+            }
+                break;
+        }
+    }
+
+    if (additionalChip8StackDetails_)
+    {
+        bufferLine2 = getStackDetails(p_Computer->getPseudoDataStack(), PSEUDO_DATA_STACK);
+        if (bufferLine2 != "" && buffer != "")
+            bufferLine2 = "\n                         " + bufferLine2;
+        buffer += bufferLine2;
+        
+        bufferLine2 = getStackDetails(PSEUDO_RETURN_STACK_REGISTER, PSEUDO_RETURN_STACK);
+        if (bufferLine2 != "" && buffer != "")
+            bufferLine2 = "\n                         " + bufferLine2;
+        buffer += bufferLine2;
+    }
+
+    additionalChip8Details_ = false;
+    additionalChip8StackDetails_ = false;
+    additionalChip8ForceDsDetails_ = false;
+    additionalChip8ForceRsDetails_ = false;
+    return buffer;
+}
+
+wxString DebugWindow::getStackDetails(Byte registerValue, int stackSelector)
+{
+    wxString leadValue[] =
+    {
+        " DS: ", " RS: "
+    };
+    Word stackRegisterValue = p_Computer->getScratchpadRegister(registerValue);
+    if (stackRegisterValue == currentStackValue_[stackSelector] && (!additionalChip8ForceDsDetails_ || stackSelector == PSEUDO_RETURN_STACK) && (!additionalChip8ForceRsDetails_ || stackSelector == PSEUDO_DATA_STACK))
+        return "";
+        
+    wxString buffer = "";
+    int stackDepth;
+    if (stackSelector == PSEUDO_DATA_STACK)
+        stackDepth = (topOfStackSet_) ? (topOfDataStack_ - stackRegisterValue) : 6;
+    else
+        stackDepth = (topOfStackSet_) ? (topOfReturnStack_ - stackRegisterValue) : 6;
+    switch (stackDepth)
+    {
+        case 0:
+            buffer = leadValue[stackSelector] + "-";
         break;
 
-        case PSEUDO_DETAILS_MI:
-            if (pseudoType_ == "STIV")
-                valueI = (p_Computer->readMemDebug(0x27f6)<<8)+p_Computer->readMemDebug(0x27f7);
-            else
-                valueI = p_Computer->getScratchpadRegister(CHIP8_I) & 0xfff;
-            buffer.Printf(additionalDetailsPrintStr_, p_Computer->readMemDebug(additionalDetailsAddress_));
+        case 1:
+            buffer.Printf(leadValue[stackSelector] + "  %02X",
+                          p_Computer->readMemDebug(stackRegisterValue) << 8);
+        break;
+
+        case 2:
+            buffer.Printf(leadValue[stackSelector] + "%04X",
+                          (p_Computer->readMemDebug(stackRegisterValue) << 8) + p_Computer->readMemDebug(stackRegisterValue + 1));
+        break;
+
+        case 3:
+            buffer.Printf(leadValue[stackSelector] + "  %02X, %04X",
+                          p_Computer->readMemDebug(stackRegisterValue) << 8,
+                          (p_Computer->readMemDebug(stackRegisterValue + 1) << 8) + p_Computer->readMemDebug(stackRegisterValue + 2));
+        break;
+
+        case 4:
+            buffer.Printf(leadValue[stackSelector] + "%04X, %04X",
+                          (p_Computer->readMemDebug(stackRegisterValue) << 8) + p_Computer->readMemDebug(stackRegisterValue + 1),
+                          (p_Computer->readMemDebug(stackRegisterValue + 2) << 8) + p_Computer->readMemDebug(stackRegisterValue + 3));
+        break;
+
+        case 5:
+            buffer.Printf(leadValue[stackSelector] + "  %02X, %04X, %04X",
+                          p_Computer->readMemDebug(stackRegisterValue) << 8,
+                          (p_Computer->readMemDebug(stackRegisterValue + 1) << 8) + p_Computer->readMemDebug(stackRegisterValue + 2),
+                          (p_Computer->readMemDebug(stackRegisterValue + 3) << 8) + p_Computer->readMemDebug(stackRegisterValue + 4));
+        break;
+
+        default:
+            buffer.Printf(leadValue[stackSelector] + "%04X, %04X, %04X",
+                          (p_Computer->readMemDebug(stackRegisterValue) << 8) + p_Computer->readMemDebug(stackRegisterValue + 1),
+                          (p_Computer->readMemDebug(stackRegisterValue + 2) << 8) + p_Computer->readMemDebug(stackRegisterValue + 3),
+                          (p_Computer->readMemDebug(stackRegisterValue + 4) << 8) + p_Computer->readMemDebug(stackRegisterValue + 5));
         break;
     }
-    additionalChip8Details_ = false;
+    
     return buffer;
 }
 
@@ -17907,7 +17809,7 @@ void DebugWindow::onChip8Log(wxCommandEvent& WXUNUSED(event))
 {
 //    wxSetWorkingDirectory (workingDir_);
 //    int num = 0;
-    wxString fileName, number;
+    wxString fileName;
 
     fileName = wxFileSelector( "Select the log file to save",
                                debugDir_, "chip8_trace.log",
@@ -17926,9 +17828,6 @@ void DebugWindow::onChip8Log(wxCommandEvent& WXUNUSED(event))
         return;
 
     wxFileName FullPath = wxFileName(fileName, wxPATH_NATIVE);
-    wxString name = FullPath.GetName();
-    wxString path = FullPath.GetPath();
-    wxString ext = FullPath.GetExt();
 
 /*    while(wxFile::Exists(fileName))
     {
@@ -17975,12 +17874,25 @@ void DebugWindow::editChip8BreakPoint(wxListEvent&event)
         return;
     }
 
-    if (value > 0xfff)
+    if (pseudoType_ == "PTC" || pseudoType_ == "MSI88")
     {
-        (void)wxMessageBox( "Please specify value of 12 bit max\n",
-                                    "Emma 02", wxICON_ERROR | wxOK );
-        event.Veto();
-        return;
+        if (value > 0xffff)
+        {
+            (void)wxMessageBox( "Please specify value of 16 bit max\n",
+                                        "Emma 02", wxICON_ERROR | wxOK );
+            event.Veto();
+            return;
+        }
+    }
+    else
+    {
+        if (value > 0xfff)
+        {
+            (void)wxMessageBox( "Please specify value of 12 bit max\n",
+                                        "Emma 02", wxICON_ERROR | wxOK );
+            event.Veto();
+            return;
+        }
     }
 
     chip8BreakPoints_[selectedItem] = value;
@@ -17990,14 +17902,21 @@ void DebugWindow::addChip8BreakPoint()
 {
     wxString printBuffer;
 
-    printBuffer.Printf("%03X", chip8BreakPoints_[numberOfChip8BreakPoints_]);
+    if (pseudoType_ == "PTC" || pseudoType_ == "MSI88")
+        printBuffer.Printf("%04X", chip8BreakPoints_[numberOfChip8BreakPoints_]);
+    else
+        printBuffer.Printf("%03X", chip8BreakPoints_[numberOfChip8BreakPoints_]);
     chip8BreakPointWindowPointer->InsertItem(numberOfChip8BreakPoints_, printBuffer);
+    chip8BreakPointWindowPointer->SetItemImage(numberOfChip8BreakPoints_, checkedButton_, -1);
     numberOfChip8BreakPoints_++;
 }
 
 void DebugWindow::onChip8BreakPointAddress(wxCommandEvent&WXUNUSED(event))
 {
-    get12BitValue("Chip8BreakPointAddress");
+    if (pseudoType_ == "PTC" || pseudoType_ == "MSI88")
+        get16BitValue("Chip8BreakPointAddress");
+    else
+        get12BitValue("Chip8BreakPointAddress");
 }
 
 void DebugWindow::onChip8BreakPointSet(wxCommandEvent&WXUNUSED(event))

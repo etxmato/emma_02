@@ -40,11 +40,6 @@
 #include "main.h"
 #include "tms9918.h"
 
-#define TMS_GRAPHICS_I 0
-#define TMS_GRAPHICS_II 1
-#define TMS_MULTICOLOR 2
-#define TMS_TEXT 4
-
 #define SPRITE_8_8 0
 #define SPRITE_8_8_MAG 1
 #define SPRITE_16_16 2
@@ -61,9 +56,6 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
 
     videoType_ = VIDEOXMLTMS;
     colourIndex_ = COL_TMS_TRANSPARANT-16;
-
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
 
     defineColours();
 
@@ -85,20 +77,10 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
     spritePlanePointer = new wxBitmap(320, 240, 32);
     dcMemorySpritePlane.SelectObject(*spritePlanePointer);
 
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-    
-    gcMainAndSpritePlane = wxGraphicsContext::Create(dcMemoryMainAndSpritePlane);
-    gcMainAndSpritePlane->SetAntialiasMode(wxANTIALIAS_NONE);
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
-    gcMainPlane = wxGraphicsContext::Create(dcMemoryMainPlane);
-    gcMainPlane->SetAntialiasMode(wxANTIALIAS_NONE);
-
-    gcSpritePlane = wxGraphicsContext::Create(dcMemorySpritePlane);
-    gcSpritePlane->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
-    
     mode_ = TMS_GRAPHICS_I;
     nameAddress_ = 0;
     colorAddress_ = 0;
@@ -108,6 +90,20 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
     spriteAttributeTableAddress_ = 0;
     spritePatternTableAddress_ = 0;
     statusRegister_ = 0;
+    videoMemoryMask_  = 0xfff;
+    disableScreen_ = true;
+    enableInterrupt_ = false;
+    spriteSize16_ = 0;
+    spriteMagnify_ = 0;
+    spriteSelect_ = 0;
+
+    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918Register(TMS9918_FIFTH_SPRITE, (Byte)(statusRegister_ & 0x1f), DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918SelectorValue(TMS9918_MEMORY_SIZE_LARGE, videoMemoryMask_ == 0x3fff, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918SelectorValue(TMS9918_DISPLAY_ENABLE, !disableScreen_, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918SelectorValue(TMS9918_INTERRUPT_ENABLE, enableInterrupt_, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918DisplayMode(mode_, DO_NOT_SHOW_ANY_TRACE);
+    p_Main->setTms9918SelectorValue(TMS9918_SPRITE_SIZE, spriteSelect_, DO_NOT_SHOW_ANY_TRACE);
 
     switch (p_Main->getCpuStartupVideoRam())
     {
@@ -128,11 +124,11 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
     switch (p_Main->getCpuStartupRegisters())
     {
         case STARTUP_ZEROED:
-            for (int i=0; i<8; i++) writeRegister(i, 0);
+            for (int i=0; i<8; i++) writeRegister(i, 0, DO_NOT_SHOW_ANY_TRACE);
         break;
             
         case STARTUP_RANDOM:
-            for (int i=0; i<8; i++) writeRegister(i, rand() % 0x100);
+            for (int i=0; i<8; i++) writeRegister(i, rand() % 0x100, DO_NOT_SHOW_ANY_TRACE);
         break;
     }
         
@@ -152,59 +148,92 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
     
     offsetX_ = 0;
     offsetY_ = 0;
-    backGroundX_ = 0;
-    backGroundY_ = 0;
 
     setCycle();
 
     cycleValue_ = cycleSize_;
     newBackGround_ = false;
     fullScreenSet_ = false;
-    updateTile_ = 0;
-    tileListPointer = NULL;
-    reDrawSprites_ = true;
-    disableScreen_ = true;
+    reDrawSprites_ = false;
+    reDraw_ = true;
 
     videoWidth_ = 256;
     videoHeight_ = 192;
 
     this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
-    
-#if defined(__linux__) || defined (__WXMSW__)
-    setColourMutex(colourIndex_+backgroundColor_+16);
-    drawRectangle(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
-#endif
-    
-    setColourMutexMainPlane(colourIndex_+backgroundColor_+16);
-    drawRectangleMainPlane(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
+
+    // No initial backdrop draw here: offsetX_/offsetY_ are still 0, so any
+    // draw would seed the framebuffer at 256x192 at (0,0) instead of the
+    // centred 320x240 geometry changeScreenSize() computes. Mirror mc6847
+    // and let the first copyScreen() do a full drawScreen() once the
+    // offset is known.
 }
 
 Tms9918::~Tms9918()
 {
-    TileList *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
+    dcMemoryMainAndSpritePlane.SelectObject(wxNullBitmap);
     dcMemoryMainPlane.SelectObject(wxNullBitmap);
+    dcMemorySpritePlane.SelectObject(wxNullBitmap);
 
     delete screenCopyPointer;
+    delete mainAndSpritePlanePointer;
     delete mainPlanePointer;
     delete spritePlanePointer;
     delete videoScreenPointer;
-#if defined(__WXMAC__)
-    delete gc;
-    delete gcMainPlane;
-    delete gcSpritePlane;
-#endif
-    
-    if (updateTile_ > 0)
+}
+
+void Tms9918::onScreenSizeChanged()
+{
+    int bitmapWidth = minSize(videoWidth_ + 2*offsetX_);
+    int bitmapHeight = minSize(videoHeight_ + 2*offsetY_);
+    bool resizePlanes = mainAndSpritePlanePointer == NULL || mainPlanePointer == NULL || spritePlanePointer == NULL;
+
+    if (!resizePlanes)
     {
-        while(tileListPointer != NULL)
-        {
-            temp = tileListPointer;
-            tileListPointer = temp->nextTile;
-            delete temp;
-        }
+        resizePlanes = mainAndSpritePlanePointer->GetWidth() != bitmapWidth ||
+                       mainAndSpritePlanePointer->GetHeight() != bitmapHeight ||
+                       mainPlanePointer->GetWidth() != bitmapWidth ||
+                       mainPlanePointer->GetHeight() != bitmapHeight ||
+                       spritePlanePointer->GetWidth() != bitmapWidth ||
+                       spritePlanePointer->GetHeight() != bitmapHeight;
     }
+
+    if (resizePlanes)
+    {
+        dcMemoryMainAndSpritePlane.SelectObject(wxNullBitmap);
+        dcMemoryMainPlane.SelectObject(wxNullBitmap);
+        dcMemorySpritePlane.SelectObject(wxNullBitmap);
+
+        delete mainAndSpritePlanePointer;
+        delete mainPlanePointer;
+        delete spritePlanePointer;
+
+        mainAndSpritePlanePointer = new wxBitmap(bitmapWidth, bitmapHeight);
+        mainPlanePointer = new wxBitmap(bitmapWidth, bitmapHeight);
+        spritePlanePointer = new wxBitmap(bitmapWidth, bitmapHeight, 32);
+
+        dcMemoryMainAndSpritePlane.SelectObject(*mainAndSpritePlanePointer);
+        dcMemoryMainPlane.SelectObject(*mainPlanePointer);
+        dcMemorySpritePlane.SelectObject(*spritePlanePointer);
+    }
+
+    // Video::changeScreenSize recreates its output bitmap on every successful
+    // resize. Recompose the TMS multi-plane image even when rounded geometry
+    // leaves the three plane bitmap dimensions unchanged.
+    reDraw_ = true;
+    reBlit_ = true;
+    newBackGround_ = true;
+}
+
+void Tms9918::setZoom(double zoom)
+{
+    Video::setZoom(zoom);
+    // EVT_SIZE is ignored while Main's zoom event is active. Ensure the new
+    // scale is presented on the next emulation cycle without changing the
+    // shared Linux redraw policy for other video types.
+    reBlit_ = true;
+    newBackGround_ = true;
 }
 
 void Tms9918::configure()
@@ -234,31 +263,39 @@ Byte Tms9918::readDataPort()
     Byte returnValue = statusRegister_;
     
     statusRegister_ = statusRegister_ & 0x1f;
+    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_);
     return returnValue;
 }
 
 Byte Tms9918::readVRAM()
 {
-    return tmsMemory_[currentReadAddress_++];
+    Byte returnValue = tmsMemory_[currentReadAddress_++];
+    currentReadAddress_ &= videoMemoryMask_;
+    int showTrace = p_Main->setTms9918Register(TMS9918_DATA, returnValue);
+    p_Main->setTms9918Register(TMS9918_READ_ADDRESS, currentReadAddress_, showTrace);
+    return returnValue;
 }
 
-void Tms9918::modeHighOut(Byte value)
+void Tms9918::modeHighOut(Byte value, int showTrace)
 {
     if (toggle_)
     {
+        showTrace = p_Main->setTms9918Register(TMS9918_REGISTER, value, showTrace);
         if ((value & 0xf8) == 0x80 )
         {
-            writeRegister(value & 7, value_);
+            writeRegister(value & 7, value_, showTrace);
             reBlit_ = true;
             reDraw_ = true;
         }
         if ((value & 0xc0) == 0)
         {
-            currentReadAddress_ = value_ +((value & 0x3f) << 8);
+            currentReadAddress_ = (value_ +((value & 0x3f) << 8)) & videoMemoryMask_;
+            p_Main->setTms9918Register(TMS9918_READ_ADDRESS, currentReadAddress_, showTrace);
         }
         if ((value & 0xc0) == 0x40)
         {
-            currentWriteAddress_ = value_ +((value & 0x3f) << 8);
+            currentWriteAddress_ = (value_ +((value & 0x3f) << 8)) & videoMemoryMask_;
+            p_Main->setTms9918Register(TMS9918_WRITE_ADDRESS, currentWriteAddress_, showTrace);
             reBlit_ = true;
     //        reDraw_ = true; //** test code!
         }
@@ -266,13 +303,15 @@ void Tms9918::modeHighOut(Byte value)
     }
     else
     {
+        p_Main->setTms9918RegisterValue(TMS9918_REGISTER, value, showTrace);
         value_ = value;
         toggle_ = true;
     }
 }
 
-void Tms9918::writeVRAM(Byte value)
+void Tms9918::writeVRAM(Byte value, int showTrace)
 {
+    showTrace = p_Main->setTms9918Register(TMS9918_DATA, value, showTrace);
     int  p;
     Word addr;
 
@@ -280,10 +319,14 @@ void Tms9918::writeVRAM(Byte value)
     if (value == tmsMemory_[currentWriteAddress_])
     {
         currentWriteAddress_++;
+        currentWriteAddress_ &= videoMemoryMask_;
+        p_Main->setTms9918Register(TMS9918_WRITE_ADDRESS, currentWriteAddress_, showTrace);
         return;
     }
     
     tmsMemory_[currentWriteAddress_++] = value;
+    currentWriteAddress_ &= videoMemoryMask_;
+    p_Main->setTms9918Register(TMS9918_WRITE_ADDRESS, currentWriteAddress_, showTrace);
     Word memoryStart = p_Computer->getDebugMemoryStart();
     if (addr >= memoryStart && addr<(memoryStart + 256))
         p_Main->updateDebugMemory(addr);
@@ -402,40 +445,42 @@ void Tms9918::cycleTms()
     if (cycleValue_ == 0)
     {
         cycleValue_ = cycleSize_;
-        copyScreen();
         videoSyncCount_++;
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Vertical Sync TMS9918");
         if (enableInterrupt_)
-            statusRegister_ = statusRegister_ | 0x80;
-        if (changeScreenSize_)
         {
-            changeScreenSize();
-            changeScreenSize_ = false;
+            statusRegister_ = statusRegister_ | 0x80;
+            p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
         }
+        if (changeScreenSize_)
+            changeScreenSize();
+        copyScreen();
     }
 }
 
-void Tms9918::writeRegister(Byte reg, Byte value)
+void Tms9918::writeRegister(Byte reg, Byte value, int showTrace)
 {
-    registers_[reg] = value_;
-    
-    mode_ = TMS_GRAPHICS_I; // Graphics I
-    if (registers_[0] & 2)
-        mode_ = TMS_GRAPHICS_II; // Graphics II
-    if (registers_[1] & 8)
-        mode_ = TMS_MULTICOLOR; // Multicolor
-    if (registers_[1] & 16)
-        mode_ = TMS_TEXT; // Text
-
     switch (reg)
     {
         case 0:
+            registers_[reg] = value & 0x3;
+            mode_ = setDisplayMode();
+            showTrace = p_Main->setTms9918RegisterNibble(TMS9918_R0, registers_[reg], showTrace);
+            p_Main->setTms9918DisplayMode(mode_, showTrace);
         break;
 
         case 1:
-            enableInterrupt_ = ((value_ & 0x20) == 0x20);
-            spriteSize16_ = ((value_ & 0x2) == 0x2);
-            spriteMagnify_ = ((value_ & 0x1) == 0x1);
-            disableScreen_ = ((value_ & 0x40) != 0x40);
+            registers_[reg] = value;
+            mode_ = setDisplayMode();
+            spriteMagnify_ = ((value & 0x1) == 0x1);
+            spriteSize16_ = ((value & 0x2) == 0x2);
+            enableInterrupt_ = ((value & 0x20) == 0x20);
+            disableScreen_ = ((value & 0x40) != 0x40);
+            if ((value & 0x80) == 0x80)
+                videoMemoryMask_  = 0x3fff;
+            else
+                videoMemoryMask_  = 0xfff;
             spriteSelect_ = value & 0x3;
 
             switch (spriteSelect_)
@@ -460,43 +505,213 @@ void Tms9918::writeRegister(Byte reg, Byte value)
                     spriteMagnifyFactor_ = 16;
                 break;
             }
-            if (spriteSize_ == 8)
+            showTrace = p_Main->setTms9918Register(TMS9918_R1, registers_[reg], showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_SPRITE_SIZE, spriteSelect_, showTrace);
+            showTrace = p_Main->setTms9918DisplayMode(mode_, showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_INTERRUPT_ENABLE, enableInterrupt_, showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_DISPLAY_ENABLE, !disableScreen_, showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_MEMORY_SIZE_LARGE, videoMemoryMask_ == 0x3fff, showTrace);
         break;
 
         case 2:
-            nameAddress_ = (registers_[2] & 0xf) << 10;
+            nameAddress_ = (value & 0xf) << 10;
+            p_Main->setTms9918Register(TMS9918_R2, nameAddress_, showTrace);
         break;
 
         case 3:
+            if (mode_ == TMS_GRAPHICS_II)
+                colorAddress_ = (value & 128) ? 0x2000 : 0;
+            else
+                colorAddress_ = value << 6;
+            p_Main->setTms9918Register(TMS9918_R3, colorAddress_, showTrace);
         break;
 
         case 4:
+            if (mode_ == TMS_GRAPHICS_II)
+                patternAddress_ = (value & 4) ? 0x2000 : 0;
+            else
+                patternAddress_ = (value & 0x7) << 11;
+            p_Main->setTms9918Register(TMS9918_R4, patternAddress_, showTrace);
         break;
 
         case 5:
-            spriteAttributeTableAddress_ = (value_ & 0x7f) << 7;
+            spriteAttributeTableAddress_ = (value & 0x7f) << 7;
+            p_Main->setTms9918Register(TMS9918_R5, spriteAttributeTableAddress_, showTrace);
         break;
 
         case 6:
-            spritePatternTableAddress_ = (value_ & 0x7) << 11;
+            spritePatternTableAddress_ = (value & 0x7) << 11;
+            p_Main->setTms9918Register(TMS9918_R6, spritePatternTableAddress_, showTrace);
        break;
 
         case 7:
-            textColor_ = (value_ & 0xf0) >> 4;
-            backgroundColor_ = value_ & 0xf;
+            textColor_ = (value & 0xf0) >> 4;
+            backgroundColor_ = value & 0xf;
+            p_Main->setTms9918Register(TMS9918_R7, value, showTrace);
        break;
     }
+}
+
+void Tms9918::writeRegisterDirect(Byte reg, Word value, int showTrace)
+{
+    switch (reg)
+    {
+        case 0:
+            registers_[reg] = value & 0x3;
+            mode_ = setDisplayMode();
+            showTrace = p_Main->setTms9918RegisterNibble(TMS9918_R0, registers_[reg], showTrace);
+            p_Main->setTms9918DisplayMode(mode_, showTrace);
+            reDraw_ = true;
+        break;
+
+        case 1:
+            registers_[reg] = value & 0xff;
+            mode_ = setDisplayMode();
+            showTrace = p_Main->setTms9918Register(TMS9918_R1, registers_[reg], showTrace);
+            p_Main->setTms9918DisplayMode(mode_, showTrace);
+            enableInterrupt_ = ((value & 0x20) == 0x20);
+            spriteSize16_ = ((value & 0x2) == 0x2);
+            spriteMagnify_ = ((value & 0x1) == 0x1);
+            disableScreen_ = ((value & 0x40) != 0x40);
+            if ((value & 0x80) == 0x80)
+                videoMemoryMask_  = 0x3fff;
+            else
+                videoMemoryMask_  = 0xfff;
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_DISPLAY_ENABLE, !disableScreen_, showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_INTERRUPT_ENABLE, enableInterrupt_, showTrace);
+            showTrace = p_Main->setTms9918SelectorValue(TMS9918_MEMORY_SIZE_LARGE, videoMemoryMask_ == 0x3fff, showTrace);
+            spriteSelect_ = value & 0x3;
+
+            switch (spriteSelect_)
+            {
+                case SPRITE_8_8:
+                    spriteSize_ = 8;
+                    spriteMagnifyFactor_ = 0;
+                break;
+
+                case SPRITE_8_8_MAG:
+                    spriteSize_ = 16;
+                    spriteMagnifyFactor_ = 0;
+                break;
+                    
+                case SPRITE_16_16:
+                    spriteSize_ = 16;
+                    spriteMagnifyFactor_ = 8;
+                break;
+
+                case SPRITE_16_16_MAG:
+                    spriteSize_ = 32;
+                    spriteMagnifyFactor_ = 16;
+                break;
+            }
+            p_Main->setTms9918SelectorValue(TMS9918_SPRITE_SIZE, spriteSelect_);
+            reDraw_ = true;
+        break;
+
+        case 2:
+            nameAddress_ = value & 0x3c00;
+            p_Main->setTms9918Register(TMS9918_R2, nameAddress_, showTrace);
+            reDraw_ = true;
+        break;
+
+        case 3:
+            colorAddress_ = value & 0x3fc0;
+            p_Main->setTms9918Register(TMS9918_R3, colorAddress_, showTrace);
+            reDraw_ = true;
+        break;
+
+        case 4:
+            patternAddress_ = value & 0x3800;
+            p_Main->setTms9918Register(TMS9918_R4, patternAddress_, showTrace);
+            reDraw_ = true;
+        break;
+
+        case 5:
+            spriteAttributeTableAddress_ = value & 0x3f80;
+            p_Main->setTms9918Register(TMS9918_R5, spriteAttributeTableAddress_, showTrace);
+            reDrawSprites_ = true;
+        break;
+
+        case 6:
+            spritePatternTableAddress_ = value & 0x3800;
+            p_Main->setTms9918Register(TMS9918_R6, spritePatternTableAddress_, showTrace);
+            reDrawSprites_ = true;
+       break;
+
+        case 7:
+            textColor_ = (value & 0xf0) >> 4;
+            backgroundColor_ = value & 0xf;
+            p_Main->setTms9918Register(TMS9918_R7, value, showTrace);
+            reDraw_ = true;
+       break;
+    }
+}
+
+Byte Tms9918::setDisplayMode()
+{
+    Byte mode = TMS_GRAPHICS_I; // Graphics I
+    if (registers_[0] & 2)
+        mode = TMS_GRAPHICS_II; // Graphics II
+    if (registers_[1] & 8)
+        mode = TMS_MULTICOLOR; // Multicolor
+    if (registers_[1] & 16)
+        mode = TMS_TEXT; // Text
+
+    return mode;
+}
+
+void Tms9918::setStatus(Byte value)
+{
+    statusRegister_ = value;
     
-    if (mode_ == TMS_GRAPHICS_II)
+    p_Main->setTms9918Register(TMS9918_STATUS, value, DO_NOT_SHOW_ADDRESS_TRACE);
+}
+
+void Tms9918::setFifthSprite(Byte value)
+{
+    statusRegister_ &= 0xe0;
+    statusRegister_ |= (value & 0x1f);
+
+    p_Main->setTms9918Register(TMS9918_FIFTH_SPRITE, (Byte)(value & 0x1f), DO_NOT_SHOW_ADDRESS_TRACE);
+    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ADDRESS_TRACE);
+}
+
+void Tms9918::setDisplayModeDirect(Byte value)
+{
+    reDraw_ = true;
+    mode_ = value & 0x7;
+    registers_[0] &= 0xfd;
+    registers_[1] &= 0xe7;
+    switch (mode_)
     {
-        colorAddress_ = (registers_[3] & 128) ? 0x2000 : 0;
-        patternAddress_ = (registers_[4] & 4) ? 0x2000 : 0;
+        case TMS_GRAPHICS_II:
+            registers_[0] |= 0x2;
+        break;
+
+        case TMS_MULTICOLOR:
+            registers_[1] |= 0x8;
+        break;
+
+        case TMS_TEXT:
+            registers_[1] |= 0x10;
+        break;
     }
-    else
-    {
-        colorAddress_ = registers_[3] << 6;
-        patternAddress_ = (registers_[4] & 0x7) << 11;
-    }
+    p_Main->setTms9918DisplayMode(mode_, DO_NOT_SHOW_ADDRESS_TRACE);
+    p_Main->setTms9918RegisterNibble(TMS9918_R0, registers_[0], DO_NOT_SHOW_ADDRESS_TRACE);
+    p_Main->setTms9918Register(TMS9918_R1, registers_[1], DO_NOT_SHOW_ADDRESS_TRACE);
+    p_Main->setTms9918Register(TMS9918_DISPLAY_MODE, value, DO_NOT_SHOW_ADDRESS_TRACE);
+}
+
+void Tms9918::setCurrentReadAddress(Word value)
+{
+    currentReadAddress_ = value & videoMemoryMask_;
+    p_Main->setTms9918Register(TMS9918_READ_ADDRESS, currentReadAddress_, DO_NOT_SHOW_ADDRESS_TRACE);
+}
+
+void Tms9918::setCurrentWriteAddress(Word value)
+{
+    currentWriteAddress_ = value & videoMemoryMask_;
+    p_Main->setTms9918Register(TMS9918_WRITE_ADDRESS, currentWriteAddress_, DO_NOT_SHOW_ADDRESS_TRACE);
 }
 
 void Tms9918::setClock(double clock)
@@ -520,25 +735,7 @@ void Tms9918::copyScreen()
     if (p_Main->isZoomEventOngoing())
         return;
 
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
+    updateReColour();
 
     if (reCycle_)
         setCycle();
@@ -553,60 +750,43 @@ void Tms9918::copyScreen()
 
     if (reDrawSprites_ && mode_ != TMS_TEXT)
         drawSprites();
+    else if (mode_ != TMS_TEXT)
+        // No sprite update this frame: sync the sprite-plane framebuffer with
+        // the main plane so the composite blit below never pushes stale or
+        // (before the first drawSprites) uninitialized DC content over the
+        // active video area - a graphics mode with no sprite activity would
+        // otherwise show black instead of the main-plane image.
+        copyFramebuffer(1, 2);
 
-#if defined(__WXMAC__)
+    // The software framebuffer is flushed into the plane DCs identically on
+    // every platform; only how dcMemory reaches the window differs. When
+    // videoPaintFromPaintHandler_ is set (macOS, and GTK3/Wayland) the emulation
+    // thread posts an async refresh (onPaint -> reBlit(dc), which also paints
+    // the extra background); otherwise (Windows, GTK3/X11) it paints the extra
+    // background and blits the client DC directly from the emulation thread.
     if (reBlit_ || reDraw_ || reDrawSprites_)
     {
-        dcMemoryMainAndSpritePlane.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainPlane, 0, 0);
-        if (mode_ != TMS_TEXT)
-            dcMemoryMainAndSpritePlane.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
-        dcMemory.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainAndSpritePlane, 0, 0);
-
-        p_Main->eventRefreshVideo(false, videoNumber_);
+        flushFramebuffer();
+        {
+            wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+            dcMemoryMainAndSpritePlane.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainPlane, 0, 0);
+            if (mode_ != TMS_TEXT)
+                dcMemoryMainAndSpritePlane.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
+            dcMemory.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemoryMainAndSpritePlane, 0, 0);
+        }
+        if (videoPaintFromPaintHandler_)
+        {
+            p_Main->guiRefreshVideo(false, videoNumber_);
+        }
+        else
+        {
+            if (extraBackGround_ && newBackGround_)
+                drawExtraBackground(colour_[colourIndex_+backgroundColor_+16]);
+            videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+        }
         reBlit_ = false;
         reDraw_ = false;
     }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[colourIndex_+backgroundColor_+16]);
-
-    TileList *temp;
-
-    if (reBlit_ || reDraw_ || reDrawSprites_)
-    {
-        if (mode_ != TMS_TEXT)
-            dcMemory.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
-
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updateTile_ > 0)
-        {
-            updateTile_ = 0;
-            while(tileListPointer != NULL)
-            {
-                temp = tileListPointer;
-                tileListPointer = temp->nextTile;
-                delete temp;
-            }
-        }
-    }
-    if (updateTile_ > 0)
-    {
-        if (mode_ != TMS_TEXT)
-            dcMemory.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemorySpritePlane, offsetX_, offsetY_);
-
-        updateTile_ = 0;
-        while(tileListPointer != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+ tileListPointer->x-backGroundX_, offsetY_+tileListPointer->y-backGroundY_, tileListPointer->size, 8, &dcMemory, offsetX_+tileListPointer->x, offsetY_+tileListPointer->y);
-            temp = tileListPointer;
-            tileListPointer = temp->nextTile;
-            delete temp;
-        }
-    }
-#endif
 }
 
 void Tms9918::drawSprites()
@@ -628,20 +808,11 @@ void Tms9918::drawSprites()
         scanLineMap_[i].reset();
     }
 
-#if defined(__WXMAC__)
-    dcMemorySpritePlane.SelectObject(wxNullBitmap);
-    delete spritePlanePointer;
-    delete gcSpritePlane;
-    
-    spritePlanePointer = new wxBitmap(320, 240);
-    dcMemorySpritePlane.SelectObject(*spritePlanePointer);
-
-    gcSpritePlane = wxGraphicsContext::Create(dcMemorySpritePlane);
-    gcSpritePlane->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
-//#else
-    dcMemorySpritePlane.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcMemoryMainPlane, offsetX_, offsetY_);
-//#endif
+    // Seed the sprite plane framebuffer (plane 2) with the current main-plane
+    // content (memory-to-memory). This replaces the per-frame bitmap recreate
+    // + blit, which can only read flushed (previous-frame) DC content
+    // mid-frame.
+    copyFramebuffer(1, 2);
 
     while (tmsMemory_[spriteAttributeTableAddress] != 0xD0 && spriteAttributeTableAddress < (spriteAttributeTableAddress_+128))
     {
@@ -653,13 +824,9 @@ void Tms9918::drawSprites()
         
         spritePatternTableAddress = spritePatternTableAddress_ + namePointer * 8;
 
-#if defined(__WXMAC__)
-        gcSpritePlane->SetBrush(brushColour_[colourIndex_+color+16]);
-        gcSpritePlane->SetPen(penColour_[color+16]);
-#else
-        dcMemorySpritePlane.SetBrush(brushColour_[colourIndex_+color+16]);
-        dcMemorySpritePlane.SetPen(penColour_[color+16]);
-#endif
+        setMacPlane(2);
+        Video::setColour(brushColour_[colourIndex_+color+16].GetColour());
+        setMacPlane(0);
         int numberOfLines = 8;
         
         if ((spriteSize_ == 16 && !spriteMagnify_) || (spriteSize_ == 32 && spriteMagnify_))
@@ -737,7 +904,10 @@ void Tms9918::drawSprite(Byte namePointer, Word spritePatternTableAddress, wxCoo
                     if (pixel >= 0 && pixel <= 255)
                     {
                         if (scanLineMap_[scanLine].test(pixel))
+                        {
                             statusRegister_ |= 0x20;
+                            p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                        }
                         else
                         {
                             scanLineMap_[scanLine].set(pixel);
@@ -758,7 +928,10 @@ void Tms9918::drawSprite(Byte namePointer, Word spritePatternTableAddress, wxCoo
                         if (pixel >= 0 && pixel <= 255)
                         {
                             if (scanLineMap_[scanLine].test(pixel))
+                            {
                                 statusRegister_ |= 0x20;
+                                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                            }
                             else
                             {
                                 scanLineMap_[scanLine].set(pixel);
@@ -778,6 +951,8 @@ void Tms9918::drawSprite(Byte namePointer, Word spritePatternTableAddress, wxCoo
                 statusRegister_ |= 0x40;
                 statusRegister_ &= 0xe0;
                 statusRegister_ |= namePointer;
+                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                p_Main->setTms9918Register(TMS9918_FIFTH_SPRITE, (Byte)(statusRegister_ & 0x1f), DO_NOT_SHOW_ANY_TRACE);
             }
         }
         spritePatternTableAddress++;
@@ -826,7 +1001,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                         if (pixel >= 0 && pixel <= 255)
                         {
                             if (scanLineMap_[scanLine].test(pixel))
+                            {
                                 statusRegister_ |= 0x20;
+                                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                            }
                             else
                             {
                                 scanLineMap_[scanLine].set(pixel);
@@ -837,7 +1015,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                         if (pixel >= 0 && pixel <= 255)
                         {
                             if (scanLineMap_[scanLine].test(pixel))
+                            {
                                 statusRegister_ |= 0x20;
+                                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                            }
                             else
                             {
                                 scanLineMap_[scanLine].set(pixel);
@@ -860,7 +1041,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                             if (pixel >= 0 && pixel <= 255)
                             {
                                 if (scanLineMap_[scanLine].test(pixel))
+                                {
                                     statusRegister_ |= 0x20;
+                                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                                }
                                 else
                                 {
                                     scanLineMap_[scanLine].set(pixel);
@@ -871,7 +1055,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                             if (pixel >= 0 && pixel <= 255)
                             {
                                 if (scanLineMap_[scanLine].test(pixel))
+                                {
                                     statusRegister_ |= 0x20;
+                                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                                }
                                 else
                                 {
                                     scanLineMap_[scanLine].set(pixel);
@@ -893,6 +1080,8 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                     statusRegister_ |= 0x40;
                     statusRegister_ &= 0xe0;
                     statusRegister_ |= namePointer;
+                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                    p_Main->setTms9918Register(TMS9918_FIFTH_SPRITE, (Byte)(statusRegister_ & 0x1f), DO_NOT_SHOW_ANY_TRACE);
                 }
             }
             
@@ -916,7 +1105,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                         if (pixel >= 0 && pixel <= 255)
                         {
                             if (scanLineMap_[scanLine].test(pixel))
+                            {
                                 statusRegister_ |= 0x20;
+                                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                            }
                             else
                             {
                                 scanLineMap_[scanLine].set(pixel);
@@ -927,7 +1119,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                         if (pixel >= 0 && pixel <= 255)
                         {
                             if (scanLineMap_[scanLine].test(pixel))
+                            {
                                 statusRegister_ |= 0x20;
+                                p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                            }
                             else
                             {
                                 scanLineMap_[scanLine].set(pixel);
@@ -950,7 +1145,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                             if (pixel >= 0 && pixel <= 255)
                             {
                                 if (scanLineMap_[scanLine].test(pixel))
+                                {
                                     statusRegister_ |= 0x20;
+                                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                                }
                                 else
                                 {
                                     scanLineMap_[scanLine].set(pixel);
@@ -961,7 +1159,10 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                             if (pixel >= 0 && pixel <= 255)
                             {
                                 if (scanLineMap_[scanLine].test(pixel))
+                                {
                                     statusRegister_ |= 0x20;
+                                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                                }
                                 else
                                 {
                                     scanLineMap_[scanLine].set(pixel);
@@ -983,6 +1184,8 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
                     statusRegister_ |= 0x40;
                     statusRegister_ &= 0xe0;
                     statusRegister_ |= namePointer;
+                    p_Main->setTms9918Register(TMS9918_STATUS, statusRegister_, DO_NOT_SHOW_ANY_TRACE);
+                    p_Main->setTms9918Register(TMS9918_FIFTH_SPRITE, (Byte)(statusRegister_ & 0x1f), DO_NOT_SHOW_ANY_TRACE);
                 }
             }
             spritePatternTableAddress++;
@@ -993,40 +1196,30 @@ void Tms9918::drawSpriteMagnify(Byte namePointer, Word spritePatternTableAddress
 
 void Tms9918::drawPointMainPlane(wxCoord x, wxCoord y)
 {
-#if defined(__WXMAC__)
-    gcMainPlane->DrawRectangle(x, y, 0, 0);
-#else
-    dcMemoryMainPlane.DrawPoint(x, y);
-#endif
+    setMacPlane(1);
+    Video::drawPoint(x, y);
+    setMacPlane(0);
 }
 
 void Tms9918::drawPointSpritePlane(wxCoord x, wxCoord y)
 {
-#if defined(__WXMAC__)
-    gcSpritePlane->DrawRectangle(x, y, 0, 0);
-#else
-    dcMemorySpritePlane.DrawPoint(x, y);
-#endif
+    setMacPlane(2);
+    Video::drawPoint(x, y);
+    setMacPlane(0);
 }
 
 void Tms9918::drawRectangleMainPlane(wxCoord x, wxCoord y, wxCoord width, wxCoord height)
 {
-#if defined(__WXMAC__)
-    gcMainPlane->DrawRectangle(x, y, width-1, height-1);
-#else
-    dcMemoryMainPlane.DrawRectangle(x, y, width, height);
-#endif
+    setMacPlane(1);
+    Video::drawRectangle(x, y, width, height);
+    setMacPlane(0);
 }
 
 void Tms9918::setColourMutexMainPlane(int clr)
 {
-#if defined(__WXMAC__)
-    gcMainPlane->SetBrush(brushColour_[clr]);
-    gcMainPlane->SetPen(penColour_[clr]);
-#else
-    dcMemoryMainPlane.SetBrush(brushColour_[clr]);
-    dcMemoryMainPlane.SetPen(penColour_[clr]);
-#endif
+    setMacPlane(1);
+    Video::setColour(clr);
+    setMacPlane(0);
 }
 
 void Tms9918::drawTile(Word tile)
@@ -1036,9 +1229,6 @@ void Tms9918::drawTile(Word tile)
     int b;
     int cl;
     int x=0, y=0;
-#if defined (__WXMSW__)
-    int size=0;
-#endif
     Word ofs;
 
     p = tmsMemory_[nameAddress_+tile];
@@ -1048,9 +1238,6 @@ void Tms9918::drawTile(Word tile)
             c = tmsMemory_[colorAddress_ +(p >> 3)];
             x = (tile % 32)*8;
             y = (tile / 32)*8;
-#if defined (__WXMSW__)
-            size = 8;
-#endif
 
             for (int py=0; py<8; py++)
             {
@@ -1060,10 +1247,6 @@ void Tms9918::drawTile(Word tile)
                     cl = (b & 128) ? c>>4 : c & 0xf;
                     if (cl == 0) cl = backgroundColor_;
                     if (cl == 0) cl = 1;
-#if defined(__linux__) || defined (__WXMSW__)
-                    setColourMutex(colourIndex_+cl+16);
-                    drawPoint(x+px+offsetX_, y+py+offsetY_);
-#endif
                     setColourMutexMainPlane(colourIndex_+cl+16);
                     drawPointMainPlane(x+px+offsetX_, y+py+offsetY_);
                     b = (b << 1) & 0xff;
@@ -1074,9 +1257,6 @@ void Tms9918::drawTile(Word tile)
         case TMS_GRAPHICS_II:
             x = tile % 32;
             y = tile / 32;
-#if defined (__WXMSW__)
-            size = 8;
-#endif
 
             ofs = 0;
             if (y>7) ofs = 2048;
@@ -1094,10 +1274,6 @@ void Tms9918::drawTile(Word tile)
                     cl = (b & 128) ? c>>4 : c & 0xf;
                     if (cl == 0) cl = backgroundColor_;
                     if (cl == 0) cl = 1;
-#if defined(__linux__) || defined (__WXMSW__)
-                     setColourMutex(colourIndex_+cl+16);
-                    drawPoint(x+px+offsetX_, y+py+offsetY_);
-#endif
                     setColourMutexMainPlane(colourIndex_+cl+16);
                     drawPointMainPlane(x+px+offsetX_, y+py+offsetY_);
                     b = (b << 1) & 0xff;
@@ -1108,9 +1284,6 @@ void Tms9918::drawTile(Word tile)
         case TMS_TEXT:
             x = (tile % 40)*6+8;
             y = (tile / 40)*8;
-#if defined (__WXMSW__)
-            size = 6;
-#endif
 
             setColourMutexMainPlane(colourIndex_+backgroundColor_+16);
             drawRectangleMainPlane(x+offsetX_, y+offsetY_, 6, 8);
@@ -1126,10 +1299,6 @@ void Tms9918::drawTile(Word tile)
                         cl = backgroundColor_;
                     
                     if (cl == 0) cl = backgroundColor_;
-#if defined(__linux__) || defined (__WXMSW__)
-                    setColourMutex(colourIndex_+cl+16);
-                    drawPoint(x+px+offsetX_, y+py+offsetY_);
-#endif
                     setColourMutexMainPlane(colourIndex_+cl+16);
                     drawPointMainPlane(x+px+offsetX_, y+py+offsetY_);
                     b = (b << 1) & 0xff;
@@ -1147,20 +1316,12 @@ void Tms9918::drawTile(Word tile)
             cl = (tmsMemory_[patternAddress_+b] & 0xf0) >> 4;
             
             multiColour_[x][y] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-            setColourMutex(colourIndex_+cl+16);
-            drawRectangle(x+offsetX_, y+offsetY_, 4 ,4);
-#endif
             setColourMutexMainPlane(colourIndex_+cl+16);
             drawRectangleMainPlane(x+offsetX_, y+offsetY_, 4 ,4);
             
             cl = tmsMemory_[patternAddress_+b] & 0xf;
             
             multiColour_[x+1][y] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-            setColourMutex(colourIndex_+cl+16);
-            drawRectangle(x+offsetX_ + 4, y+offsetY_, 4 ,4);
-#endif
             setColourMutexMainPlane(colourIndex_+cl+16);
             drawRectangleMainPlane(x+offsetX_ + 4, y+offsetY_, 4 ,4);
 
@@ -1169,19 +1330,11 @@ void Tms9918::drawTile(Word tile)
             cl = (tmsMemory_[patternAddress_+b] & 0xf0) >> 4;
 
             multiColour_[x][y+1] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-            setColourMutex(colourIndex_+cl+16);
-            drawRectangle(x+offsetX_, y+offsetY_ + 4, 4 ,4);
-#endif
             setColourMutexMainPlane(colourIndex_+cl+16);
             drawRectangleMainPlane(x+offsetX_, y+offsetY_ + 4, 4 ,4);
             cl = tmsMemory_[patternAddress_+b] & 0xf;
             
             multiColour_[x+1][y+1] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-            setColourMutex(colourIndex_+cl+16);
-            drawRectangle(x+offsetX_ + 4, y+offsetY_ + 4, 4 ,4);
-#endif
             setColourMutexMainPlane(colourIndex_+cl+16);
             drawRectangleMainPlane(x+offsetX_ + 4, y+offsetY_ + 4, 4 ,4);
         break;
@@ -1189,30 +1342,11 @@ void Tms9918::drawTile(Word tile)
         default:
             x = 0;
             y = 0;
-#if defined (__WXMSW__)
-            size = 0;
-#endif
         break;
     }
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (reBlit_)  return;
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        TileList *temp = new TileList;
-        temp->x = x;
-        temp->y = y;
-        temp->size = size;
-        temp->nextTile = tileListPointer;
-        tileListPointer = temp;
-        updateTile_++;
-        if (updateTile_ > 40)
-            reBlit_ = true;
-    }
-#endif
 }
 
 void Tms9918::drawTileMultiColor(Word tile)
@@ -1235,10 +1369,6 @@ void Tms9918::drawTileMultiColor(Word tile)
     if (multiColour_[x][y] != cl)
     {
         multiColour_[x][y] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-        setColourMutex(colourIndex_+cl+16);
-        drawRectangle(x+offsetX_, y+offsetY_, 4 ,4);
-#endif
         setColourMutexMainPlane(colourIndex_+cl+16);
         drawRectangleMainPlane(x+offsetX_, y+offsetY_, 4 ,4);
     }
@@ -1248,10 +1378,6 @@ void Tms9918::drawTileMultiColor(Word tile)
     if (multiColour_[x+1][y] != cl)
     {
         multiColour_[x+1][y] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-        setColourMutex(colourIndex_+cl+16);
-        drawRectangle(x+offsetX_ + 4, y+offsetY_, 4 ,4);
-#endif
         setColourMutexMainPlane(colourIndex_+cl+16);
         drawRectangleMainPlane(x+offsetX_ + 4, y+offsetY_, 4 ,4);
     }
@@ -1262,10 +1388,6 @@ void Tms9918::drawTileMultiColor(Word tile)
     if (multiColour_[x][y+1] != cl)
     {
         multiColour_[x][y+1] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-        setColourMutex(colourIndex_+cl+16);
-        drawRectangle(x+offsetX_, y+offsetY_ + 4, 4 ,4);
-#endif
         setColourMutexMainPlane(colourIndex_+cl+16);
         drawRectangleMainPlane(x+offsetX_, y+offsetY_ + 4, 4 ,4);
     }
@@ -1274,10 +1396,6 @@ void Tms9918::drawTileMultiColor(Word tile)
     if (multiColour_[x+1][y+1] != cl)
     {
         multiColour_[x+1][y+1] = cl;
-#if defined(__linux__) || defined (__WXMSW__)
-        setColourMutex(colourIndex_+cl+16);
-        drawRectangle(x+offsetX_ + 4, y+offsetY_ + 4, 4 ,4);
-#endif
         setColourMutexMainPlane(colourIndex_+cl+16);
         drawRectangleMainPlane(x+offsetX_ + 4, y+offsetY_ + 4, 4 ,4);
     }
@@ -1292,9 +1410,6 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
     int cl;
     int pytemp;
     int x=0, y=0;
-#if defined (__WXMSW__)
-    int size=0;
-#endif
     Word ofs;
 
     p = tmsMemory_[nameAddress_+tile];
@@ -1306,9 +1421,6 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
             c = tmsMemory_[colorAddress_ +(p >> 3)];
             x = (tile % 32)*8;
             y = (tile / 32)*8;
-#if defined (__WXMSW__)
-            size = 8;
-#endif
 
             b = tmsMemory_[address];
             for (int px=0; px<8; px++)
@@ -1316,10 +1428,6 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
                 cl = (b & 128) ? c>>4 : c & 0xf;
                 if (cl == 0) cl = backgroundColor_;
                 if (cl == 0) cl = 1;
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawPoint(x+px+offsetX_, y+pytemp+offsetY_);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawPointMainPlane(x+px+offsetX_, y+pytemp+offsetY_);
                 b = (b << 1) & 0xff;
@@ -1329,9 +1437,6 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
         case TMS_GRAPHICS_II:
             x = tile % 32;
             y = tile / 32;
-#if defined (__WXMSW__)
-            size = 8;
-#endif
 
             ofs = 0;
             if (y>7) ofs = 2048;
@@ -1347,10 +1452,6 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
                 cl = (b & 128) ? c>>4 : c & 0xf;
                 if (cl == 0) cl = backgroundColor_;
                 if (cl == 0) cl = 1;
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawPoint(x+px+offsetX_, y+pytemp+offsetY_);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawPointMainPlane(x+px+offsetX_, y+pytemp+offsetY_);
                 b = (b << 1) & 0xff;
@@ -1367,19 +1468,11 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
             {
                 cl = (tmsMemory_[patternAddress_+b] & 0xf0) >> 4;
                 
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawRectangle(x * 8 + offsetX_, y * 8 + offsetY_, 4 ,4);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawRectangleMainPlane(x * 8 + offsetX_, y * 8 + offsetY_, 4 ,4);
                 
                 cl = tmsMemory_[patternAddress_+b] & 0xf;
                 
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawRectangle(x * 8 + 4 + offsetX_, y * 8 + offsetY_, 4 ,4);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawRectangleMainPlane(x * 8 + 4 + offsetX_, y * 8 + offsetY_, 4 ,4);
             }
@@ -1389,19 +1482,11 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
       
                 cl = (tmsMemory_[patternAddress_+b] & 0xf0) >> 4;
 
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawRectangle(x * 8 + offsetX_, y * 8 + 4 + offsetY_, 4 ,4);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawRectangleMainPlane(x * 8 + offsetX_, y * 8 + 4 + offsetY_, 4 ,4);
                 
                 cl = tmsMemory_[patternAddress_+b] & 0xf;
                 
-#if defined(__linux__) || defined (__WXMSW__)
-                setColourMutex(colourIndex_+cl+16);
-                drawRectangle(x * 8 + 4 + offsetX_, y * 8 + 4 + offsetY_, 4 ,4);
-#endif
                 setColourMutexMainPlane(colourIndex_+cl+16);
                 drawRectangleMainPlane(x * 8 + 4 + offsetX_, y * 8 + 4 + offsetY_, 4 ,4);
             }
@@ -1410,41 +1495,17 @@ void Tms9918::drawTilePatternUpdate(Word tile, Word address)
         default:
             x = 0;
             y = 0;
-#if defined (__WXMSW__)
-           size = 0;
-#endif
         break;
     }
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (reBlit_)  return;
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        TileList *temp = new TileList;
-        temp->x = x;
-        temp->y = y;
-        temp->size = size;
-        temp->nextTile = tileListPointer;
-        tileListPointer = temp;
-        updateTile_++;
-        if (updateTile_ > 40)
-            reBlit_ = true;
-    }
-#endif
 }
 
 void Tms9918::drawScreen()
 {
-#if defined(__WXMAC__)
     setColourMutexMainPlane(colourIndex_+backgroundColor_+16);
     drawRectangleMainPlane(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
-#else
-    setColourMutex(colourIndex_+backgroundColor_+16);
-    drawRectangle(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
-#endif
     if (mode_ == TMS_GRAPHICS_I)
     {
         for (int x=0; x<768; x++)
@@ -1482,7 +1543,7 @@ void Tms9918::setFullScreen(bool fullScreenSet)
 void Tms9918::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, videoNumber_);
 }
 
 void Tms9918::reBlit(wxDC &dc)
@@ -1499,7 +1560,10 @@ void Tms9918::reBlit(wxDC &dc)
         return;
     }
 
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
 
     if (extraBackGround_ && newBackGround_)
     {

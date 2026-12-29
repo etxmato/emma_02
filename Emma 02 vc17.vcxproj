@@ -131,7 +131,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TargetEnvironment>Win32</TargetEnvironment>
@@ -142,8 +142,8 @@
       <AdditionalOptions>/EHsc /bigobj %(AdditionalOptions)</AdditionalOptions>
       <Optimization>MaxSpeed</Optimization>
       <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
-      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_lib\Win32\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN32;WINVER=0x0400;__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_lib\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;$(SERIALPORT)\Win32\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -157,17 +157,18 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ShowIncludes>false</ShowIncludes>
       <UndefineAllPreprocessorDefinitions>false</UndefineAllPreprocessorDefinitions>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\Wind32\msw;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw30u_xrc.lib;wxmsw30u_html.lib;wxmsw30u_adv.lib;wxmsw30u_core.lib;wxbase30u_xml.lib;wxbase30u_net.lib;wxbase30u.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw33u_xrc.lib;wxmsw33u_html.lib;wxmsw33u_adv.lib;wxmsw33u_core.lib;wxbase33u_xml.lib;wxbase33u_net.lib;wxbase33u.lib;wxwebp.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;crypt32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>$(SDL)\lib\x86;$(WXWIN)\lib\vc_lib\Win32;$(CURL)\build\Win32\VC14\LIB Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(SDL)\lib\x86;$(WXWIN)\lib\vc_lib;$(CURL)\build\Win32\VC14\LIB Release;$(SERIALPORT)\Win32\lib\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
       <SubSystem>Windows</SubSystem>
@@ -175,6 +176,7 @@
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention />
       <TargetMachine>MachineX86</TargetMachine>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
@@ -183,7 +185,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TypeLibraryName>.\vc_msw/image.tlb</TypeLibraryName>
@@ -194,8 +196,8 @@
       <AdditionalOptions>/EHsc /bigobj %(AdditionalOptions)</AdditionalOptions>
       <Optimization>MaxSpeed</Optimization>
       <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
-      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_x64_lib\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN64;WINVER=0x0400;__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_x64_lib\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;$(SERIALPORT)\Win64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN64;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -210,17 +212,18 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ShowIncludes>false</ShowIncludes>
       <UndefineAllPreprocessorDefinitions>false</UndefineAllPreprocessorDefinitions>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\msw;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_x64_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>libserialport.a;comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw32u_xrc.lib;wxmsw32u_html.lib;wxmsw32u_adv.lib;wxmsw32u_core.lib;wxbase32u_xml.lib;wxbase32u_net.lib;wxbase32u.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <OutputFile>$(SolutionDir)Emma 02.exe</OutputFile>
+      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw33u_xrc.lib;wxmsw33u_html.lib;wxmsw33u_adv.lib;wxmsw33u_core.lib;wxbase33u_xml.lib;wxbase33u_net.lib;wxbase33u.lib;wxwebp.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;crypt32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>$(SDL)\lib\x64;$(WXWIN)\lib\vc_x64_lib;$(CURL)\build\Win64\VC14\LIB Release;$(SERIALPORT)\ARM64\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(SDL)\lib\x64;$(WXWIN)\lib\vc_x64_lib;$(CURL)\build\Win64\VC14\LIB Release;$(SERIALPORT)\Win64\lib\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
       <SubSystem>Windows</SubSystem>
@@ -228,6 +231,7 @@
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention>
       </DataExecutionPrevention>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
@@ -236,7 +240,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TypeLibraryName>.\vc_msw/image.tlb</TypeLibraryName>
@@ -247,8 +251,8 @@
       <AdditionalOptions>/EHsc /bigobj %(AdditionalOptions)</AdditionalOptions>
       <Optimization>MaxSpeed</Optimization>
       <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
-      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_arm64_lib\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;$(SERIALPORT)\Win64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN64;WINVER=0x0500;__WXMSW__;__ARM64__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>.;.\images;$(SDL)\include;$(WXWIN)\lib\vc_arm64_lib\mswu;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include\;$(SERIALPORT)\ARM64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN64;WINVER=0x0500;__WXMSW__;__ARM64__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -264,17 +268,18 @@
       <ShowIncludes>false</ShowIncludes>
       <UndefineAllPreprocessorDefinitions>false</UndefineAllPreprocessorDefinitions>
       <DebugInformationFormat>None</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>__WXMSW__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\msw;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_arm64_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>libserialport.lib;comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw32u_xrc.lib;wxmsw32u_html.lib;wxmsw32u_adv.lib;wxmsw32u_core.lib;wxbase32u_xml.lib;wxbase32u_net.lib;wxbase32u.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>libserialport.lib;comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw33u_xrc.lib;wxmsw33u_html.lib;wxmsw33u_adv.lib;wxmsw33u_core.lib;wxbase33u_xml.lib;wxbase33u_net.lib;wxbase33u.lib;wxwebp.lib;wxregexu.lib;wxexpat.lib;wsock32.lib;wxtiff.lib;wxjpeg.lib;wxpng.lib;wxzlib.lib;libcurl.lib;ws2_32.lib;wldap32.lib;crypt32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>$(SDL)\lib\arm64;$(WXWIN)\lib\vc_arm64_lib;$(CURL)\build\arm64\VC14\LIB Release;$(SERIALPORT)\ARM64\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(SDL)\lib\arm64;$(WXWIN)\lib\vc_arm64_lib;$(CURL)\build\arm64\VC14\LIB Release - DLL Windows SSPI;$(SERIALPORT)\ARM64\lib\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
       <SubSystem>Windows</SubSystem>
@@ -282,6 +287,7 @@
       <RandomizedBaseAddress>true</RandomizedBaseAddress>
       <DataExecutionPrevention>
       </DataExecutionPrevention>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
@@ -290,7 +296,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TargetEnvironment>Win32</TargetEnvironment>
@@ -301,8 +307,8 @@
       <AdditionalOptions>/EHsc /bigobj %(AdditionalOptions)</AdditionalOptions>
       <Optimization>Disabled</Optimization>
       <InlineFunctionExpansion>Default</InlineFunctionExpansion>
-      <AdditionalIncludeDirectories>C:\Program Files (x86)\Visual Leak Detector\include;.\images;$(SDL)\include;$(WXWIN)\lib\vc_lib\Win32\mswud;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Program Files (x86)\Visual Leak Detector\include;.\images;$(SDL)\include;$(WXWIN)\lib\vc_lib\mswud;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include;$(SERIALPORT)\Win32\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <MinimalRebuild>false</MinimalRebuild>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
@@ -316,18 +322,19 @@
       <WarningLevel>Level4</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\Wind32\mswd;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\mswud;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw30ud_xrc.lib;wxmsw30ud_html.lib;wxmsw30ud_adv.lib;wxmsw30ud_core.lib;wxbase30ud_xml.lib;wxbase30ud_net.lib;wxbase30ud.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2main.lib;wxmsw33ud_xrc.lib;wxmsw33ud_html.lib;wxmsw33ud_adv.lib;wxmsw33ud_core.lib;wxbase33ud_xml.lib;wxbase33ud_net.lib;wxbase33ud.lib;wxwebpd.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;crypt32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ShowProgress>NotSet</ShowProgress>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win32;$(SDL)\lib\x86;$(WXWIN)\lib\vc_lib\Win32;$(CURL)\build\Win32\VC14\LIB Debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win32;$(SDL)\lib\x86;$(WXWIN)\lib\vc_lib;$(CURL)\build\Win32\VC14\LIB Debug;$(SERIALPORT)\Win32\lib\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
@@ -335,19 +342,16 @@
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention />
       <TargetMachine>MachineX86</TargetMachine>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma02.bsc</OutputFile>
     </Bscmake>
-    <Manifest>
-      <AdditionalManifestFiles>
-      </AdditionalManifestFiles>
-    </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TypeLibraryName>.\vc_mswd/image.tlb</TypeLibraryName>
@@ -359,7 +363,7 @@
       <Optimization>Disabled</Optimization>
       <InlineFunctionExpansion>Default</InlineFunctionExpansion>
       <AdditionalIncludeDirectories>C:\Program Files (x86)\Visual Leak Detector\include;.\images;$(SDL)\include;$(WXWIN)\lib\vc_x64_lib\mswud;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include;$(SERIALPORT)\Win64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN64;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN64;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <MinimalRebuild>false</MinimalRebuild>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
@@ -373,18 +377,19 @@
       <WarningLevel>Level4</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\mswd;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_x64_lib\mswud;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2test.lib;SDL2main.lib;wxmsw31ud_xrc.lib;wxmsw31ud_html.lib;wxmsw31ud_adv.lib;wxmsw31ud_core.lib;wxbase31ud_xml.lib;wxbase31ud_net.lib;wxbase31ud.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2test.lib;SDL2main.lib;wxmsw33ud_xrc.lib;wxmsw33ud_html.lib;wxmsw33ud_adv.lib;wxmsw33ud_core.lib;wxbase33ud_xml.lib;wxbase33ud_net.lib;wxbase33ud.lib;wxwebpd.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;crypt32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ShowProgress>NotSet</ShowProgress>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win64;$(SDL)\lib\x64;$(WXWIN)\lib\vc_x64_lib\mswud\;$(WXWIN)\lib\vc_x64_lib\;$(CURL)\build\Win64\VC14\LIB Debug - DLL Windows SSPI;$(SERIALPORT)\Win64\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win64;$(SDL)\lib\x64;$(WXWIN)\lib\vc_x64_lib\mswud\;$(WXWIN)\lib\vc_x64_lib\;$(CURL)\build\Win64\VC14\LIB Debug - DLL Windows SSPI;$(SERIALPORT)\Win64\lib\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
@@ -392,18 +397,16 @@
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention>
       </DataExecutionPrevention>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma02.bsc</OutputFile>
     </Bscmake>
-    <Manifest>
-      <AdditionalManifestFiles>%(AdditionalManifestFiles)</AdditionalManifestFiles>
-    </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
     <Midl>
-      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MkTypLibCompatible>true</MkTypLibCompatible>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <TypeLibraryName>.\vc_mswd/image.tlb</TypeLibraryName>
@@ -414,8 +417,8 @@
       <AdditionalOptions>/EHsc /bigobj %(AdditionalOptions)</AdditionalOptions>
       <Optimization>Disabled</Optimization>
       <InlineFunctionExpansion>Default</InlineFunctionExpansion>
-      <AdditionalIncludeDirectories>C:\Program Files (x86)\Visual Leak Detector\include;.\images;$(SDL)\include;$(WXWIN)\lib\vc_x64_lib\mswud;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include;$(SERIALPORT)\Win64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN64;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\Program Files (x86)\Visual Leak Detector\include;.\images;$(SDL)\include;$(WXWIN)\lib\vc_arm64_lib\mswud;$(WXWIN)\include;$(WXWIN)\include\msvc;$(CURL)\include;$(SERIALPORT)\ARM64\include\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN64;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <MinimalRebuild>false</MinimalRebuild>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
@@ -429,18 +432,19 @@
       <WarningLevel>Level4</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <ResourceCompile>
-      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
-      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_lib\mswd;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(WXWIN)\lib\vc_arm64_lib\mswud;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2test.lib;SDL2main.lib;wxmsw32ud_xrc.lib;wxmsw32ud_html.lib;wxmsw32ud_adv.lib;wxmsw32ud_core.lib;wxbase32ud_xml.lib;wxbase32ud_net.lib;wxbase32ud.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>comctl32.lib;rpcrt4.lib;winmm.lib;advapi32.lib;SDL2.lib;SDL2test.lib;SDL2main.lib;wxmsw33ud_xrc.lib;wxmsw33ud_html.lib;wxmsw33ud_adv.lib;wxmsw33ud_core.lib;wxbase33ud_xml.lib;wxbase33ud_net.lib;wxbase33ud.lib;wxwebpd.lib;libcurld.lib;wxregexud.lib;wxexpatd.lib;wsock32.lib;wxtiffd.lib;wxjpegd.lib;wxpngd.lib;wxzlibd.lib;ws2_32.lib;wldap32.lib;crypt32.lib;libserialport.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ShowProgress>NotSet</ShowProgress>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win64;$(SDL)\lib\arm64;$(WXWIN)\lib\vc_arm64_lib\mswud\;$(WXWIN)\lib\vc_arm64_lib\;$(CURL)\build\arm64\VC14\LIB Debug;$(SERIALPORT)\ARM64\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>C:\Program Files (x86)\Visual Leak Detector\lib\Win64;$(SDL)\lib\arm64;$(WXWIN)\lib\vc_arm64_lib\mswud\;$(WXWIN)\lib\vc_arm64_lib\;$(CURL)\build\arm64\VC14\LIB Debug - DLL Windows SSPI;$(SERIALPORT)\ARM64\lib\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma 02.pdb</ProgramDatabaseFile>
@@ -448,17 +452,16 @@
       <RandomizedBaseAddress>true</RandomizedBaseAddress>
       <DataExecutionPrevention>
       </DataExecutionPrevention>
+      <GenerateManifest>false</GenerateManifest>
     </Link>
     <Bscmake>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>$(SolutionDir)$(Platform)\$(Configuration)\Emma02.bsc</OutputFile>
     </Bscmake>
-    <Manifest>
-      <AdditionalManifestFiles>%(AdditionalManifestFiles)</AdditionalManifestFiles>
-    </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\about.cpp" />
+    <ClCompile Include="src\ami_int_controller.cpp" />
     <ClCompile Include="src\audioin_windib.c" />
     <ClCompile Include="src\ay-3-8912.cpp" />
     <ClCompile Include="src\Blip_Buffer.cpp" />
@@ -468,19 +471,32 @@
     <ClCompile Include="src\cdp1852.cpp" />
     <ClCompile Include="src\cdp1854.cpp" />
     <ClCompile Include="src\cdp1855.cpp" />
+    <ClCompile Include="src\cdp1862_config.cpp" />
+    <ClCompile Include="src\cdp1864_config.cpp" />
     <ClCompile Include="src\cdp1877.cpp" />
     <ClCompile Include="src\cdp1878.cpp" />
+    <ClCompile Include="src\coin_video_config.cpp" />
+    <ClCompile Include="src\crt8002_config.cpp" />
+    <ClCompile Include="src\ct2425.cpp" />
+    <ClCompile Include="src\ct2425_config.cpp" />
     <ClCompile Include="src\datadir.cpp" />
     <ClCompile Include="src\debug.cpp" />
+    <ClCompile Include="src\dip.cpp" />
     <ClCompile Include="src\encrypt.cpp" />
     <ClCompile Include="src\fdc.cpp" />
+    <ClCompile Include="src\fred_video_config.cpp" />
     <ClCompile Include="src\functionkey.cpp" />
+    <ClCompile Include="src\guidebugger.cpp" />
     <ClCompile Include="src\guimain.cpp" />
     <ClCompile Include="src\guipopup.cpp" />
     <ClCompile Include="src\guisb.cpp" />
+    <ClCompile Include="src\guiupdate.cpp" />
     <ClCompile Include="src\guivip2.cpp" />
     <ClCompile Include="src\guixml.cpp" />
+    <ClCompile Include="src\hd44780.cpp" />
+    <ClCompile Include="src\hd44780_config.cpp" />
     <ClCompile Include="src\i8275.cpp" />
+    <ClCompile Include="src\i8275_config.cpp" />
     <ClCompile Include="src\ide.cpp" />
     <ClCompile Include="src\ImageFile.cpp" />
     <ClCompile Include="src\iodevice.cpp" />
@@ -493,56 +509,72 @@
     <ClCompile Include="src\mac.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\mc6845.cpp" />
+    <ClCompile Include="src\mc6845_config.cpp" />
     <ClCompile Include="src\mc6847.cpp" />
+    <ClCompile Include="src\mc6847_config.cpp" />
     <ClCompile Include="src\memory.cpp" />
     <ClCompile Include="src\mm57109.cpp" />
     <ClCompile Include="src\network.cpp" />
+    <ClCompile Include="src\other_config.cpp" />
     <ClCompile Include="src\pixie.cpp" />
+    <ClCompile Include="src\pixie_config.cpp" />
     <ClCompile Include="src\portext.cpp" />
     <ClCompile Include="src\printer.cpp" />
     <ClCompile Include="src\ps2.cpp" />
     <ClCompile Include="src\ps2gpio.cpp" />
     <ClCompile Include="src\psave.cpp" />
     <ClCompile Include="src\pushbutton.cpp" />
+    <ClCompile Include="src\scn2671.cpp" />
+    <ClCompile Include="src\scn2672.cpp" />
+    <ClCompile Include="src\scn2672_config.cpp" />
     <ClCompile Include="src\SDL_audioin.c" />
     <ClCompile Include="src\serial.cpp" />
+    <ClCompile Include="src\sn76430n_config.cpp" />
     <ClCompile Include="src\sound.cpp" />
     <ClCompile Include="src\splash.cpp" />
+    <ClCompile Include="src\studioiv_video_config.cpp" />
     <ClCompile Include="src\Sync_Audio.cpp" />
     <ClCompile Include="src\til313.full.cpp" />
     <ClCompile Include="src\tms9918.cpp" />
+    <ClCompile Include="src\tms9918_config.cpp" />
     <ClCompile Include="src\tu58.cpp" />
     <ClCompile Include="src\upd765.cpp" />
     <ClCompile Include="src\usb.cpp" />
     <ClCompile Include="src\video.cpp" />
+    <ClCompile Include="src\video_config.cpp" />
+    <ClCompile Include="src\vip2k_video_config.cpp" />
     <ClCompile Include="src\vis1870.cpp" />
+    <ClCompile Include="src\vis1870_config.cpp" />
     <ClCompile Include="src\vt100.cpp" />
     <ClCompile Include="src\vtsetup.cpp" />
     <ClCompile Include="src\waveReader.cpp" />
     <ClCompile Include="src\waveWriter.cpp" />
+    <ClCompile Include="src\xmlbase.cpp" />
     <ClCompile Include="src\xmlemu.cpp" />
     <ClCompile Include="src\xmlparser.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\bitkeypad.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\cvkeypad.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\guicomx.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\keyb1871.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\keyblatch.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\keybmatrix.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\keypadfred.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\panel.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\rtc.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\sn76430n.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\statusbar.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\til.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_base.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_dialog.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_ftp.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_http.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_panel.cpp" />
-    <ClCompile Include="Y:\workspace\emma_02\src\wxcurl_thread.cpp" />
+    <ClCompile Include="src\bitkeypad.cpp" />
+    <ClCompile Include="src\cvkeypad.cpp" />
+    <ClCompile Include="src\guicomx.cpp" />
+    <ClCompile Include="src\keyb1871.cpp" />
+    <ClCompile Include="src\keyblatch.cpp" />
+    <ClCompile Include="src\keybmatrix.cpp" />
+    <ClCompile Include="src\keypadfred.cpp" />
+    <ClCompile Include="src\panel.cpp" />
+    <ClCompile Include="src\pecomnet.cpp" />
+    <ClCompile Include="src\rtc.cpp" />
+    <ClCompile Include="src\sn76430n.cpp" />
+    <ClCompile Include="src\statusbar.cpp" />
+    <ClCompile Include="src\til.cpp" />
+    <ClCompile Include="src\wxcurl_base.cpp" />
+    <ClCompile Include="src\wxcurl_dialog.cpp" />
+    <ClCompile Include="src\wxcurl_ftp.cpp" />
+    <ClCompile Include="src\wxcurl_http.cpp" />
+    <ClCompile Include="src\wxcurl_panel.cpp" />
+    <ClCompile Include="src\wxcurl_thread.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\about.h" />
+    <ClInclude Include="src\ami_int_controller.h" />
     <ClInclude Include="src\audio_detect.h" />
     <ClInclude Include="src\ay-3-8912.h" />
     <ClInclude Include="src\Blip_Buffer.h" />
@@ -552,20 +584,33 @@
     <ClInclude Include="src\cdp1852.h" />
     <ClInclude Include="src\cdp1854.h" />
     <ClInclude Include="src\cdp1855.h" />
+    <ClInclude Include="src\cdp1862_config.h" />
+    <ClInclude Include="src\cdp1864_config.h" />
     <ClInclude Include="src\cdp1877.h" />
     <ClInclude Include="src\cdp1878.h" />
+    <ClInclude Include="src\coin_video_config.h" />
     <ClInclude Include="src\computerconfig.h" />
+    <ClInclude Include="src\crt8002_config.h" />
+    <ClInclude Include="src\ct2425.h" />
+    <ClInclude Include="src\ct2425_config.h" />
     <ClInclude Include="src\datadir.h" />
     <ClInclude Include="src\debug.h" />
+    <ClInclude Include="src\dip.h" />
     <ClInclude Include="src\encrypt.h" />
     <ClInclude Include="src\fdc.h" />
+    <ClInclude Include="src\fred_video_config.h" />
     <ClInclude Include="src\functionkey.h" />
+    <ClInclude Include="src\guidebugger.h" />
     <ClInclude Include="src\guimain.h" />
     <ClInclude Include="src\guipopup.h" />
     <ClInclude Include="src\guisb.h" />
+    <ClInclude Include="src\guiupdate.h" />
     <ClInclude Include="src\guivip2.h" />
     <ClInclude Include="src\guixml.h" />
+    <ClInclude Include="src\hd44780.h" />
+    <ClInclude Include="src\hd44780_config.h" />
     <ClInclude Include="src\i8275.h" />
+    <ClInclude Include="src\i8275_config.h" />
     <ClInclude Include="src\ide.h" />
     <ClInclude Include="src\ImageFile.hpp" />
     <ClInclude Include="src\iodevice.h" />
@@ -578,63 +623,78 @@
     <ClInclude Include="src\mac.h" />
     <ClInclude Include="src\main.h" />
     <ClInclude Include="src\mc6845.h" />
+    <ClInclude Include="src\mc6845_config.h" />
     <ClInclude Include="src\mc6847.h" />
+    <ClInclude Include="src\mc6847_config.h" />
     <ClInclude Include="src\memory.h" />
     <ClInclude Include="src\mm57109.h" />
     <ClInclude Include="src\network.h" />
+    <ClInclude Include="src\other_config.h" />
     <ClInclude Include="src\pixie.h" />
+    <ClInclude Include="src\pixie_config.h" />
     <ClInclude Include="src\portext.h" />
     <ClInclude Include="src\printer.h" />
     <ClInclude Include="src\ps2.h" />
     <ClInclude Include="src\ps2gpio.h" />
     <ClInclude Include="src\psave.h" />
     <ClInclude Include="src\pushbutton.h" />
+    <ClInclude Include="src\scn2671.h" />
+    <ClInclude Include="src\scn2672.h" />
+    <ClInclude Include="src\scn2672_config.h" />
     <ClInclude Include="src\SDL_audioin.h" />
     <ClInclude Include="src\SDL_audioin_internal.h" />
     <ClInclude Include="src\serial.h" />
+    <ClInclude Include="src\sn76430n_config.h" />
     <ClInclude Include="src\sound.h" />
     <ClInclude Include="src\splash.h" />
+    <ClInclude Include="src\studioiv_video_config.h" />
     <ClInclude Include="src\Sync_Audio.h" />
     <ClInclude Include="src\til313.full.h" />
     <ClInclude Include="src\tms9918.h" />
+    <ClInclude Include="src\tms9918_config.h" />
     <ClInclude Include="src\tu58.h" />
     <ClInclude Include="src\upd765.h" />
     <ClInclude Include="src\usb.h" />
     <ClInclude Include="src\video.h" />
+    <ClInclude Include="src\video_config.h" />
+    <ClInclude Include="src\vip2k_video_config.h" />
     <ClInclude Include="src\vis1870.h" />
+    <ClInclude Include="src\vis1870_config.h" />
     <ClInclude Include="src\vt100.h" />
     <ClInclude Include="src\vtsetup.h" />
     <ClInclude Include="src\waveReader.h" />
     <ClInclude Include="src\waveWriter.h" />
+    <ClInclude Include="src\xmlbase.h" />
     <ClInclude Include="src\xmlemu.h" />
     <ClInclude Include="src\xmlparser.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\bitkeypad.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\cvkeypad.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\guicomx.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\keyb1871.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\keyblatch.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\keybmatrix.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\keypadfred.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\panel.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\rtc.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\sn76430n.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\statusbar.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\til.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_base.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_dialog.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_ftp.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_http.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_panel.h" />
-    <ClInclude Include="Y:\workspace\emma_02\src\wxcurl_thread.h" />
+    <ClInclude Include="src\bitkeypad.h" />
+    <ClInclude Include="src\cvkeypad.h" />
+    <ClInclude Include="src\guicomx.h" />
+    <ClInclude Include="src\keyb1871.h" />
+    <ClInclude Include="src\keyblatch.h" />
+    <ClInclude Include="src\keybmatrix.h" />
+    <ClInclude Include="src\keypadfred.h" />
+    <ClInclude Include="src\panel.h" />
+    <ClInclude Include="src\pecomnet.h" />
+    <ClInclude Include="src\rtc.h" />
+    <ClInclude Include="src\sn76430n.h" />
+    <ClInclude Include="src\statusbar.h" />
+    <ClInclude Include="src\til.h" />
+    <ClInclude Include="src\wxcurl_base.h" />
+    <ClInclude Include="src\wxcurl_dialog.h" />
+    <ClInclude Include="src\wxcurl_ftp.h" />
+    <ClInclude Include="src\wxcurl_http.h" />
+    <ClInclude Include="src\wxcurl_panel.h" />
+    <ClInclude Include="src\wxcurl_thread.h" />
   </ItemGroup>
   <ItemGroup>
     <Image Include="images\app.ico" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="Emma 02.rc">
-      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">C:\wxWidgets\lib\vc_lib\msw;C:\wxWidgets\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\wxWidgets\lib\vc_lib\msw;C:\wxWidgets\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">C:\wxWidgets\lib\vc_lib\msw;C:\wxWidgets\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(WXWIN)\lib\vc_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(WXWIN)\lib\vc_x64_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">$(WXWIN)\lib\vc_arm64_lib\mswu;$(WXWIN)\include;.;.\..\..\samples;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>

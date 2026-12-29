@@ -43,6 +43,11 @@
             <pos>398, 180</pos>
         </item>
         <item>
+            <type>led</type>
+            <function>qled</function>
+            <pos>440, 192</pos>
+        </item>
+        <item>
             <type>push</type>
             <init>up</init>
             <function>in</function>
@@ -248,11 +253,11 @@
         <font>vt100.bin</font>
         <out>7</out>
         <ef pol="rev">4</ef>
-        <q></q>
+        <q pol="rev"></q>
         <caps />
         <baud type="receive" correction="-5">300</baud>
         <baud type="transmit" correction="-5">300</baud>
-        <border>0x0</border>
+        <border>5x5</border>
         <characters>64</characters>
         <backspace>0x7f</backspace>
         <color type="fore">0, 255, 0</color>

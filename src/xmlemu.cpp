@@ -31,10 +31,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -67,7 +63,6 @@ BEGIN_EVENT_TABLE(Computer, wxFrame)
     EVT_TIMER(900, Computer::OnRtcTimer)
     EVT_TIMER(901, Computer::OnCdp1878TimerA)
     EVT_TIMER(902, Computer::OnCdp1878TimerB)
-
 END_EVENT_TABLE()
 #else
 BEGIN_EVENT_TABLE(Computer, wxFrame)
@@ -152,6 +147,15 @@ BEGIN_EVENT_TABLE(Computer, wxFrame)
     EVT_BUTTON(0x91, Computer::onDataSwitch)
     EVT_BUTTON(0x92, Computer::onDataSwitch)
     EVT_BUTTON(0x93, Computer::onDataSwitch)
+
+    EVT_BUTTON(0xA0, Computer::insertCoin)
+    EVT_BUTTON(0xAA, Computer::insertCoin)
+    EVT_BUTTON(0xAB, Computer::insertCoin)
+    EVT_BUTTON(0xAC, Computer::insertCoin)
+    EVT_BUTTON(0xAD, Computer::insertCoin)
+    EVT_BUTTON(0xAE, Computer::insertCoin)
+    EVT_BUTTON(0xAF, Computer::insertCoin)
+    EVT_BUTTON(0xB0, Computer::answerCall)
 
     EVT_BUTTON(0x100, Computer::onCardButton)
     EVT_BUTTON(0x101, Computer::onCardButton)
@@ -432,7 +436,7 @@ BEGIN_EVENT_TABLE(Computer, wxFrame)
 END_EVENT_TABLE()
 #endif
 
-Computer::Computer(const wxString& title, double clock, int tempo, ComputerConfiguration computerConfig)
+Computer::Computer(const wxString& title, double clock, int tempo, const ComputerConfiguration& computerConfig)
 : wxFrame((wxFrame *)NULL, -1, title)
 {
     currentComputerConfiguration = computerConfig;
@@ -458,6 +462,10 @@ Computer::Computer(const wxString& title, double clock, int tempo, ComputerConfi
     multiTilCycleSize_ = currentComputerConfiguration.multiSegDisplayConfiguration.cycleValue;
     multiTilCycleValue_ = multiTilCycleSize_;
 
+    multiTilShift_ = 0;
+    multiTilByteCount_ = 0;
+    multiTilPolarity_ = currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted ? 0x00 : 0xff;
+
     powerButtonState_ = true;
     
     if (currentComputerConfiguration.mainFrontPanelConfiguration.powerButtonDefined)
@@ -465,6 +473,23 @@ Computer::Computer(const wxString& title, double clock, int tempo, ComputerConfi
 
     numberOfFrontPanels_ = 0;
     thumbSwitchValue_ = -1;
+
+    // Memory write guards must have a defined value before initComputer() calls
+    // configureMemory(). configureMemory() loads the configured ROM/RAM/NVRAM images
+    // through writeMemDebug/writeRomDebug, which silently drop RAM writes when
+    // mpButtonState_ or mpButtonState[] is set, and NVRAM writes when
+    // nvramWriteProtected_ is set. initComputer() only resets these flags after
+    // configureMemory() has run, so an uninitialized value could stop a ROM/RAM
+    // image from ever landing in mainMemory_ (e.g. the VIP CHIP-8 interpreter).
+    mpButtonState_ = 0;
+    mpSuperButtonActive_ = false;
+    for (int i=0; i<4; i++)
+        mpButtonState[i] = false;
+    nvramWriteProtected_ = false;
+    diagRomActive_ = false;
+    // monitor_ and bootstrap_ are read by the memory access paths; define them before initComputer() / configureMemory().
+    monitor_ = false;
+    bootstrap_ = 0;
 
     rtcTimerPointer = new wxTimer(this, 900);
 //    computerTimerPointer[0] = new wxTimer(this, 901);
@@ -487,18 +512,30 @@ Computer::Computer(const wxString& title, double clock, int tempo, ComputerConfi
     dataIoSwitchBus_ = true;
     lastIo_ = 0;
 
-    numberOfCdp1877Instances_ = 0;
+    lastReadAddress_ = -1;
+    lastWriteAddress_ = -1;
+    secondLastReadAddress_ = -1;
+
     numberOfCdp1851Instances_ = 0;
     numberOfCdp1852Frames_ = 0;
+    numberOfCdp1854Instances_ = 0;
+    numberOfCdp1877Instances_ = 0;
+    amiIntControllerPointer = NULL;
+    numberOfCdp1878Instances_ = 0;
+    numberOfScn2671Instances_ = 0;
+    numberOfDipInstances_ = 0;
 
     soundTempoCycleSize_ = (int) (((clock * 1000000) / 8) / tempo);
     vipIIRunCycleSize_ = (int) (((clock * 800000) / 8) ) * 2;
 
     chip8baseVar_ = 0xef0;
-    chip8mainLoop_ = 0x1b;
+    chip8mainLoop_[0] = 0x1b;
+    chip8mainLoopCount_ = 1;
     for (int i = 0; i<16; i++)
         chip8Register[i] = -1;
     pseudoLoaded_ = false;
+    pseudoProgramCounter_ = 5;
+    pseudoDataStack_ = 0xD;
 
     ctrlvTextCharNum_ = 0;
     memoryStart_ = 0;
@@ -521,6 +558,8 @@ Computer::~Computer()
     saveRtc();
     if (nvramDetails.size() > 0)
         saveNvRam();
+    if (currentComputerConfiguration.memoryMapperConfiguration.defined && currentComputerConfiguration.memoryMapperConfiguration.nvram)
+        savePagerNvRam();
 /*    for (int counter=0; counter<2 ; counter++)
     {
         computerTimerPointer[counter]->Stop();
@@ -563,6 +602,11 @@ Computer::~Computer()
         p_Main->setTmsPos(tmsPointer->GetPosition());
         tmsPointer->Destroy();
     }
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+    {
+        p_Main->setScn2672Pos(scn2672Pointer->GetPosition());
+        scn2672Pointer->Destroy();
+    }
     if (currentComputerConfiguration.mc6845Configuration.defined)
     {
         p_Main->set6845Pos(mc6845Pointer->GetPosition());
@@ -572,6 +616,11 @@ Computer::~Computer()
     {
         p_Main->set6847Pos(mc6847Pointer->GetPosition());
         mc6847Pointer->Destroy();
+    }
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+    {
+        p_Main->setHd44780Pos(hd44780Pointer->GetPosition());
+        hd44780Pointer->Destroy();
     }
     if (currentComputerConfiguration.i8275Configuration.defined)
     {
@@ -598,12 +647,20 @@ Computer::~Computer()
         p_Main->setCdp1852Pos(cdp1852FramePointer[num]->GetPosition(), num);
         cdp1852FramePointer[num]->Destroy();
     }
+    for (int num=numberOfCdp1854Instances_; num<numberOfScn2671Instances_ ; num++)
+        delete scn2671InstancePointer[num];
     for (int num=0; num<numberOfCdp1854Instances_ ; num++)
         delete cdp1854InstancePointer[num];
     for (int num=0; num<numberOfCdp1877Instances_ ; num++)
         delete cdp1877InstancePointer[num];
+    if (currentComputerConfiguration.amiIntControllerConfiguration.defined)
+        delete amiIntControllerPointer;
     for (int num=0; num<numberOfCd4536b_; num++)
         delete cd4536bPointer[num];
+    for (int num=0; num<numberOfCt2425_; num++)
+        delete ct2425Pointer[num];
+    for (int num=0; num<numberOfDipInstances_ ; num++)
+        delete dipPointer[num];
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
     {
         p_Main->setVtPos(vtPointer->GetPosition());
@@ -633,21 +690,30 @@ Computer::~Computer()
     {
         p_Printer->closeFrames();
         delete p_Printer;
+        p_Printer = NULL;
     }
     if (currentComputerConfiguration.parallelPrinterConfiguration.defined)
     {
         p_PrinterParallel->closeFrames();
         delete p_PrinterParallel;
+        p_PrinterParallel = NULL;
     }
     if (currentComputerConfiguration.serialPrinterConfiguration.defined)
     {
         p_PrinterSerial->closeFrames();
         delete p_PrinterSerial;
+        p_PrinterSerial = NULL;
     }
     if (currentComputerConfiguration.thermalPrinterConfiguration.defined)
     {
         p_PrinterThermal->closeFrames();
         delete p_PrinterThermal;
+        p_PrinterThermal = NULL;
+    }
+    if (currentComputerConfiguration.pecomNetConfiguration.defined)
+    {
+        delete p_PecomNet;
+        p_PecomNet = NULL;
     }
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
@@ -727,6 +793,8 @@ void Computer::charEvent(wxKeyEvent& event, int keycode)
             }
         }
     }
+    for (int num=numberOfCdp1854Instances_; num<numberOfScn2671Instances_ ; num++)
+        scn2671InstancePointer[num]->charEventKeyboardScn2671(event, keycode);
     charEvent(keycode);
 }
 
@@ -785,13 +853,15 @@ bool Computer::keyDownExtended(int keycode, wxKeyEvent& event)
             {
                 if (currentComputerConfiguration.efButtonsConfiguration.key[ef].mod)
                 {
-                    efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed ^ 1;
+                    if (!currentComputerConfiguration.efButtonsConfiguration.multiMode)
+                        efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed ^ 1;
                     if (currentComputerConfiguration.efButtonsConfiguration.key[ef].value == event.GetModifiers())
                         efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed;
                 }
                 else
                 {
-                    efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed ^ 1;
+                    if (!currentComputerConfiguration.efButtonsConfiguration.multiMode)
+                        efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed ^ 1;
                     if (currentComputerConfiguration.efButtonsConfiguration.key[ef].value == keycode)
                         efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed;
                 }
@@ -811,7 +881,7 @@ bool Computer::keyDownExtended(int keycode, wxKeyEvent& event)
     for (int pad=0; pad<=lastBitKeyPad_; pad++)
     {
         if (currentComputerConfiguration.bitKeypadConfiguration[pad].defined)
-            bitkeypadPointer[pad]->keyDown(keycode);
+            bitkeypadPointer[pad]->keyDown(keycode, event.GetModifiers());
     }
     if (currentComputerConfiguration.cvKeypadConfiguration.defined)
         cvkeypadPointer->keyDown(keycode, event);
@@ -905,7 +975,7 @@ bool Computer::keyUpReleased(int key, wxKeyEvent& event)
     for (int pad=0; pad<=lastBitKeyPad_; pad++)
     {
         if (currentComputerConfiguration.bitKeypadConfiguration[pad].defined)
-            bitkeypadPointer[pad]->keyUp(key);
+            bitkeypadPointer[pad]->keyUp(key, event.GetModifiers());
     }
     if (currentComputerConfiguration.cvKeypadConfiguration.defined)
        cvkeypadPointer->keyUp(key, event);
@@ -976,7 +1046,7 @@ void Computer::onInButtonPress(bool switchButton)
         {
             setClear(1);
             setWait(1);
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
         }
     }
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
@@ -994,10 +1064,22 @@ void Computer::onInButtonRelease()
     inbuttonEfState_ = 1;
 }
 
+void Computer::onAmButtonPress()
+{
+    amPressed_ = true;
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+        panelPointer[frontPanel]->amSetState(BUTTON_DOWN);
+}
+
+void Computer::onAmButtonRelease()
+{
+    amPressed_ = false;
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+        panelPointer[frontPanel]->amSetState(BUTTON_UP);
+}
+
 void Computer::configureComputer()
 {
-    wxString ioGroup;
-    
     setEfType(1, UNDEFINED_EF1);
     setEfType(2, UNDEFINED_EF2);
     setEfType(3, UNDEFINED_EF3);
@@ -1135,6 +1217,8 @@ void Computer::configureComputer()
         setEfType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.hexDisplayConfiguration.startEf, "0 when start button pressed");
 
         setOutType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.multiSegDisplayConfiguration.segOutput, "7 segment display");
+        setOutType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.multiSegDisplayConfiguration.segOutputHigh, "7 segment display high");
+        setOutType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.multiSegDisplayConfiguration.segDigitOutput, "7 segment display digit");
         setInType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.multiSegDisplayConfiguration.segInput, "reset 7 segment");
         setEfType(&currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector, currentComputerConfiguration.multiSegDisplayConfiguration.segEf, "0 display start");
 
@@ -1224,39 +1308,74 @@ void Computer::reDefineKeysB(int hexKeyDefB1[], int hexKeyDefB2[])
     }
 }
 
-void Computer::initComputer()
+void Computer::createFrontPanels()
 {
-//    Show(p_Main->showFrontPanel());
-    for (int i=0; i<8; i++)
-        inpSwitchState_[i]=0;
+    // One PanelFrame per front-panel config entry, created once per computer. initComputer()
+    // is re-entered by powerOn(); creating panels there added a panel on every power-on.
+    if (numberOfFrontPanels_ > 0)
+        return;
 
     for (std::vector<FrontPanelConfiguration>::iterator frontPanel = currentComputerConfiguration.frontPanelConfiguration.begin (); frontPanel != currentComputerConfiguration.frontPanelConfiguration.end (); ++frontPanel)
     {
         panelPointer.resize(numberOfFrontPanels_+1);
         
         panelPointer[numberOfFrontPanels_] = new PanelFrame(title_, frontPanel->pos, frontPanel->size);
-        panelPointer[numberOfFrontPanels_]->init(frontPanel->guiItemConfiguration, frontPanel->size, frontPanel->picInterrupt);
+        panelPointer[numberOfFrontPanels_]->init(frontPanel->guiItemConfiguration, frontPanel->size, frontPanel->picInterrupt, frontPanel->backgroundColorCode);
         numberOfFrontPanels_++;
     }
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->Show(p_Main->showFrontPanel());
+}
 
-    waitButtonState_ = 0;
+void Computer::initComputer()
+{
+    monitor_ = false;
+    bootstrap_ = 0;
+    configured_ = false;
+
+    // Memory protect must be cleared before configureMemory() loads the configured
+    // ROM/RAM images: writeMemDebug/writeRomDebug silently drop RAM writes while the
+    // MP button state is set. initComputer() is re-entered by powerOn() on an existing
+    // Computer object, so a previous MP press would otherwise block the next load.
     mpButtonState_ = 0;
     mpSuperButtonActive_ = false;
     for (int i=0; i<4; i++)
         mpButtonState[i] = false;
-    loadButtonState_ = 1;
-    runButtonState_ = 0;
+    // loadNvRam() skips the NVRAM image while nvRamDisable_ is set.
     nvRamDisable_ = currentComputerConfiguration.nvRamConfiguration.disable;
+
+    // Initialise the 1862 colour mask before the image load below: configureMemory()
+    // can write COLOURRAM (which sets the mask itself), but any reader reached before
+    // that would otherwise use an indeterminate heap value as an address mask.
+    colourMask1862_ = 0xff;
+    colourLatch_ = false;
+
+    configureMemory();
+//    Show(p_Main->showFrontPanel());
+    for (int i=0; i<8; i++)
+        inpSwitchState_[i]=0;
+
+    waitButtonState_ = 0;
+    loadButtonState_ = 1;
+    sys00DirectLoad_ = false;
+    sys00NybbleValid_ = false;
+    sys00Nybble_ = 0;
+    sys00LoadByte_ = 0;
+    // System 00 manual test/programming panel state.
+    sys00Mn_ = false;
+    sys00BitSwitches_ = 0;
+    sys00RegSel_ = 0;
+    sys00BusSel_ = 0;
+    sys00R1_ = false;
+    sys00R0_ = false;
+    mnLedPointerDefined_ = false;
+    runButtonState_ = 0;
     endSave_ = currentComputerConfiguration.addressLocationConfiguration.code_start;
 
     switches_ = 0;
     inbuttonEfState_ = 1;
     nextNybble_ = 'H';
-
-    monitor_ = false;
 
     for (int i=0; i<8; i++)  dataSwitchState_[i]=0;
     for (int i=0; i<4; i++)  efSwitchState_[i]=0;
@@ -1266,8 +1385,6 @@ void Computer::initComputer()
         if (currentComputerConfiguration.efButtonsConfiguration.key[ef].defined)
             efKeyValue[ef] = currentComputerConfiguration.efButtonsConfiguration.keyPressed ^ 1;
     }
-
-    bootstrap_ = 0;
 
     pulseCountStopTone_ = 2000;
     tapeFormat56_ = false;
@@ -1284,16 +1401,15 @@ void Computer::initComputer()
     runPressed_ = false;
 
     tapeRunSwitch_ = 0x2;
-    tapeRunSwitch_ = 0x2;
     tapeError_ = 1;
     inpMode_ = INP_MODE_NONE;
     cardSwitchOn_ = false;
     readSwitchOn_ = false;
-    colourMask1862_ = 0xff;
     colourLatch_ = false;
     
-    cdp1854Vt100Connection_ = -1;
-    cdp1854Ut58Connection_ = -1;
+    uartVt100Connection_ = -1;
+    uartUt58Connection_ = -1;
+    uartLoopBackConnection_ = -1;
 
     if (currentComputerConfiguration.runPressType == RUN_TYPE_UC1800)
         runButtonState_ = 1;
@@ -1329,11 +1445,15 @@ void Computer::initComputer()
     resetTape();
 
     segValue_ = -1;
+    multiSegWait_ = 0;
+    segLowByte_ = 0;
 }
 
 void Computer::resetComputer()
 {
     inPressed_ = false;
+    amPressed_ = false;
+    ct2425ResetOnRun_ = false;
     cassetteEf_ = 0;
     oldCassetteEf_ = 1;
 
@@ -1348,7 +1468,6 @@ void Computer::resetComputer()
     
     lastMode_ = UNDEFINDEDMODE;
     
-    vismacRegisterLatch_ = 0;
     thermalPrinting_ = false;
     thermalEF_ = 0;
     selectedMap_ = 0;
@@ -1358,17 +1477,19 @@ void Computer::resetComputer()
     }
 
     intCounter_ = currentComputerConfiguration.interruptConfiguration.cycleValue;
+    switchInt_ = 20;
 
     if (currentComputerConfiguration.dmaConfiguration.startOnFirstQ || currentComputerConfiguration.dmaConfiguration.startOnFirstOut != 0)
         dmaCounter_ = -1;
     else
         dmaCounter_ = currentComputerConfiguration.dmaConfiguration.cycleValue;
     
-    systemTime_ = wxDateTime::Now();
-    xmlComputerTime_ = wxDateTime::Now();
+    systemTime_ = wxDateTime::UNow();
+    xmlComputerTime_ = wxDateTime::UNow();
     nvramWriteProtected_ = currentComputerConfiguration.nvRamMpConfiguration.defined;
 
     printerStatus_ = PRIDLE;
+    pecomNetQ_ = false;
     batchInProgress_ = false;
 
     if (currentComputerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_CV)
@@ -1381,8 +1502,7 @@ void Computer::resetComputer()
     {
         currentComputerConfiguration.videoTerminalConfiguration.hexModem_defined = hexModemOnStart;
         currentComputerConfiguration.videoTerminalConfiguration.xModem_defined = false;
-        p_Main->eventSetButtonLabel ("XmodemButtonXml", "HEX");
-
+        p_Main->guiSetButtonLabel ("XmodemButtonXml", "HEX");
     }
 }
 
@@ -1400,7 +1520,7 @@ Byte Computer::ef(int flag)
     {
         groupFound = false;
         
-        if (currentComputerConfiguration.mc6845Configuration.ioGroupVector.size() == 0)
+        if (currentComputerConfiguration.hexDisplayConfiguration.ioGroupVector.size() == 0)
             groupFound = true;
         else
         {
@@ -1435,19 +1555,7 @@ Byte Computer::ef(int flag)
 
     if (currentComputerConfiguration.vis1870Configuration.defined)
     {
-        groupFound = false;
-        
-        if (currentComputerConfiguration.vis1870Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.vis1870Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.vis1870Configuration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound || currentComputerConfiguration.vis1870Configuration.ef.excludeIoGroup)
+        if (vis1870Pointer->ioGroupCdp1870(ioGroup_, -1) || currentComputerConfiguration.vis1870Configuration.ef.excludeIoGroup)
         {
             if (currentComputerConfiguration.vis1870Configuration.useVideoModeEf && currentComputerConfiguration.vis1870Configuration.videoModeEf == flag)
             {
@@ -1463,19 +1571,7 @@ Byte Computer::ef(int flag)
     
     if (currentComputerConfiguration.matrixKeyboardConfiguration.defined)
     {
-        groupFound = false;
-        
-        if (currentComputerConfiguration.matrixKeyboardConfiguration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.matrixKeyboardConfiguration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.matrixKeyboardConfiguration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
+        if (matrixKeyboardPointer->ioGroup(ioGroup_))
         {
             int returnValue = matrixKeyboardPointer->efKey(flag);
             if (returnValue != -1)
@@ -1594,6 +1690,47 @@ Byte Computer::ef(int flag)
                 return true;
             else
                 return cassetteEf_;
+        break;
+
+        case PECOM_NET_EF:
+        {
+            int efValue;
+            if (p_PecomNet == NULL)
+                efValue = cassetteEf_;
+            else if (p_PecomNet->isLineActive())
+                efValue = p_PecomNet->ef();
+            else if ((isLoading() || isSaving()) && currentComputerConfiguration.swTapeConfiguration.defined)
+            {
+                if (tapeFinished_ > 0)
+                {
+                    if ((tapeFinished_ & 0xff) == 0)
+                        cassetteEf_ = !cassetteEf_;
+                    tapeFinished_--;
+                    if (tapeFinished_ == 0)
+                        cassetteEf_ = 0;
+                }
+                efValue = cassetteEf_;
+            }
+            else
+                efValue = p_PecomNet->ef();
+
+#if PECOM_NET_DEBUG
+            if (p_PecomNet != NULL)
+            {
+                static int lastNetEf = -1;
+                static int netEfChanges = 0;
+                if (efValue != lastNetEf && netEfChanges < 200)
+                {
+                    wxString message;
+                    message.Printf("PecomNet: EF%u (PECOM_NET_EF, group %d, q %d) = %d", (unsigned int)flag, (int)ioGroup_, (int)qState_, efValue);
+                    p_Main->guiShowTextMessage(message);
+                    lastNetEf = efValue;
+                    netEfChanges++;
+                }
+            }
+#endif
+            return efValue;
+        }
         break;
 
         case CENTRONICS_PRINTER_EF:
@@ -1730,6 +1867,10 @@ Byte Computer::ef(int flag)
             return cd4536bPointer[efItemNumber_[qState_][ioGroup_+1][flag]]->ef();
         break;
 
+        case CT2425_IO_SPM_EF:
+            return ct2425Pointer[efItemNumber_[qState_][ioGroup_+1][flag]]->efSpm();
+        break;
+
         case ASCII_KEYBOARD_EF:
             return efKeyboard();
         break;
@@ -1757,7 +1898,7 @@ Byte Computer::ef(int flag)
             if (isLoading() && (currentComputerConfiguration.swTapeConfiguration.ef.flagNumber == flag || currentComputerConfiguration.hwTapeConfiguration.ef.flagNumber == flag))
                 return cassetteEf_;
             else
-                return cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][flag]]->efSerialDataInput();
+                return cdp1854InstancePointer[efItemNumber_[qState_][ioGroup_+1][flag]]->efSerialDataInput();
         break;
 
         case VIDEO_TERMINAL_EF_INTERRUPT:
@@ -1771,7 +1912,7 @@ Byte Computer::ef(int flag)
             if (isLoading() && (currentComputerConfiguration.swTapeConfiguration.ef.flagNumber == flag || currentComputerConfiguration.hwTapeConfiguration.ef.flagNumber == flag))
                 return cassetteEf_;
             else
-                return cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][flag]]->efInterrupt();
+                return cdp1854InstancePointer[efItemNumber_[qState_][ioGroup_+1][flag]]->efInterrupt();
         break;
             
         case EXTERNAL_VIDEO_TERMINAL_EF:
@@ -1848,12 +1989,15 @@ Byte Computer::ef(int flag)
 
 Byte Computer::in(Byte port, Word address)
 {
-    Byte ret = 255;
+    Byte returnValue = 0;
 
+    if (currentComputerConfiguration.inputSoundConfiguration.defined && port == currentComputerConfiguration.inputSoundConfiguration.port)
+        inputSoundPulse(currentComputerConfiguration.inputSoundConfiguration.pulse);
+    
     if (currentComputerConfiguration.ioGroupConfiguration.defined)
     {
         if  (currentComputerConfiguration.ioGroupConfiguration.input.portNumber[0] == port)
-            ret = ioGroup_ & currentComputerConfiguration.ioGroupConfiguration.input.mask;
+            returnValue = ioGroup_ & currentComputerConfiguration.ioGroupConfiguration.input.mask;
     }
 
     if (currentComputerConfiguration.bootstrapConfiguration.defined)
@@ -1879,8 +2023,25 @@ Byte Computer::in(Byte port, Word address)
             }
         }
     }
+
+    for (std::vector<InputConfiguration>::iterator inConfigurationIterator = inputConfiguration.begin (); inConfigurationIterator != inputConfiguration.end (); ++inConfigurationIterator)
+    {
+        if (inConfigurationIterator->type[qState_][ioGroup_+1][port] != 0)
+            returnValue |= inConfiguration(*inConfigurationIterator, port, address);
+    }
+
+    inValues_[port] = returnValue;
+    lastIo_ = returnValue;
+    showLastIo();
+    
+    return returnValue;
+}
+
+Byte Computer::inConfiguration(const InputConfiguration& inConfiguration, Byte port, Word address)
+{
+    Byte ret = 255;
         
-    switch (inType_[qState_][ioGroup_+1][port])
+    switch (inConfiguration.type[qState_][ioGroup_+1][port])
     {
         case BITSWITCH_INP:
             ret = inpSwitchState_[port];
@@ -1891,7 +2052,7 @@ Byte Computer::in(Byte port, Word address)
         break;
 
         case UART1854_READ_RECEIVER_IN:
-            ret = cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readReceiverHoldingRegister_();
+            ret = cdp1854InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readReceiverHoldingRegister();
         break;
 
         case EXTERNAL_VT_UART1854_READ_RECEIVER_IN:
@@ -1903,7 +2064,7 @@ Byte Computer::in(Byte port, Word address)
         break;
 
         case UART1854_READ_STATUS_IN:
-            ret = cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readStatusRegister();
+            ret = cdp1854InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readStatusRegister();
         break;
 
         case EXTERNAL_VT_UART1854_READ_STATUS_IN:
@@ -1953,6 +2114,14 @@ Byte Computer::in(Byte port, Word address)
 
         case MM_INPUT:
             return mm57109InstancePointer->input();
+        break;
+
+        case CT2425_IO_SENSORS:
+            ret = ct2425Pointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readSensors();
+        break;
+
+        case CT2425_IO_COINS:
+            ret = ct2425Pointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readCoins();
         break;
 
         case IDE_READ_STATUS_IN:
@@ -2020,10 +2189,10 @@ Byte Computer::in(Byte port, Word address)
         case BIT_KEYPAD_IN_4:
         case BIT_KEYPAD_IN_5:
         case BIT_KEYPAD_IN_6:
-            ret = bitkeypadPointer[inType_[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0]->in();
+            ret = bitkeypadPointer[inConfiguration.type[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0]->in();
             if (bitKeypadValue_ != 0)
             {
-                if ( (ret != 0xff && currentComputerConfiguration.bitKeypadConfiguration[inType_[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0].bitKeyPressed == 0) || (ret != 0 && currentComputerConfiguration.bitKeypadConfiguration[inType_[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0].bitKeyPressed == 1) )
+                if ( (ret != 0xff && currentComputerConfiguration.bitKeypadConfiguration[inConfiguration.type[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0].bitKeyPressed == 0) || (ret != 0 && currentComputerConfiguration.bitKeypadConfiguration[inConfiguration.type[qState_][ioGroup_+1][port]-BIT_KEYPAD_IN_0].bitKeyPressed == 1) )
                 {
                     for (int pad=0; pad<=lastBitKeyPad_; pad++)
                         bitkeypadPointer[pad]->keysUp();
@@ -2058,20 +2227,28 @@ Byte Computer::in(Byte port, Word address)
 
         case CDP1864_ENABLE_IN:
             ret = cdp1864Pointer->inPixie();
+            p_Main->setCdp1864Register(CDP1864_ENABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setCdp1864Register(CDP1864_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case CDP1864_DISABLE_IN:
             ret = 255;
             cdp1864Pointer->outPixie();
+            p_Main->setCdp1864Register(CDP1864_DISABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setCdp1864Register(CDP1864_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case VIP2K_VIDEO_ENABLE_IN:
             ret = vip2KVideoPointer->inPixie();
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_ENABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case VIP2K_VIDEO_DISABLE_OUT:
             ret = 255;
             vip2KVideoPointer->outPixie();
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_DISABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case TAPE_CV_READ_DATA_IN:
@@ -2104,33 +2281,41 @@ Byte Computer::in(Byte port, Word address)
         break;
             
         case CDP1851_READ_A_OUT:
-            return cdp1851InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readPortA();
+            return cdp1851InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readPortA();
         break;
 
         case CDP1851_READ_B_OUT:
-            return cdp1851InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readPortB();
+            return cdp1851InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readPortB();
         break;
 
         case CDP1851_READ_STATUS_IN:
-            return cdp1851InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readStatusRegister();
+            return cdp1851InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readStatusRegister();
         break;
 
         case CDP1852_READ_IN:
-            return cdp1852FramePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readPort();
+            return cdp1852FramePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readPort();
         break;
 
         case TIMER_INTERRUPT:
-            return cdp1878InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readInterrupt();
+            return cdp1878InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readInterrupt();
         break;
 
         case TIMER_COUNTER_HIGH_A:
         case TIMER_COUNTER_HIGH_B:
-            return cdp1878InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readCounterHigh(inType_[qState_][ioGroup_+1][port]-TIMER_COUNTER_HIGH_A);
+            return cdp1878InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readCounterHigh(inConfiguration.type[qState_][ioGroup_+1][port]-TIMER_COUNTER_HIGH_A);
         break;
 
         case TIMER_COUNTER_LOW_A:
         case TIMER_COUNTER_LOW_B:
-            return cdp1878InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->readCounterLow(inType_[qState_][ioGroup_+1][port]-TIMER_COUNTER_LOW_A);
+            return cdp1878InstancePointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->readCounterLow(inConfiguration.type[qState_][ioGroup_+1][port]-TIMER_COUNTER_LOW_A);
+        break;
+
+        case HD44780_STATUS_IN:
+            return hd44780Pointer->readStatus();
+        break;
+
+        case HD44780_DATA_IN:
+            return hd44780Pointer->readData();
         break;
 
         // Folowing I/O is not adapted to ioGroups
@@ -2144,11 +2329,15 @@ Byte Computer::in(Byte port, Word address)
 
         case CDP1861_ENABLE_IN:
             ret = pixiePointer->inPixie();
+            p_Main->setPixieRegister(PIXIE_ENABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setPixieRegister(PIXIE_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case CDP1861_DISABLE_OUT:
             ret = 255;
             pixiePointer->outPixie();
+            p_Main->setPixieRegister(PIXIE_DISABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setPixieRegister(PIXIE_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case I8275_READ_PARAMETER_IN:
@@ -2195,7 +2384,7 @@ Byte Computer::in(Byte port, Word address)
             {
                 diagRomActive_ = false;
                 if (currentComputerConfiguration.vis1870Configuration.defined)
-                    p_Main->eventUpdateLedStatus(diagRomActive_, 1);
+                    p_Main->guiUpdateLedStatus(diagRomActive_, 1);
             }
             ret = getDiagInput();
         break;
@@ -2214,7 +2403,7 @@ Byte Computer::in(Byte port, Word address)
         break;
             
         case DIP_IN:
-            ret = inDip();
+            ret = dipPointer[inConfiguration.itemNumber[qState_][ioGroup_+1][port]]->getValue();
         break;
 
         case AD_CONVERTOR_IN:
@@ -2260,18 +2449,10 @@ Byte Computer::in(Byte port, Word address)
         break;
     }
    
-    Byte mask = currentComputerConfiguration.ioMask[inType_[qState_][ioGroup_+1][port]];
+    Byte mask = currentComputerConfiguration.ioMask[inConfiguration.type[qState_][ioGroup_+1][port]];
     if (mask != 0xff)
         ret &= mask;
-    inValues_[port] = ret;
-    lastIo_ = ret;
-    showLastIo();
     return ret;
-}
-
-Byte Computer::inDip()
-{
-    return currentComputerConfiguration.dipConfiguration.value;
 }
 
 Byte Computer::getData(bool switchButton)
@@ -2286,9 +2467,6 @@ Byte Computer::getData(bool switchButton)
 
 void Computer::out(Byte port, Word address, Byte value)
 {
-    Byte mask = currentComputerConfiguration.ioMask[outType_[qState_][ioGroup_+1][port]];
-    if (mask != 0xff)
-        value &= mask;
     outValues_[port] = value;
     lastIo_ =  value;
     showLastIo();
@@ -2298,7 +2476,27 @@ void Computer::out(Byte port, Word address, Byte value)
     if (currentComputerConfiguration.ioGroupConfiguration.defined)
     {
         if  (currentComputerConfiguration.ioGroupConfiguration.output.portNumber[0] == port)
+        {
+#if PECOM_NET_DEBUG
+            int oldIoGroup = ioGroup_;
+#endif
             ioGroup_ = value & currentComputerConfiguration.ioGroupConfiguration.output.mask;
+#if PECOM_NET_DEBUG
+            if (currentComputerConfiguration.pecomNetConfiguration.defined && p_PecomNet != NULL && ioGroup_ != oldIoGroup)
+            {
+                static int outLogCount = 0;
+                if (outLogCount < 100)
+                {
+                    wxString message;
+                    message.Printf("PecomNet: OUT %d=0x%02X -> ioGroup=%d", (int)port, (int)value, (int)ioGroup_);
+                    p_Main->guiShowTextMessage(message);
+                }
+                outLogCount++;
+                if (outLogCount == 100)
+                    p_Main->guiShowTextMessage("PecomNet: (further ioGroup change messages suppressed)");
+            }
+#endif
+        }
     }
 
     if (currentComputerConfiguration.bootstrapConfiguration.defined)
@@ -2355,18 +2553,40 @@ void Computer::out(Byte port, Word address, Byte value)
                     if (port == *portNumber)
                     {
                         if (value != 0)
-                            printLatch_ = value;
+                            printLatch_ = value & currentComputerConfiguration.centronicsPrinterConfiguration.output.mask;
                     }
                 }
             }
         }
     }
-    
-    switch (outType_[qState_][ioGroup_+1][port])
+
+    for (std::vector<OutputConfiguration>::iterator outConfigurationIterator = outputConfiguration.begin (); outConfigurationIterator != outputConfiguration.end (); ++outConfigurationIterator)
+    {
+        if (outConfigurationIterator->type[qState_][ioGroup_+1][port] != 0)
+            outConfiguration(*outConfigurationIterator, port, address, value);
+    }
+}
+
+void Computer::outConfiguration(const OutputConfiguration& outConfiguration, Byte port, Word address, Byte value)
+{
+    int showTrace;
+    Byte mask = currentComputerConfiguration.ioMask[outConfiguration.type[qState_][ioGroup_+1][port]];
+    if (mask != 0xff)
+        value &= mask;
+
+    switch (outConfiguration.type[qState_][ioGroup_+1][port])
     {
         case BITLED_OUT:
             for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
                 panelPointer[frontPanel]->setOutLeds(port, value);
+        break;
+            
+        case BITTEXT_OUT:
+            for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            {
+                if (currentComputerConfiguration.frontPanelConfiguration[frontPanel].frontPanelNumberBitText == frontPanel)
+                    panelPointer[frontPanel]->setOutText(port, value);
+            }
         break;
             
         case TIL_OUT:
@@ -2401,12 +2621,17 @@ void Computer::out(Byte port, Word address, Byte value)
                     break;
 
                     case FLIPFLOP_RS232_CTS:
-                        if (cdp1854Vt100Connection_ != -1)
-                            cdp1854InstancePointer[cdp1854Vt100Connection_]->uartCts(value & 0x3);
+                        if (uartVt100Connection_ != -1)
+                            cdp1854InstancePointer[uartVt100Connection_]->uartCts(value & 0x3);
                         else
                         {
-                            if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
-                                vtPointer->uartCts(value & 0x3);
+                            if (uartLoopBackConnection_ != -1)
+                                cdp1854InstancePointer[uartLoopBackConnection_]->uartCts(value & 0x3);
+                            else
+                            {
+                                if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
+                                    vtPointer->uartCts(value & 0x3);
+                            }
                         }
                     break;
 
@@ -2423,7 +2648,7 @@ void Computer::out(Byte port, Word address, Byte value)
         break;
 
         case UART1854_LOAD_TRANSMITTER_OUT:
-            cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->writeTransmitterHoldingRegister(value);
+            cdp1854InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeTransmitterHoldingRegister(value);
         break;
 
         case EXTERNAL_VT_UART1854_LOAD_TRANSMITTER_OUT:
@@ -2435,7 +2660,7 @@ void Computer::out(Byte port, Word address, Byte value)
         break;
             
         case UART1854_LOAD_CONTROL_OUT:
-            cdp1854InstancePointer[inItemNumber_[qState_][ioGroup_+1][port]]->writeControlRegister(value);
+            cdp1854InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeControlRegister(value);
         break;
             
         case EXTERNAL_VT_UART1854_LOAD_CONTROL_OUT:
@@ -2476,7 +2701,7 @@ void Computer::out(Byte port, Word address, Byte value)
 
         case AY_3_8912_REGISTER_ADDRESS_1:
         case AY_3_8912_REGISTER_ADDRESS_2:
-            ay_3_8912InstancePointer->writeRegister(outType_[qState_][ioGroup_+1][port]-AY_3_8912_REGISTER_ADDRESS_1, value);
+            ay_3_8912InstancePointer->writeRegister(outConfiguration.type[qState_][ioGroup_+1][port]-AY_3_8912_REGISTER_ADDRESS_1, value);
         break;
 
         case AY_3_8912_DATA:
@@ -2505,71 +2730,50 @@ void Computer::out(Byte port, Word address, Byte value)
 
         case VIS1870_OUT2:
             vis1870Pointer->setInterruptEnable(value == 1);
+            p_Main->setVisRegister(VIS_INT_ENABLE, value);
         break;
             
         case VIS1870_INT_RESET:
             requestInterrupt(INTERRUPT_TYPE_VIS, false, currentComputerConfiguration.vis1870Configuration.picInterrupt);
+            p_Main->setVisRegister(VIS_INT_REQUEST, value);
         break;
-
+            
         case VIS1870_OUT3:
             vis1870Pointer->out3_1870(value);
+            p_Main->setVisRegister(VIS_R3, value);
         break;
             
         case VIS1870_OUT4:
             outValues_[port] = address;
             vis1870Pointer->out4_1870(address);
+            p_Main->setVisRegister(VIS_R4, (Word)(address & 0x7fff));
         break;
             
         case VIS1870_OUT5:
             outValues_[port] = address;
             vis1870Pointer->out5_1870(address);
+            showTrace = p_Main->setVisRegister(VIS_R5_1, (Byte)(address >> 8));
+            p_Main->setVisRegister(VIS_R5_0, (Byte)(address & 0xe9), showTrace);
         break;
             
         case VIS1870_OUT6:
             outValues_[port] = address;
             vis1870Pointer->out6_1870(address);
+            p_Main->setVisRegister(VIS_R6, (Word)(address & 0x3ff));
         break;
             
         case VIS1870_OUT7:
             outValues_[port] = address;
             vis1870Pointer->out7_1870(address);
+            p_Main->setVisRegister(VIS_R7, (Word)(address & 0x3fc));
         break;
 
         case VIS1870_TELMAC_REGISTER_OUT:
-            vismacRegisterLatch_ = value;
+            vis1870Pointer->setRegisterSelect_1870(value);
         break;
             
         case VIS1870_TELMAC_DATA_OUT:
-            switch (vismacRegisterLatch_)
-            {
-                case 0x20:
-                    vis1870Pointer->out2_1870(value);
-                break;
-                    
-                case 0x30:
-                    vis1870Pointer->out3_1870(value);
-                break;
-                
-                case 0x40:
-                    outValues_[port] = address;
-                    vis1870Pointer->out4_1870(address);
-                break;
-                    
-                case 0x50:
-                    outValues_[port] = address;
-                    vis1870Pointer->out5_1870(address);
-                break;
-                    
-                case 0x60:
-                    outValues_[port] = address;
-                    vis1870Pointer->out6_1870(address);
-                break;
-                    
-                case 0x70:
-                    outValues_[port] = address;
-                    vis1870Pointer->out7_1870(address);
-                break;
-            }
+            outValues_[port] = vis1870Pointer->setOutData_1870(address, value);
         break;
 
         case FDC1770_SELECT_OUT:
@@ -2601,16 +2805,16 @@ void Computer::out(Byte port, Word address, Byte value)
         break;
 
         case PARALLEL_PRINTER_OUT:
-            p_Main->eventPrintParallel(value);
+            p_Main->guiPrintParallel(value);
         break;
 
         case SERIAL_PRINTER_OUT:
-            p_Main->eventPrintSerial(value);
+            p_Main->guiPrintSerial(value);
         break;
 
         case THERMAL_PRINTER_OUT:
             thermalPrinting_ = true;
-            p_Main->eventPrintThermal(value, flipFlopQ_);
+            p_Main->guiPrintThermal(value, flipFlopQ_);
         break;
 
         case BASIC_PRINTER_OUT:
@@ -2629,7 +2833,7 @@ void Computer::out(Byte port, Word address, Byte value)
         case LATCH_KEYBOARD_OUT:
         case LATCH_KEYPAD_OUT1:
         case LATCH_KEYPAD_OUT2:
-            latchKeyPointer[outType_[qState_][ioGroup_+1][port] - LATCH_KEYBOARD_OUT]->out(value);
+            latchKeyPointer[outConfiguration.type[qState_][ioGroup_+1][port] - LATCH_KEYBOARD_OUT]->out(value);
         break;
 
         case LATCH_KEYPAD_DOUBLE_OUT:
@@ -2686,11 +2890,11 @@ void Computer::out(Byte port, Word address, Byte value)
         break;
 
         case CDP1862_BACKGROUND_OUT:
-            pixiePointer->outPixieBackGround();
+            pixiePointer->outCdp1862BackGround();
         break;
 
         case CDP1864_BACKGROUND_OUT:
-            cdp1864Pointer->outPixieBackGround();
+            cdp1864Pointer->outCdp1864BackGround();
         break;
 
         case STUDIOIV_VIDEO_OUT:
@@ -2704,6 +2908,7 @@ void Computer::out(Byte port, Word address, Byte value)
         case CDP1864_COLORRAM_OUT:
             address = ((address >> 1) & 0xf8) + (address & 0x7);
             colorMemory1864_[address] = value;
+            p_Main->setCdp1864RegisterNible(CDP1864_COLOR_RAM, address, (Byte)(value & 0xf));
             if (address >= memoryStart_ && address <(memoryStart_+256))
                 p_Main->updateDebugMemory(address);
         break;
@@ -2711,17 +2916,17 @@ void Computer::out(Byte port, Word address, Byte value)
         case CDP1862_COLORRAM_OUT:
             address = ((address >> 1) & 0xf8) + (address & 0x7);
             colorMemory1862_[address] = value;
+            p_Main->setCdp1862RegisterNible(CDP1862_COLOR_RAM, address, (Byte)(value & 0xf));
             if (address >= memoryStart_ && address <(memoryStart_+256))
                 p_Main->updateDebugMemory(address);
         break;
 
         case CDP1863_TONE_LATCH_OUT:
+            setCdp1863ColorToneLatch(value);
+        break;
+
         case CDP1864_TONE_LATCH_OUT:
-            if (currentComputerConfiguration.cdp1864Configuration.colorLatch)
-                colourLatch_ = (value & 1) == 1;
-            if (value == 0)  value = 128;
-            setTonePeriod(0, 32 *(value + 1), false);
-            setTonePeriod(1, 32 *(value + 1), false);
+            setCdp1864ColorToneLatch(value);
         break;
 
         case CDP1863_TONE_SWITCH_OUT1:
@@ -2738,19 +2943,32 @@ void Computer::out(Byte port, Word address, Byte value)
             }
         break;
 
+        case COIN_TONE_LATCH_OUT:
+            setCoinToneLatch(value);
+        break;
+
+        case COIN_TONE_SWITCH_OUT1:
+        case COIN_TONE_SWITCH_OUT2:
+            if (value != 0)
+                toneCoinOn();
+            else
+                toneCoinOff();
+        break;
+
         case VIP2K_VIDEO_ENABLE_IN:
             vip2KVideoPointer->inPixie();
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_ENABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case VIP2K_VIDEO_DISABLE_OUT:
             vip2KVideoPointer->outPixie();
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_DISABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setVip2KVideoRegister(VIP2K_VIDEO_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case FRED_VIDEO_TYPE_OUT:
-            if (value == 0)
-                fredVideoPointer->outPixie();
-            else
-                fredVideoPointer->inPixie();
+			fredVideoPointer->enableScreen(value != 0);
             fredVideoPointer->setDisplayType(value);
         break;
 
@@ -2836,42 +3054,62 @@ void Computer::out(Byte port, Word address, Byte value)
         break;
 
         case CDP1851_WRITE_A_OUT:
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writePortA(value);
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->refreshLeds();
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writePortA(value);
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->refreshLeds();
         break;
 
         case CDP1851_WRITE_B_OUT:
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writePortB(value);
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->refreshLeds();
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writePortB(value);
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->refreshLeds();
         break;
 
         case CDP1851_WRITE_CONTROL_OUT:
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writeControlRegister(value);
-            cdp1851InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->refreshLeds();
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeControlRegister(value);
+            cdp1851InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->refreshLeds();
         break;
 
         case CDP1852_WRITE_OUT:
-            cdp1852FramePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writePort(value);
-            cdp1852FramePointer[outItemNumber_[qState_][ioGroup_+1][port]]->refreshLeds();
+            cdp1852FramePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writePort(value);
+            cdp1852FramePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->refreshLeds();
         break;
 
         case TIMER_CONTROL_A:
         case TIMER_CONTROL_B:
-            cdp1878InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writeControl(outType_[qState_][ioGroup_+1][port]-TIMER_CONTROL_A, value);
+            cdp1878InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeControl(outConfiguration.type[qState_][ioGroup_+1][port]-TIMER_CONTROL_A, value);
         break;
 
         case TIMER_COUNTER_HIGH_A:
         case TIMER_COUNTER_HIGH_B:
-            cdp1878InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writeCounterHigh(outType_[qState_][ioGroup_+1][port]-TIMER_COUNTER_HIGH_A, value);
+            cdp1878InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeCounterHigh(outConfiguration.type[qState_][ioGroup_+1][port]-TIMER_COUNTER_HIGH_A, value);
         break;
 
         case TIMER_COUNTER_LOW_A:
         case TIMER_COUNTER_LOW_B:
-            cdp1878InstancePointer[outItemNumber_[qState_][ioGroup_+1][port]]->writeCounterLow(outType_[qState_][ioGroup_+1][port]-TIMER_COUNTER_LOW_A, value);
+            cdp1878InstancePointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeCounterLow(outConfiguration.type[qState_][ioGroup_+1][port]-TIMER_COUNTER_LOW_A, value);
         break;
 
         case CD4536B_WRITE_OUT:
-            cd4536bPointer[outItemNumber_[qState_][ioGroup_+1][port]]->writeControl(value);
+            cd4536bPointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->writeControl(value);
+        break;
+
+        case CT2425_IO_VALIDATOR:
+            ct2425Pointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->setValidator(value);
+        break;
+
+        case CT2425_IO_GATES:
+            ct2425Pointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->setGatesAndLeds(value);
+        break;
+
+        case CT2425_IO_CONTROL:
+            ct2425Pointer[outConfiguration.itemNumber[qState_][ioGroup_+1][port]]->setControl(value);
+        break;
+
+        case HD44780_COMMAND_OUT:
+            hd44780Pointer->writeCommand(value, SHOW_ADDRESS_TRACE);
+        break;
+
+        case HD44780_DATA_OUT:
+            hd44780Pointer->writeData(value, SHOW_ADDRESS_TRACE);
         break;
 
             // Folowing I/O is not adapted to ioGroups
@@ -2889,14 +3127,19 @@ void Computer::out(Byte port, Word address, Byte value)
 
         case COIN_VIDEO_ENABLE_OUT:
             coinPointer->inPixie();
+            p_Main->setCoinVideoRegister(COIN_VIDEO_ENABLE, true, SHOW_ADDRESS_TRACE);
         break;
 
         case CDP1861_DISABLE_OUT:
             pixiePointer->outPixie();
+            p_Main->setPixieRegister(PIXIE_DISABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setPixieRegister(PIXIE_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case CDP1861_ENABLE_IN:
             pixiePointer->inPixie();
+            p_Main->setPixieRegister(PIXIE_ENABLE, true, SHOW_ADDRESS_TRACE);
+            p_Main->setPixieRegister(PIXIE_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
         break;
 
         case MC6847_OUT:
@@ -2976,7 +3219,21 @@ void Computer::out(Byte port, Word address, Byte value)
 
         case MULTI_TIL_DISPLAY_OUT:
             segValue_ = value;
-            if (currentComputerConfiguration.multiSegDisplayConfiguration.cycleValue == -1)
+            if (currentComputerConfiguration.multiSegDisplayConfiguration.man2815)
+            {
+                // MAN2815: OUT 1 carries the LOW byte of the 14-segment pattern for the
+                // digit selected by OUT 2 (MULTI_TIL_DISPLAY_DIGIT). The high byte
+                // (diagonal/center segments, bits 8-13) arrives on OUT 4. multiSegWait_
+                // states: 0 = idle, 1 = expecting low byte (after OUT 2), 2 = expecting
+                // the high byte on OUT 4. The leading anti-ghost blank write (value 0,
+                // not preceded by an OUT 2) is ignored.
+                if (multiSegWait_ == 1)
+                {
+                    segLowByte_ = value;
+                    multiSegWait_ = 2;
+                }
+            }
+            else if (currentComputerConfiguration.multiSegDisplayConfiguration.cycleValue == -1)
             {
                 if (value == 0xd)
                     segNumber_ = 0;
@@ -2985,6 +3242,39 @@ void Computer::out(Byte port, Word address, Byte value)
                     if (segNumber_ <= currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber)
                         for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
                             panelPointer[frontPanel]->showMulti(segNumber_++, value);
+                }
+            }
+        break;
+
+        case MULTI_TIL_DISPLAY_OUT_HIGH:
+            if (currentComputerConfiguration.multiSegDisplayConfiguration.man2815 && multiSegWait_ == 2)
+            {
+                // high byte (bits 8-13 diagonal/center) combined with the low byte held
+                // from OUT 1 forms the complete 14-segment pattern
+                Word combined = segLowByte_ | ((Word)value << 8);
+                multiSegWait_ = 0;
+                if (segNumber_ <= currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber)
+                    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+                        panelPointer[frontPanel]->showMulti(segNumber_, combined);
+            }
+        break;
+
+        case MULTI_TIL_DISPLAY_DIGIT:
+            if (currentComputerConfiguration.multiSegDisplayConfiguration.man2815)
+            {
+                // OUT 2 = 0x43 selects digit 0 (frame start); OUT 2 = 0x42 moves to the
+                // next digit. Only these two values are digit-selects - OUT 2 is also
+                // used for mode/load strobes (e.g. 0x40/0x02/0x00) which must NOT arm
+                // the display capture.
+                if (value == 0x43)
+                {
+                    segNumber_ = 0;
+                    multiSegWait_ = 1;
+                }
+                else if (value == 0x42)
+                {
+                    segNumber_++;
+                    multiSegWait_ = 1;
                 }
             }
         break;
@@ -3009,8 +3299,44 @@ void Computer::out(Byte port, Word address, Byte value)
                 break;
             }
         break;
-
     }
+}
+
+void Computer::setCoinToneLatch(Byte value)
+{
+    if (currentComputerConfiguration.cdp1863Configuration.toneReversed)
+        value = value ^ 0xff;
+ 
+    if (value == 0)  value = 128;
+    audioLatchCoin_ = value;
+}
+
+void Computer::setCdp1863ColorToneLatch(Byte value)
+{
+    if (currentComputerConfiguration.cdp1863Configuration.toneReversed)
+        value = value ^ 0xff;
+ 
+    if (value == 0)  value = 128;
+
+    int period = currentComputerConfiguration.cdp1863Configuration.toneFactor *(value + 1);
+    // Latch write changes the period only; it must not cut a tone that Q/switch has turned on
+    setTonePeriod(0, period, isToneOn(0));
+    setTonePeriod(1, period, isToneOn(1));
+}
+
+void Computer::setCdp1864ColorToneLatch(Byte value, int showTrace)
+{
+    if (value == 0)  value = 128;
+    if (currentComputerConfiguration.cdp1864Configuration.colorLatch)
+    {
+        colourLatch_ = (value & 1) == 1;
+        p_Main->setCdp1864Register(CDP1864_COLOR_TONE_LATCH, value, showTrace);
+    }
+    else
+        p_Main->setCdp1864Register(CDP1864_TONE_LATCH, value, showTrace);
+    // Latch write changes the period only; it must not cut a tone that Q/switch has turned on
+    setTonePeriod(0, 32 *(value + 1), isToneOn(0));
+    setTonePeriod(1, 32 *(value + 1), isToneOn(1));
 }
 
 void Computer::setClockRate(double clock)
@@ -3022,6 +3348,9 @@ void Computer::setClockRate(double clock)
 
 void Computer::printOutPecom(int q)
 {
+    if (pecomNetQ_)
+        return;
+
     if (!currentComputerConfiguration.qSerialPrinterConfiguration.defined)
         return;
     
@@ -3048,7 +3377,7 @@ void Computer::printOutPecom(int q)
                 printValue_ += (1 <<(printBit_));
             if (printBit_ == 8)
             {
-                p_Main->eventPrintPecom(printValue_);
+                p_Main->guiPrintPecom(printValue_);
                 printerStatus_ = PRIDLE;
                 if (currentComputerConfiguration.matrixKeyboardConfiguration.defined)
                     matrixKeyboardPointer->clearReturn();
@@ -3257,6 +3586,11 @@ void Computer::cycle(int type)
             cycleRtcCdp1879(systemTime_, xmlComputerTime_);
         break;
 
+        case PECOM_NET_CYCLE:
+            if (p_PecomNet != NULL)
+                p_PecomNet->cycle();
+        break;
+
         case MDU_CYCLE:
             cdp1855InstancePointer->cycle();
         break;
@@ -3317,6 +3651,22 @@ void Computer::cycle(int type)
             mc6847Pointer->cycle6847();
         break;
 
+        case HD44780_BLINK_CYCLE:
+            hd44780Pointer->blinkHd44780();
+        break;
+
+        case HD44780_CYCLE:
+            hd44780Pointer->cycleHd44780();
+        break;
+
+        case SCN2672_CYCLE:
+            scn2672Pointer->cycleScn2672();
+        break;
+
+        case SCN2672_BLINK_CYCLE:
+            scn2672Pointer->blinkScn2672();
+        break;
+
         case MC6845_BLINK_CYCLE:
             mc6845Pointer->blink6845();
         break;
@@ -3340,6 +3690,11 @@ void Computer::cycle(int type)
         case UART1854_CYCLE:
             for (int num=0; num<numberOfCdp1854Instances_ ; num++)
                 cdp1854InstancePointer[num]->cycle();
+        break;
+
+        case SCN2671_CYCLE:
+            for (int num=numberOfCdp1854Instances_; num<numberOfScn2671Instances_ ; num++)
+                scn2671InstancePointer[num]->cycle();
         break;
 
         case EXTERNAL_VIDEO_TERMINAL_CYCLE:
@@ -3397,18 +3752,24 @@ void Computer::cycle(int type)
         break;
 
         case MULTI_TIL_DISPLAY_CYCLE:
+            if (currentComputerConfiguration.multiSegDisplayConfiguration.man2815)
+                break;
             multiTilCycleValue_--;
             if (multiTilCycleValue_ <= 0)
             {
                 if (segValue_ != -1 && segValue_ != 0xd)
                 {
-                    if (segNumber_ <= currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber)
-                        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
-                            panelPointer[frontPanel]->showMulti(segNumber_, segValue_);
-                    segNumber_++;
-                    if (segNumber_ > currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber && currentComputerConfiguration.multiSegDisplayConfiguration.segInput.portNumber[0] == -1)
-                        segNumber_ = 0;
-                    segValue_ = -1;
+                    if (!currentComputerConfiguration.multiSegDisplayConfiguration.man2815 || multiSegWait_ == 0)
+                    {
+                        if (segNumber_ <= currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber)
+                            for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+                                panelPointer[frontPanel]->showMulti(segNumber_, segValue_);
+                        segNumber_++;
+                        if (segNumber_ > currentComputerConfiguration.multiSegDisplayConfiguration.multiTilNumber && currentComputerConfiguration.multiSegDisplayConfiguration.segInput.portNumber[0] == -1)
+                            segNumber_ = 0;
+                        segValue_ = -1;
+                        multiSegWait_ = 0;
+                    }
                 }
 
                 multiTilCycleValue_ = multiTilCycleSize_;
@@ -3421,6 +3782,10 @@ void Computer::cycle(int type)
 
         case CD4536B_CYCLE:
             cycleCd();
+        break;
+                        
+        case CT2425_IO_CYCLE:
+            cycleCt2425();
         break;
                         
         case TIMER_CYCLE:
@@ -3437,6 +3802,35 @@ void Computer::cycleCd()
 {
     for (int num=0; num<numberOfCd4536b_ ; num++)
         cd4536bPointer[num]->cycle();
+}
+
+void Computer::cycleCt2425()
+{
+    for (int num=0; num<numberOfCt2425_ ; num++)
+        ct2425Pointer[num]->cycle();
+}
+
+void Computer::answerCall(wxCommandEvent&WXUNUSED(event))
+{
+    answerCall();
+}
+
+void Computer::answerCall()
+{
+    for (int num=0; num<numberOfCt2425_ ; num++)
+        ct2425Pointer[num]->answerCall();
+}
+
+void Computer::insertCoin(wxCommandEvent&event)
+{
+    int id = event.GetId();
+    insertCoin(id-0xA0);
+}
+
+void Computer::insertCoin(Byte value)
+{
+    for (int num=0; num<numberOfCt2425_ ; num++)
+        ct2425Pointer[num]->insertCoin(value);
 }
 
 void Computer::cycleVP550()
@@ -3504,7 +3898,7 @@ void Computer::cycleDma()
             {
                 diagDmaLedOn_ = true;
                 if (currentComputerConfiguration.vis1870Configuration.defined)
-                    p_Main->eventUpdateLedStatus(diagDmaLedOn_, 2);
+                    p_Main->guiUpdateLedStatus(diagDmaLedOn_, 2);
             }
         }
     }
@@ -3517,7 +3911,14 @@ void Computer::cycleInt()
         intCounter_--;
         if (intCounter_ == 0)
         {
-            interrupt();
+ //           if (switchInt_-- < 0)
+ //           {
+ //               p_Computer->requestInterrupt(INTERRUPT_TYPE_TIMED, true, 5);
+ //               switchInt_ = 20;
+ //           }
+ //           else
+                p_Computer->requestInterrupt(INTERRUPT_TYPE_TIMED, true, 0);
+            
             intCounter_ = currentComputerConfiguration.interruptConfiguration.cycleValue;
         }
     }
@@ -3525,6 +3926,15 @@ void Computer::cycleInt()
 
 void Computer::picInterruptRequest(int type, bool state, int picNumber)
 {
+    if (currentComputerConfiguration.amiIntControllerConfiguration.defined && amiIntControllerPointer != NULL)
+    {
+        if (state)
+            amiIntControllerPointer->requestInterrupt(picNumber);
+        else
+            amiIntControllerPointer->clearInterrupt(picNumber);
+        return;
+    }
+    
     int instance = picNumber >> 3;
     if (instance < numberOfCdp1877Instances_)
         cdp1877InstancePointer[instance]->requestInterrupt(type, state, picNumber & 0x7);
@@ -3556,12 +3966,12 @@ void Computer::cycleLed()
                 panelPointer[frontPanel]->ledTimeout();
             if (updateQLed_)
             {
-                p_Main->eventUpdateVipIILedStatus(BAR_LED_Q, qState_ == 1);
+                p_Main->guiUpdateVipIILedStatus(BAR_LED_Q, qState_ == 1);
                 updateQLed_ = false;
             }
             if (updateTapeLed_)
             {
-                p_Main->eventUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
+                p_Main->guiUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
                 updateTapeLed_ = false;
             }
         }
@@ -3605,11 +4015,17 @@ void Computer::cycleLed()
         flashCycleValue_--;
         if (flashCycleValue_ <= 0)
         {
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_RUN, flashState_);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_RUN, flashState_);
             flashState_ = !flashState_;
             flashCycleValue_ = vipIIRunCycleSize_/5;
         }
     }
+}
+
+void Computer::forceLedUpdate()
+{
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+        panelPointer[frontPanel]->ledTimeout();
 }
 
 void Computer::setGoTimer()
@@ -3697,9 +4113,9 @@ void Computer::showStatusLed(int led, int status)
 
 void Computer::updateStatusBarLedStatus(bool status, int led)
 {
-    if (currentComputerConfiguration.cdp1861Configuration.statusBarType == STATUSBAR_VIP2)
+    if (currentComputerConfiguration.statusBarType == STATUSBAR_VIP2)
     {
-        if (currentComputerConfiguration.cdp1861Configuration.defined)
+        if (currentComputerConfiguration.cdp1861Configuration.defined || currentComputerConfiguration.cdp1862Configuration.defined)
             pixiePointer->updateVipLedStatus(status, led);
         if (currentComputerConfiguration.cdp1864Configuration.defined)
             cdp1864Pointer->updateVipLedStatus(status, led);
@@ -3731,20 +4147,24 @@ void Computer::autoBoot()
     if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBoot)
         dmaOut();
 
-    if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0)
-        dmaOut();
+//    if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0)
+//        dmaOut();
 
     segNumber_ = 0;
 }
 
 void Computer::switchQ(int value)
 {
+    pecomNetQ_ = false;
+    if (currentComputerConfiguration.pecomNetConfiguration.defined && p_PecomNet != NULL)
+        pecomNetQ_ = p_PecomNet->switchQ(value, instructionAddress_);
+
     if (qState_ != value)
     {
-        if (currentComputerConfiguration.cdp1861Configuration.statusBarType == STATUSBAR_VIP2)
+        if (currentComputerConfiguration.statusBarType == STATUSBAR_VIP2)
         {
             if (ledTimeMs_ == 0)
-                p_Main->eventUpdateVipIILedStatus(BAR_LED_Q, value == 1);
+                p_Main->guiUpdateVipIILedStatus(BAR_LED_Q, value == 1);
             else
                 updateQLed_ = true;
         }
@@ -3892,7 +4312,7 @@ void Computer::powerOn()
     }
     initComputer();
     setClear(0);
-    setWait(1);
+    setWait(currentComputerConfiguration.waitOnStartup ? 0 : 1);
 }
 
 void Computer::runPressed()
@@ -3924,6 +4344,9 @@ void Computer::onRunButtonPress0(wxCommandEvent&WXUNUSED(event))
 
 void Computer::onRunButtonPress(bool run0)
 {
+    if (!powerButtonState_)
+        return;
+
     if (currentComputerConfiguration.stepPressType == STEP_TYPE_SWITCH_PUSH && singleStateStep_)
     {
         setWait(1);
@@ -3931,7 +4354,9 @@ void Computer::onRunButtonPress(bool run0)
     }
 
     if (currentComputerConfiguration.autoBootConfiguration.defined)
-        scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
+    {
+        setScratchpadRegister(0, currentComputerConfiguration.autoBootConfiguration.address);
+    }
     if (cardSwitchOn_ || readSwitchOn_)
     {
         showData(dmaOut());
@@ -3980,12 +4405,11 @@ void Computer::onRunButtonPress(bool run0)
         switch (currentComputerConfiguration.runPressType)
         {
             case RUN_TYPE_BOOT:
-                scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
                 if (run0)
-                    scratchpadRegister_[0] = 0;
+                    setScratchpadRegister(0, 0);
                 else
-                    scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
-                
+                    setScratchpadRegister(0, currentComputerConfiguration.autoBootConfiguration.address);
+
                 dmaOnBoot();
                 setClear(1);
                 setWait(1);
@@ -4029,9 +4453,9 @@ void Computer::onRunButtonPress(bool run0)
                 if (!singleStateStep_)
                     resetCpu();
                 if (run0)
-                    scratchpadRegister_[0] = 0;
+                    setScratchpadRegister(0, 0);
                 else
-                    scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
+                    setScratchpadRegister(0, currentComputerConfiguration.autoBootConfiguration.address);
                 dmaOnBoot();
                 setClear(1);
                 setWait(1);
@@ -4066,7 +4490,7 @@ void Computer::onRunButtonPress(bool run0)
         if (cpuMode_ != RUN)
             resetEffectiveClock();
 
-        p_Main->eventUpdateTitle();
+        p_Main->guiUpdateTitle();
     }
 }
 
@@ -4077,13 +4501,16 @@ void Computer::dmaOnBoot()
         if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBoot)
             dmaOut();
 
-        if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0)
-            dmaOut();
+//        if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0)
+//            dmaOut();
     }
 }
 
 void Computer::onRunButtonRelease()
 {
+    if (!powerButtonState_)
+        return;
+
     runButtonState_ = 1;
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->runSetState(BUTTON_UP);
@@ -4093,7 +4520,7 @@ void Computer::onRun()
 {
     if (cycleFlashOn_)
     {
-        p_Main->eventUpdateVipIILedStatus(BAR_LED_RUN, true);
+        p_Main->guiUpdateVipIILedStatus(BAR_LED_RUN, true);
         cycleFlashOn_ = false;
         return;
     }
@@ -4120,7 +4547,7 @@ void Computer::onRun()
     }
 
     stopTape();
-    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, &chip8mainLoop_, &chip8register12bit_, &pseudoLoaded_);
+    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, chip8mainLoop_, &chip8mainLoopCount_, &chip8register12bit_, &pseudoProgramCounter_, &pseudoDataStack_, &pseudoLoaded_);
 
     switch (currentComputerConfiguration.runPressType)
     {
@@ -4143,7 +4570,7 @@ void Computer::onRun()
             }
             
             setClear(runButtonState_);
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
             return;
         break;
 
@@ -4158,7 +4585,7 @@ void Computer::onRun()
             {
                 setClear(1);
                 setWait(1);
-                p_Main->eventUpdateTitle();
+                p_Main->guiUpdateTitle();
             }
             return;
         break;
@@ -4168,7 +4595,7 @@ void Computer::onRun()
             {
                 setClear(1);
                 setWait(1);
-                p_Main->eventUpdateTitle();
+                p_Main->guiUpdateTitle();
                 p_Main->startTime();
             }
             else
@@ -4181,7 +4608,7 @@ void Computer::onRun()
         {
             setClear(1);
             setWait(1);
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
             resetEffectiveClock();
         }
         else
@@ -4194,7 +4621,7 @@ void Computer::onRun()
             if (mpSuperButtonActive_)
                 mpButtonState_ = 0;
             monitor_ = false;
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
         }
     }
     else
@@ -4249,7 +4676,7 @@ void Computer::onPause()
                 mpButtonState_ = 0;
         break;
     }
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void Computer::onMpButton(wxCommandEvent&WXUNUSED(event))
@@ -4355,7 +4782,7 @@ void Computer::setMultiCartGame()
         latchKeyPointer[2]->reDefineHexKeys(keyDefB1_, keyDefB2_, simDefB2_);
 
     p_Main->setSwName(game);
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void Computer::onEmsButton(wxCommandEvent&event)
@@ -4428,6 +4855,8 @@ void Computer::onLoadButton(bool pushButton)
     if (currentComputerConfiguration.cdp1864Configuration.defined)
     {
         cdp1864Pointer->outPixie();
+        p_Main->setCdp1864Register(CDP1864_DISABLE, true, DO_NOT_SHOW_ANY_TRACE);
+        p_Main->setCdp1864Register(CDP1864_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
         cdp1864Pointer->setPixieGraphics(false);
     }
     if (currentComputerConfiguration.i8275Configuration.defined)
@@ -4664,6 +5093,32 @@ void Computer::onNumberKeyDown(int id)
         else
             switches_ = ((switches_ << 4) & 0xf0) | id;
     }
+
+    if (sys00DirectLoad_)
+    {
+        if (!sys00NybbleValid_)
+        {
+            sys00Nybble_ = id & 0x0f;            // LSB digit entered first
+            sys00NybbleValid_ = true;
+            showNbLed(0);                        // NB off: first digit entered, awaiting MSB
+        }
+        else
+        {
+            Byte value = (Byte)((id << 4) | sys00Nybble_);
+            dmaIn(value);                        // write M(R(0)); R(0)++
+            holdIdle();                          // stay idle: dmaIn() forces a fetch which would increment R(0) again
+            sys00LoadByte_ = value;
+            showData(value);
+            sys00NybbleValid_ = false;
+            showNbLed(1);                        // NB on: byte stored, ready for next pair
+        }
+    }
+
+    if (amPressed_ && cpuMode_ == LOAD)
+    {
+        writeMem(scratchpadRegister_[0], switches_, false);
+        showData(switches_);
+    }
 }
 
 void Computer::onNumberKeyUp(wxCommandEvent&WXUNUSED(event))
@@ -4688,10 +5143,8 @@ void Computer::onEfKeyDown(int ef)
 
 void Computer::onHexKeyDown(int keycode)
 {
-#if defined (__WXMAC__)
-    if (hexEfState_ == 0) // This is to avoid multiple key presses on OSX
+    if (hexEfState_ == 0) // Avoid multiple key presses from OS auto-repeat
         return;
-#endif
     
     if (currentComputerConfiguration.fredKeypadConfiguration.defined)
     {
@@ -4779,6 +5232,12 @@ void Computer::onHexKeyDown(int keycode)
                 latchKeyPointer[2]->keyDown(i);
         }
     }
+
+    if (amPressed_ && cpuMode_ == LOAD)
+    {
+        writeMem(scratchpadRegister_[0], switches_, false);
+        showData(switches_);
+    }
 }
 
 void Computer::onHexDown(int hex)
@@ -4852,7 +5311,7 @@ void Computer::onClearResetButtonPress()
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->clearResetSetState(BUTTON_DOWN);
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
 }
 
 void Computer::onClearButtonRelease()
@@ -4874,7 +5333,288 @@ void Computer::onClearSwitch()
         runButtonState_ = 1;
 
     setClear(runButtonState_);
-    p_Main->eventUpdateTitle();
+    p_Main->guiUpdateTitle();
+}
+
+void Computer::onClearSys00Button()
+{
+    // System 00 'CL' switch: clear to idle state, stop time pulses (SP light on),
+    // clear P, N and R(0), and deactivate all I/O devices. Unlike the 1801/1802
+    // CLEAR/RESET signal, CL also puts the CPU into the idle state (ID light on).
+    resetCpu();
+    holdIdle();
+    setWait(0);
+    setClear(0);
+    p_Main->guiUpdateTitle();
+}
+
+void Computer::onStSys00Button()
+{
+    // System 00 'ST' switch: start time pulses (SP lamp off) and release the
+    // clear left by CL. Unlike RUN this performs no DMA, resets no registers
+    // and leaves the idle state intact (RS terminates the idle).
+    setClear(1);
+    setWait(1);
+    p_Main->guiUpdateTitle();
+}
+
+void Computer::onRsSys00Button()
+{
+    // System 00 'RS' switch: resume execution following idle. RS terminates the
+    // idle state and causes R(0)+1, after which the instruction at M(R(P)) is
+    // fetched and executed. With the READ (or CARD) switch on, RS instead steps
+    // the memory address counter and displays the byte (read memory procedure).
+    if (cardSwitchOn_ || readSwitchOn_)
+    {
+        showData(dmaOut());
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setReadyLed(1);
+    }
+    else
+    {
+        setIdle(false);
+        setScratchpadRegister(0, scratchpadRegister_[0] + 1);
+        cpuState_ = STATE_FETCH_1;
+    }
+    p_Main->guiUpdateTitle();
+}
+
+void Computer::onRptSys00Button()
+{
+    // System 00 'RPT' switch (Repeat Machine Cycle, manual p.15 III.B.3 /
+    // p.17 summary). Latching toggle: when on, the execute machine cycle (S1)
+    // is held - the current instruction repeats without re-fetching, so the
+    // instruction register (I) is preserved and R(P) never advances.
+    //
+    // Interaction with MC ('step', singleStateStep_):
+    //   MC down + RPT up : ST free-runs the repeat (e.g. the memory clear walk)
+    //   MC up   + RPT up : each ST press executes exactly one repetition
+    //   MC up   + RPT off: each ST press executes one machine cycle (S0 or S1)
+    setSys00Rpt(!getSys00Rpt());
+}
+
+void Computer::onCmSys00Button()
+{
+    // System 00 'CM' (Clear Memory) switch, manual p.15 III.B.3 step 6.
+    // Latching toggle like RPT. When on together with RPT, each machine cycle
+    // of the walk (see cpuCycleFinalize) writes 0 to the location just
+    // accessed, clearing memory location by location. Not gated on MN: the
+    // manual procedure turns MN off before using CM.
+    setSys00Cm(!getSys00Cm());
+}
+
+void Computer::onPxSys00Button()
+{
+    // System 00 'PX' switch (manual Control Switches list, printed p.16):
+    // "P&X -> 7". The manual prints the arrow the wrong way round - every other
+    // entry on that page is source->destination ("Bus->P", "M(R0)->Bus") - so it
+    // reads "7 -> P & X": the fixed value 7 is set into both P (program counter
+    // register select) and X (data pointer register select), making R(7) serve as
+    // both PC and data pointer. This is a hardware preset, not a bus load (the 7
+    // is hardwired, unlike WIN/WP/WR/WM which take the bus value). Confirmed in the
+    // schematics: LOGIC-2 (SW.PANEL B) drives PX(G) into LOGIC-5 (P-N-X-T), whose
+    // decode/resistor network forces the selector bits high. Not MN-gated.
+    setProgramCounter(7, NO_TREG_TRACE);
+    setDataPointer(7, NO_TREG_TRACE);
+}
+
+void Computer::onLoadSys00Button()
+{
+    // System 00 front-panel LOAD switch: arm/disable the direct (hex panel)
+    // program load. When armed, each completed byte (LSB digit first) is DMA'd
+    // into M(R(0)) and R(0) is incremented (manual III.A.2, Initial Program Load).
+    sys00DirectLoad_ = !sys00DirectLoad_;
+    sys00NybbleValid_ = false;
+    // Clear the stored byte so the O-7 lights revert to the Bus Select position
+    // (the byte lights only show the last entered byte while the load is armed).
+    if (!sys00DirectLoad_)
+    {
+        sys00LoadByte_ = 0;
+        showNbLed(0);   // NB light off when LOAD switch disarmed
+    }
+    else
+    {
+        showNbLed(1);   // NB light on: ready for next byte from hex panel
+    }
+}
+
+// =====================================================================
+// System 00 manual test/programming panel (MN, R-Select, Bus-Select,
+// 0-7 switches, R1/R0 byte select, and the WIN/WP/WR/WM write push
+// buttons). All write handlers are gated behind MN. The O-7 lights
+// follow the Bus Select position via showBusData()/sys00BusValue().
+// =====================================================================
+
+void Computer::showBusData()
+{
+    // The O-7 lights must follow the Bus Select position. Panel::showData() only
+    // updates the two data-digit displays, so the eight bus LEDs are driven here
+    // directly (mirroring Computer::showDataLeds) from the resolved bus value.
+    Byte bus = sys00BusValue();
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+    {
+        panelPointer[frontPanel]->showData(bus);
+        for (int i=0; i<8; i++)
+        {
+            panelPointer[frontPanel]->setLed(i, bus&1);
+            bus = bus>>1;
+        }
+    }
+}
+
+Byte Computer::sys00BusValue()
+{
+    // In direct-load mode (the System 00 LOAD switch on) the O-7 lights show the byte
+    // just entered, not the Bus Select position (manual: "The byte lights O-7 will
+    // display the 8 bits of each byte entered").
+    if (sys00DirectLoad_)
+        return sys00LoadByte_;
+    switch (sys00BusSel_ & 0x7)
+    {
+        case 0: return sys00Mn_ ? sys00BitSwitches_ : bus_;  // 0-7 switches (MN on); CPU bus (idle M(R0)) when MN off
+        case 1: return readMem(address_, true);                // M  -> memory data bus at address latch A
+        case 2: return (Byte)(address_ & 0xff);                // A0 -> address latch, low byte
+        case 3: return getRegisterT();                         // T  -> ALU T register
+        case 4: return (Byte)(address_ >> 8);                  // A1 -> address latch, high byte
+        case 5: return getRegisterN();                         // N  -> nibble register
+        case 6: return getAccumulator();                       // D  -> 8-bit data register
+        case 7: return 0x21;                                   // 111 -> fixed $21 (lamp test)
+    }
+    return 0;
+}
+
+void Computer::showMnLed(int status)
+{
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+        panelPointer[frontPanel]->setMnLed(status);
+}
+
+void Computer::showNbLed(int status)
+{
+    for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+        panelPointer[frontPanel]->setNbLed(status);
+}
+
+void Computer::onMnButton()
+{
+    // Manual enable toggle; the MN light mirrors it (manual: "MN light on").
+    sys00Mn_ = !sys00Mn_;
+    showMnLed(sys00Mn_);
+    showBusData();   // Bus Select 000 is MN-gated, so refresh the O-7 lights
+}
+
+void Computer::onRegSelButton(int i)
+{
+    // R-Select: 4 physical toggles, value = bit index 0-3 -> register 0-F.
+    i &= 0x3;
+    sys00RegSel_ ^= (1 << i);
+    if (currentComputerConfiguration.ledDisplayConfiguration.followSwitches ||
+        currentComputerConfiguration.ledDisplayConfiguration.followButton)
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setLed(i, (sys00RegSel_ >> i) & 1);
+}
+
+void Computer::onBusSelButton(int i)
+{
+    // Bus-Select: 3 physical toggles, value = bit index 0-2 -> position 0-7.
+    i &= 0x7;
+    sys00BusSel_ ^= (1 << i);
+    if (currentComputerConfiguration.ledDisplayConfiguration.followSwitches ||
+        currentComputerConfiguration.ledDisplayConfiguration.followButton)
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setLed(i, (sys00BusSel_ >> i) & 1);
+    showBusData();   // O-7 lights now reflect the newly selected bus
+}
+
+void Computer::onSys00BitSwitch(int i)
+{
+    // The eight 0-7 bus-set toggle switches (Bus Select 000, MN-gated).
+    i &= 0x7;
+    if (sys00BitSwitches_ & (1 << i))
+        sys00BitSwitches_ &= ~(1 << i);
+    else
+        sys00BitSwitches_ |= (1 << i);
+    if (currentComputerConfiguration.ledDisplayConfiguration.followSwitches ||
+        currentComputerConfiguration.ledDisplayConfiguration.followButton)
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setLed(i, (sys00BitSwitches_ >> i) & 1);
+    showBusData();   // refresh the O-7 lights with the new switch pattern (Bus Select 000)
+}
+
+void Computer::onSys00R1Button()
+{
+    // R1: panel "Inhibit R0 RD/WR" - low byte disabled, so WR writes the high byte.
+    // R0 and R1 may both be up (both halves inhibited -> WR writes nothing).
+    sys00R1_ = !sys00R1_;
+    if (currentComputerConfiguration.ledDisplayConfiguration.followSwitches ||
+        currentComputerConfiguration.ledDisplayConfiguration.followButton)
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setLed(0, sys00R1_);
+}
+
+void Computer::onSys00R0Button()
+{
+    // R0: panel "Inhibit R1 RD/WR" - high byte disabled, so WR writes the low byte.
+    // R0 and R1 may both be up (both halves inhibited -> WR writes nothing).
+    sys00R0_ = !sys00R0_;
+    if (currentComputerConfiguration.ledDisplayConfiguration.followSwitches ||
+        currentComputerConfiguration.ledDisplayConfiguration.followButton)
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->setLed(1, sys00R0_);
+}
+
+// --- manual write push buttons (all gated behind MN) ---
+
+void Computer::onWinSys00Button()
+{
+    if (!sys00Mn_) return;
+    Byte bus = sys00BusValue();            // Bus -> I,N
+    // WIN latches the full bus byte into the instruction register: I = high
+    // nibble, N = low nibble (manual p.16 "Bus → I,N"; p.15: WIN "writes 4
+    // into I, 0 into X" when the bus shows 0x40). Preserving the old I high
+    // nibble made WIN a no-op right after CL (I=0, latch 0x40 → 0x00).
+    instructionCode_ = bus;
+    setRegisterN(bus & 0x0f);
+    setDataPointer(bus & 0x0f, true);      // 0 into X
+}
+
+void Computer::onWpSys00Button()
+{
+    if (!sys00Mn_) return;
+    Byte bus = sys00BusValue();            // Bus -> P
+    setScratchpadRegister(programCounter_, (Word)((bus << 8) | getRegisterT()), true);
+}
+
+void Computer::onWrSys00Button()
+{
+    if (!sys00Mn_) return;
+    Byte bus = sys00BusValue();            // Bus -> R(regSel)/R0/R1 of selected R
+    int n = sys00RegSel_ & 0xf;
+    Word r = scratchpadRegister_[n];
+    // The R1/R0 switches are cross-inhibit lines (manual panel legend):
+    //   R1 up = "Inhibit R0 RD/WR" -> low byte inhibited, high byte written
+    //   R0 up = "Inhibit R1 RD/WR" -> high byte inhibited, low byte written
+    //   neither up                 -> neither half inhibited, both bytes written
+    //   both up                    -> both halves inhibited, nothing written
+    if (sys00R1_ && sys00R0_)
+        return;
+    if (sys00R1_)
+        r = (r & 0x00ff) | ((Word)bus << 8);   // R1 up: high byte
+    else if (sys00R0_)
+        r = (r & 0xff00) | bus;                 // R0 up: low byte
+    else
+        r = ((Word)bus << 8) | bus;             // neither up: both bytes
+    setScratchpadRegister(n, r, true);
+    // R-Select routes the selected register into the address latch, so Bus Select
+    // 010/100 (A0/A1) display the register just set (manual III.B.1.g).
+    address_ = scratchpadRegister_[n];
+}
+
+void Computer::onWmSys00Button()
+{
+    if (!sys00Mn_) return;
+    Byte bus = sys00BusValue();            // Bus -> M(A)
+    writeMem(address_, bus, false, true);
 }
 
 void Computer::startComputer()
@@ -4883,7 +5623,6 @@ void Computer::startComputer()
     {
         p_Main->assDefault(assemblerInfo->directoryName, assemblerInfo->fileName, assemblerInfo->code_start, assemblerInfo->code_end, assemblerInfo->end);
     }
-    configureMemory();
 
     resetPressed_ = false;
     clearResetPressed_ = false;
@@ -4893,12 +5632,14 @@ void Computer::startComputer()
 
     configureTapeExtensions(); // tape extensions need to be defined first so tape EF can be overwritten by other EF functions
     configurePrinterExtensions(); // printer extensions need to be defined second so printer EF can be overwritten by other EF functions
+    configurePecomNet(); // Pecom network extensions need to be defined after printer/cassette so the network EF can overwrite them while in network mode
     configureExtensions();
     configureVideoExtensions();
     configureV1870Extension();
     configureKeyboardExtensions();
     configureDiskExtensions();
     configureSoundExtensions();
+    configured_ = true;
     
     if (currentComputerConfiguration.asciiKeyboardConfiguration.defined)
         startElfKeyFile("Xml");
@@ -4923,10 +5664,6 @@ void Computer::startComputer()
     instructionCounter_= 0;
     p_Main->startTime();
 
-    day_ = xmlComputerTime_.GetDay();
-    month_ = xmlComputerTime_.GetMonth();
-    year_ = xmlComputerTime_.GetYear();
-
     loadRtc();
     rtcCycle_ = 4;
     rtcTimerPointer->Start(250, wxTIMER_CONTINUOUS);
@@ -4946,19 +5683,40 @@ void Computer::startComputer()
         panelPointer[frontPanel]->showAddress(address_);
     }
 
+    // FRED/System 00: <wait>on</wait> starts with the SP lamp on (clock stopped),
+    // matching the 1971 manual's power-on procedure (SP + CL). Opt-in, so all other
+    // machines keep the default wait_ = 1 (clock running).
+    if (currentComputerConfiguration.waitOnStartup)
+        wait_ = 0;
+
+    setMode();
+
     if (currentComputerConfiguration.autoBootConfiguration.defined)
     {
         scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
         autoBoot();
+        // The startup setMode() above (line ~5280) sees the CPU's initial RESET
+        // state (clear_=0, wait_=1) and sets clearResetPressed_, so the first
+        // cpuInstruction() would call resetCpu() - and resetCpu() zeroes R0,
+        // wiping the boot address just set here (fix for "boots at 0" instead of
+        // the configured <boot> address). autoBoot() has now switched the CPU to
+        // RUN from the boot address, so cancel the pending startup reset in this
+        // autoBoot path only. clearResetPressed_ is still set normally by real
+        // CLEAR/RESET button presses (onClearResetButtonPress), and configs with
+        // no autoBoot / giantBoard keep the original startup-reset behaviour.
+        clearResetPressed_ = false;
     }
     else
     {
         if (currentComputerConfiguration.giantBoardConfiguration.defined)
         {
-            scratchpadRegister_[0] = currentComputerConfiguration.giantBoardConfiguration.base;
+            setScratchpadRegister(0, currentComputerConfiguration.giantBoardConfiguration.base);
             autoBoot();
+            clearResetPressed_ = false;
         }
     }
+    if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0 && cpuMode_ != LOAD)
+        dmaOut();
 
     if (currentComputerConfiguration.multicartEmsNumber_ != -1)
         setMultiCartGame();
@@ -4977,7 +5735,11 @@ void Computer::startComputer()
     for (int num=0; num<numberOfCdp1851Instances_; num++)
     {
         cdp1851InstancePointer[num]->setLedMs(ledTimeMs_);
-        cdp1851InstancePointer[num]->Show(currentComputerConfiguration.cdp1851Configuration[num].windowOpen);
+        // Only a window-connection CDP1851 has an actual frame; the printer/none
+        // variants are created without a wxFrame base (no GTK widget), so Show()
+        // would assert "invalid frame" on wxGTK (see debug_linux_sbc1802.md).
+        if (currentComputerConfiguration.cdp1851Configuration[num].connection == PIO_CONNECTION_WINDOW)
+            cdp1851InstancePointer[num]->Show(currentComputerConfiguration.cdp1851Configuration[num].windowOpen);
     }
     for (int num=0; num<numberOfCdp1852Frames_; num++)
     {
@@ -4987,7 +5749,7 @@ void Computer::startComputer()
     goCycleSize_ = (((computerClockSpeed_ * 1000000) / 8) / 1000) * 500;
     goCycleValue_ = -1;
 
-    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, &chip8mainLoop_, &chip8register12bit_, &pseudoLoaded_);
+    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, chip8mainLoop_, &chip8mainLoopCount_, &chip8register12bit_, &pseudoProgramCounter_, &pseudoDataStack_, &pseudoLoaded_);
 
     setForceUpperCase(currentComputerConfiguration.forceUpperCase);
 
@@ -5023,7 +5785,7 @@ void Computer::startComputer()
         break;
     }
 
-    switch (currentComputerConfiguration.vis1870Configuration.statusBarType)
+    switch (currentComputerConfiguration.statusBarType)
     {
         case STATUSBAR_COMX:
         case STATUSBAR_DIAG:
@@ -5035,10 +5797,10 @@ void Computer::startComputer()
         break;
     }
     
-    if (currentComputerConfiguration.cdp1861Configuration.statusBarType == STATUSBAR_VIP2)
+    if (currentComputerConfiguration.statusBarType == STATUSBAR_VIP2)
     {
         lastMode_ = cpuMode_;
-        if (currentComputerConfiguration.cdp1861Configuration.defined)
+        if (currentComputerConfiguration.cdp1861Configuration.defined || currentComputerConfiguration.cdp1862Configuration.defined)
             pixiePointer->reDrawBar();
         if (currentComputerConfiguration.cdp1864Configuration.defined)
             cdp1864Pointer->reDrawBar();
@@ -5055,15 +5817,7 @@ void Computer::startComputer()
     }
     if (p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
     {
-        for (int i = 0; i<128; i++)
-        {
-            rtcRam_[i] = 0;
-            p_Main->updateDebugMemory(i);
-        }
-        rtcRam_[0xa] = 0x20;
-        rtcRam_[0xb] = 0x6;
-        rtcRam_[0xc] = 0;
-        rtcRam_[0xd] = 0x80;
+        resetRtcDs12887();
         currentComputerConfiguration.clearRtc = false;
         p_Main->resetClearRtcState();
     }
@@ -5087,7 +5841,7 @@ void Computer::startComputer()
         powerOff();
     }
 
-    if (currentComputerConfiguration.hwTapeConfiguration.startOnReset)
+    if (currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
     {
         tapeActivated_ =  p_Main->startCassetteLoad(0);
         if (tapeActivated_)
@@ -5101,6 +5855,9 @@ void Computer::loadRomRam(size_t configNumber)
 {
     if (currentComputerConfiguration.memoryConfiguration[configNumber].filename != "")
     {
+        if (currentComputerConfiguration.memoryConfiguration[configNumber].checkFwList)
+            p_Main->setCoinLogText(currentComputerConfiguration.memoryConfiguration[configNumber].filename);
+        
         if (currentComputerConfiguration.memoryConfiguration[configNumber].verifyFileExist)
             p_Main->checkAndReInstallFile(currentComputerConfiguration.memoryConfiguration[configNumber].dirname + currentComputerConfiguration.memoryConfiguration[configNumber].filename, currentComputerConfiguration.memoryConfiguration[configNumber].filename);
 
@@ -5112,6 +5869,9 @@ void Computer::loadRomRam(size_t configNumber)
     }
     if (currentComputerConfiguration.memoryConfiguration[configNumber].filename2 != "")
     {
+        if (currentComputerConfiguration.memoryConfiguration[configNumber].checkFwList)
+            p_Main->setCoinLogText(currentComputerConfiguration.memoryConfiguration[configNumber].filename2);
+
         if (currentComputerConfiguration.memoryConfiguration[configNumber].verifyFileExist)
             p_Main->checkAndReInstallFile(currentComputerConfiguration.memoryConfiguration[configNumber].dirname + currentComputerConfiguration.memoryConfiguration[configNumber].filename2, currentComputerConfiguration.memoryConfiguration[configNumber].filename2);
 
@@ -5140,19 +5900,29 @@ void Computer::writeMemDataType(Word address, Byte type)
     }
 
     int memNumber;
+    Word offset;
+    long physical;
     switch (memoryType_[address/256]&0xff)
     {
         case EMSMEMORY:
-            switch (emsMemory_[number].memoryType_[((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))/256])
+            offset = address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].addressMask != 0)
+                offset &= currentComputerConfiguration.emsMemoryConfiguration[number].addressMask;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].granularity != 0)
+                physical = (long)currentComputerConfiguration.emsMemoryConfiguration[number].page * currentComputerConfiguration.emsMemoryConfiguration[number].granularity + offset;
+            else
+                physical = (long)(offset | (currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits));
+
+            switch (emsMemory_[number].memoryType_[physical/256])
             {
                 case ROM:
                 case RAM:
-                    if (emsMemory_[number].dataType_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))] != type)
+                    if (emsMemory_[number].dataType_[physical] != type)
                     {
                         p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
-                        emsMemory_[number].dataType_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))] = type;
+                        emsMemory_[number].dataType_[physical] = type;
                     }
-                    increaseExecutedEms(number, (long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits)), type);
+                    increaseExecutedEms(number, physical, type);
                 break;
             }
         break;
@@ -5318,16 +6088,26 @@ Byte Computer::readMemDataType(Word address, uint64_t* executed)
     }
 
     int memNumber;
+    Word offset;
+    long physical;
     switch (memoryType_[address/256]&0xff)
     {
         case EMSMEMORY:
-            switch (emsMemory_[number].memoryType_[((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))/256])
+            offset = address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].addressMask != 0)
+                offset &= currentComputerConfiguration.emsMemoryConfiguration[number].addressMask;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].granularity != 0)
+                physical = (long)currentComputerConfiguration.emsMemoryConfiguration[number].page * currentComputerConfiguration.emsMemoryConfiguration[number].granularity + offset;
+            else
+                physical = (long)(offset | (currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits));
+
+            switch (emsMemory_[number].memoryType_[physical/256])
             {
                 case ROM:
                 case RAM:
                     if (profilerCounter_ != PROFILER_OFF)
-                        *executed = emsMemory_[number].executed_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))];
-                    return emsMemory_[number].dataType_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))];
+                        *executed = emsMemory_[number].executed_[physical];
+                    return emsMemory_[number].dataType_[physical];
                 break;
             }
         break;
@@ -5457,7 +6237,7 @@ Byte Computer::readMemDataType(Word address, uint64_t* executed)
     return MEM_TYPE_UNDEFINED;
 }
 
-Byte Computer::readMem(Word address)
+Byte Computer::readMem(Word address, bool dmaReadWrite)
 {
     address_ = address;
 
@@ -5469,221 +6249,67 @@ Byte Computer::readMem(Word address)
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->showAddress(address_);
 
-    return readMemDebug(address, READ_FUNCTION_NOT_DEBUG);
+    Byte value = readMemDebug(address, READ_FUNCTION_NOT_DEBUG);
+    
+    if (debugMode_)
+        p_Main->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_READ, dmaReadWrite);
+
+    return value;
 }
 
 Byte Computer::readMemDebug(Word address, int function)
 {
     address = address & currentComputerConfiguration.memoryMask;
 
-    wxDateTime systemNow;
-    wxDateTime now;
-    wxTimeSpan timeDiff;
     Byte value;
-    int year;
-    Byte high, low, rtcControl;
-    bool groupFound;
 
     Byte minimon[] = { 0xf8, 0xff, 0xa1, 0xe1, 0x6c, 0x64, 0xa3, 0x21,
         0x6c, 0x64, 0x3f, 0x07, 0x37, 0x0c, 0x3a, 0x11,
         0xd3, 0xe3, 0xf6, 0x33, 0x17, 0x7b, 0x6c, 0x64,
         0x23, 0x3f, 0x13, 0x37, 0x1b, 0x13, 0x30, 0x13 };
-    
-    for (std::vector<MemoryPartConfiguration>::iterator copyConfigIterator = currentComputerConfiguration.memoryCopyConfiguration.begin (); copyConfigIterator != currentComputerConfiguration.memoryCopyConfiguration.end (); ++copyConfigIterator)
-    {
-        if (address >= copyConfigIterator->start && address <= copyConfigIterator->end)
-            if (copyConfigIterator->slot == selectedSlot_ || copyConfigIterator->slot == -1)
-                return (readMemDebug(address + copyConfigIterator->copy));
-    }
-    
-    for (std::vector<MemoryPartConfiguration>::iterator ramPartConfigIterator = currentComputerConfiguration.memoryRamPartConfiguration.begin (); ramPartConfigIterator != currentComputerConfiguration.memoryRamPartConfiguration.end (); ++ramPartConfigIterator)
-    {
-        if (address >= ramPartConfigIterator->start && address <= ramPartConfigIterator->end)
-                return mainMemory_[address];
-    }
 
-    if (currentComputerConfiguration.mc6845Configuration.defined)
+    wxString printBuffer;
+    for (std::vector<ReadAddress>::iterator i = currentComputerConfiguration.addressLocationConfiguration.readAddress.begin (); i != currentComputerConfiguration.addressLocationConfiguration.readAddress.end (); ++i)
     {
-        groupFound = false;
-        
-        if (currentComputerConfiguration.mc6845Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
+        if (address == i->address)
         {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.mc6845Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.mc6845Configuration.ioGroupVector.end (); ++ioGroupIterator)
+            switch (i->function)
             {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
-        {
-            if ((address&currentComputerConfiguration.mc6845Configuration.dataMask) == currentComputerConfiguration.mc6845Configuration.data)
-                return mc6845Pointer->readDataDirect6845(address);
-            
-            if (address >=currentComputerConfiguration.mc6845Configuration.startRam && address <= currentComputerConfiguration.mc6845Configuration.endRam)
-                return mc6845Pointer->read6845(address & currentComputerConfiguration.mc6845Configuration.ramMask);
-        }
-    }
-
-    if (currentComputerConfiguration.matrixKeyboardConfiguration.defined)
-    {
-        if (currentComputerConfiguration.matrixKeyboardConfiguration.input.addressMode)
-        {
-            if (address == currentComputerConfiguration.matrixKeyboardConfiguration.input.portNumber[0])
-                return matrixKeyboardPointer->in();
-        }
-    }
-
-    if (currentComputerConfiguration.rtcCdp1879Configuration.defined)
-    {
-        if (ioGroupCdp1879(ioGroup_))
-        {
-            if (address == currentComputerConfiguration.rtcCdp1879Configuration.control)
-            {
-                mainMemory_[address] = readRtcStatusCdp1879();
-                return mainMemory_[address];
-            }
-            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.second && address <= currentComputerConfiguration.rtcCdp1879Configuration.month)
-            {
-                mainMemory_[address] = readRtcCdp1879(address, mainMemory_[address], systemTime_, xmlComputerTime_);
-                return mainMemory_[address];
+                case READ_ADDRESS_DEBUG:
+                    printBuffer.Printf("Exec address: %04X, read address: %04X", scratchpadRegister_[programCounter_], address);
+                    p_Main->guiShowTextMessage(printBuffer);
+                break;
             }
         }
     }
 
-    for (int instance=0; instance<numberOfCdp1877Instances_; instance++)
+    for (std::vector<ReadValueOverride>::iterator i = currentComputerConfiguration.debuggerConfiguration.readValueOverride.begin (); i != currentComputerConfiguration.debuggerConfiguration.readValueOverride.end (); ++i)
     {
-        if (cdp1877InstancePointer[instance]->ioGroupCdp1877(ioGroup_))
-        {
-            int picValue = cdp1877InstancePointer[instance]->devRead(address, function);
-            if (picValue != -1)
-                return picValue&0xff;
-        }
+        if (address == i->address)
+            return i->value;
     }
 
-    if (address == currentComputerConfiguration.mcrConfiguration.bbat.portNumber[0])
-    {
-        mainMemory_[address] = (mainMemory_[address] & (currentComputerConfiguration.mcrConfiguration.bbat.mask ^ 0xff)) | currentComputerConfiguration.mcrConfiguration.bbat.mask;
-    }
-
-    if (currentComputerConfiguration.rtcM48t58Configuration.defined)
-    {
-        groupFound = false;
-        
-        if (currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
-        {
-            if (address > currentComputerConfiguration.rtcM48t58Configuration.control && address <= currentComputerConfiguration.rtcM48t58Configuration.year)
-            {
-                if ((mainMemory_[currentComputerConfiguration.rtcM48t58Configuration.control]&0x40) != 0x40)
-                {
-                    rtcControl = 0;
-                    systemNow = wxDateTime::Now();
-                    timeDiff = systemNow.Subtract(systemTime_);
-
-                    now = xmlComputerTime_;
-                    now.Add(timeDiff);
-                    
-                    value = 0;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.second)
-                    {
-                        value = now.GetSecond();
-                        rtcControl = mainMemory_[address] & 0x80;
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.minute)
-                    {
-                        value = now.GetMinute();
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.hour)
-                    {
-                        value = now.GetHour();
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.day)
-                    {
-                        value = now.GetWeekDay();
-                        rtcControl = mainMemory_[address] & 0x70;
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.date)
-                    {
-                        value = now.GetDay();
-                        rtcControl = mainMemory_[address] & 0xc0;
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.month)
-                    {
-                        value = now.GetMonth()+1;
-                    }
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.year)
-                    {
-                        year = now.GetYear();
-                        value = year % 100;
-                    }
-
-                    high = (int)(value/10)*16;
-                    low = value - (int)(value/10)*10;
-                    mainMemory_[address] = high + low + rtcControl;
-                }
-                return mainMemory_[address];
-            }
-        }
-    }
-
-    if (currentComputerConfiguration.adConvertorConfiguration.defined)
-    {
-        if (currentComputerConfiguration.adConvertorConfiguration.addressStart != -1 && currentComputerConfiguration.adConvertorConfiguration.addressEnd != -1)
-        {
-            if (address >= currentComputerConfiguration.adConvertorConfiguration.addressStart && address <= currentComputerConfiguration.adConvertorConfiguration.addressEnd)
-                for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
-                {
-                    if (panelPointer[frontPanel]->isAdsDefined())
-                        return panelPointer[frontPanel]->getAds(address & 0xf)/20;
-                }
-        }
-    }
-
-    if (currentComputerConfiguration.videoTerminalConfiguration.uart1854_defined)
-    {
-/*        wxString printBuffer;
-        if (address >= 0x1000 && address < 0xf400)
-        {
-            if (address < 0x8800 || address > 0x887f)
-            {
-                printBuffer.Printf("Exec address: %04X, read address: %04X, value: %02X", scratchpadRegister_[programCounter_], address, value);
-                p_Main->eventShowTextMessage(printBuffer);
-            }
-        }*/
-        if (currentComputerConfiguration.videoTerminalConfiguration.uartIn.addressMode)
-        {
-            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartIn.portNumber[0])
-            {
-                return p_Serial->uartIn();
-            }
-        }
-        if (currentComputerConfiguration.videoTerminalConfiguration.uartStatus.addressMode)
-        {
-            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartStatus.portNumber[0])
-            {
-                return p_Serial->uartStatus();
-            }
-        }
-    }
+    int returnValue = readMemIo(address, function);
+    if (returnValue != -1)
+        return returnValue;
 
     size_t number = (memoryType_[address / 256] >> 8);
     
     int memNumber = 0;
+    Word offset;
+    long physical;
     switch (memoryType_[address/256]&0xff)
     {
         case EMSMEMORY:
-            switch (emsMemory_[number].memoryType_[((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))/256])
+            offset = address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].addressMask != 0)
+                offset &= currentComputerConfiguration.emsMemoryConfiguration[number].addressMask;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].granularity != 0)
+                physical = (long)currentComputerConfiguration.emsMemoryConfiguration[number].page * currentComputerConfiguration.emsMemoryConfiguration[number].granularity + offset;
+            else
+                physical = (long)(offset | (currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits));
+
+            switch (emsMemory_[number].memoryType_[physical/256])
             {
                 case UNDEFINED:
                     return 255;
@@ -5691,7 +6317,7 @@ Byte Computer::readMemDebug(Word address, int function)
                     
                 case ROM:
                 case RAM:
-                    return emsMemory_[number].mainMem[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))];
+                    return emsMemory_[number].mainMem[physical];
                 break;
                     
                 default:
@@ -5832,42 +6458,28 @@ Byte Computer::readMemDebug(Word address, int function)
         break;
 
         case MC6847RAM:
-            return mc6847Pointer->read6847(address);
+            return (mc6847Pointer != NULL) ? mc6847Pointer->read6847(address) : mainMemory_[address];
         break;
 
         case PRAM1870:
-            groupFound = false;
-            
-            if (currentComputerConfiguration.vis1870Configuration.ioGroupVector.size() == 0)
-                groupFound = true;
-            else
-            {
-                for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.vis1870Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.vis1870Configuration.ioGroupVector.end (); ++ioGroupIterator)
-                {
-                    if (*ioGroupIterator == ioGroup_)
-                        groupFound = true;
-                }
-            }
-            if (groupFound)
+            // Match the write side: when the page memory is declared iogroup="no"
+            // (pageMemExcludeIoGroup), reads must also always go to the VIS page
+            // memory, regardless of the current I/O group.  Without this, a read
+            // executed while the firmware is in the "other" I/O group (e.g. the
+            // serial/keyboard group) falls through to mainMemory_[address],
+            // returning 0x00 instead of the real page byte - which then gets
+            // saved into CURSCHR and restored over a valid character (the
+            // VIS1802 "space over first char" bug).
+            if (vis1870Pointer->ioGroupCdp1870(ioGroup_, -1) || currentComputerConfiguration.vis1870Configuration.pageMemExcludeIoGroup)
                 return vis1870Pointer->readPram(address);
             else
                 return mainMemory_[address];
         break;
             
         case CRAM1870:
-            groupFound = false;
-            
-            if (currentComputerConfiguration.vis1870Configuration.ioGroupVector.size() == 0)
-                groupFound = true;
-            else
-            {
-                for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.vis1870Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.vis1870Configuration.ioGroupVector.end (); ++ioGroupIterator)
-                {
-                    if (*ioGroupIterator == ioGroup_)
-                        groupFound = true;
-                }
-            }
-            if (groupFound)
+            // Match the write side (charMemExcludeIoGroup / iogroup="no") so
+            // character-memory reads work in both I/O groups as well.
+            if (vis1870Pointer->ioGroupCdp1870(ioGroup_, -1) || currentComputerConfiguration.vis1870Configuration.charMemExcludeIoGroup)
                 return vis1870Pointer->readCram(address);
             else
                 return mainMemory_[address];
@@ -5898,25 +6510,351 @@ Byte Computer::readMemDebug(Word address, int function)
     }
 }
 
-void Computer::writeMem(Word address, Byte value, bool writeRom)
+int Computer::readMemIo(Word address, int function)
+{
+    for (std::vector<MemoryPartConfiguration>::iterator ramPartConfigIterator = currentComputerConfiguration.memoryRamPartConfiguration.begin (); ramPartConfigIterator != currentComputerConfiguration.memoryRamPartConfiguration.end (); ++ramPartConfigIterator)
+    {
+        if (address >= ramPartConfigIterator->start && address <= ramPartConfigIterator->end)
+                return mainMemory_[address];
+    }
+
+    for (std::vector<MemoryPartConfiguration>::iterator copyConfigIterator = currentComputerConfiguration.memoryCopyConfiguration.begin (); copyConfigIterator != currentComputerConfiguration.memoryCopyConfiguration.end (); ++copyConfigIterator)
+    {
+        if (address >= copyConfigIterator->start && address <= copyConfigIterator->end)
+            if (copyConfigIterator->slot == selectedSlot_ || copyConfigIterator->slot == -1)
+                return (readMemDebug(address + copyConfigIterator->copy));
+    }
+    
+    if (!configured_)
+        return -1;
+
+    for (int instance=0; instance<numberOfDipInstances_; instance++)
+    {
+        if (dipPointer[instance]->ioGroupDip(ioGroup_))
+        {
+            if (dipPointer[instance]->isAddressMode())
+            {
+                if (dipPointer[instance]->isAddressValid(address))
+                    return dipPointer[instance]->getValue();
+            }
+        }
+    }
+
+    for (int instance=0; instance<numberOfCdp1877Instances_; instance++)
+    {
+        if (cdp1877InstancePointer[instance]->ioGroupCdp1877(ioGroup_))
+        {
+            int picValue = cdp1877InstancePointer[instance]->devRead(address, function);
+            if (picValue != -1)
+                return picValue&0xff;
+        }
+    }
+
+    if (address == currentComputerConfiguration.mcrConfiguration.bbat.portNumber[0])
+    {
+        mainMemory_[address] = (mainMemory_[address] & (currentComputerConfiguration.mcrConfiguration.bbat.mask ^ 0xff)) | currentComputerConfiguration.mcrConfiguration.bbat.mask;
+    }
+
+    if (currentComputerConfiguration.adConvertorConfiguration.defined)
+    {
+        if (currentComputerConfiguration.adConvertorConfiguration.addressStart != -1 && currentComputerConfiguration.adConvertorConfiguration.addressEnd != -1)
+        {
+            if (address >= currentComputerConfiguration.adConvertorConfiguration.addressStart && address <= currentComputerConfiguration.adConvertorConfiguration.addressEnd)
+                for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+                {
+                    if (panelPointer[frontPanel]->isAdsDefined())
+                        return panelPointer[frontPanel]->getAds(address & 0xf)/20;
+                }
+        }
+    }
+
+    if (currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined)
+    {
+        if (currentComputerConfiguration.videoTerminalConfiguration.uartIn.addressMode)
+        {
+            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartIn.portNumber[0])
+            {
+                return p_Serial->uartIn();
+            }
+        }
+        if (currentComputerConfiguration.videoTerminalConfiguration.uartStatus.addressMode)
+        {
+            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartStatus.portNumber[0])
+            {
+                return p_Serial->uartStatus();
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.rtcMm58174Configuration.defined)
+    {
+        if (ioGroupMm58174(ioGroup_))
+        {
+            if (address >= currentComputerConfiguration.rtcMm58174Configuration.base && address <= (currentComputerConfiguration.rtcMm58174Configuration.base + 0xF))
+            {
+                mainMemory_[address] = readRtcMm58174(address, systemTime_, xmlComputerTime_);
+                return mainMemory_[address];
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.rtcCdp1879Configuration.defined)
+    {
+        if (ioGroupCdp1879(ioGroup_))
+        {
+            if (address == currentComputerConfiguration.rtcCdp1879Configuration.control)
+            {
+                mainMemory_[address] = readRtcStatusCdp1879();
+                return mainMemory_[address];
+            }
+            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.second && address <= currentComputerConfiguration.rtcCdp1879Configuration.month)
+            {
+                mainMemory_[address] = readRtcCdp1879(address, mainMemory_[address], systemTime_, xmlComputerTime_);
+                return mainMemory_[address];
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.rtcM48t58Configuration.defined)
+    {
+        if (ioGroupRtcM48t58(ioGroup_))
+        {
+            if (address > currentComputerConfiguration.rtcM48t58Configuration.control && address <= currentComputerConfiguration.rtcM48t58Configuration.year)
+            {
+                if ((mainMemory_[currentComputerConfiguration.rtcM48t58Configuration.control]&0x40) != 0x40)
+                    mainMemory_[address] = readRtcM48t58(address, mainMemory_[address], systemTime_, xmlComputerTime_);
+                return mainMemory_[address];
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.matrixKeyboardConfiguration.defined)
+    {
+        if (matrixKeyboardPointer->ioGroup(ioGroup_))
+        {
+            if (currentComputerConfiguration.matrixKeyboardConfiguration.input.addressMode)
+            {
+                if (currentComputerConfiguration.matrixKeyboardConfiguration.addressIndexed)
+                {
+                    // Address-indexed keyboard (addressmask given, PTC-701 style):
+                    // the address selects the matrix data via the address mask.
+                    Word mask = currentComputerConfiguration.matrixKeyboardConfiguration.input.addressMask;
+                    if ((address & ~mask) == (currentComputerConfiguration.matrixKeyboardConfiguration.input.portNumber[0] & ~mask))
+                        return matrixKeyboardPointer->in(address);
+                }
+                else
+                {
+                    // Row-latch keyboard (VP3000 / Macbug style): exact address
+                    // match, data read via the row latched by the output port.
+                    if (address == currentComputerConfiguration.matrixKeyboardConfiguration.input.portNumber[0])
+                        return matrixKeyboardPointer->in();
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.mc6845Configuration.defined)
+    {
+        if (mc6845Pointer->ioGroup6845(ioGroup_))
+        {
+            if ((address&currentComputerConfiguration.mc6845Configuration.dataMask) == currentComputerConfiguration.mc6845Configuration.data)
+                return mc6845Pointer->readDataDirect6845(address);
+            
+            if (address >=currentComputerConfiguration.mc6845Configuration.startRam && address <= currentComputerConfiguration.mc6845Configuration.endRam)
+                return mc6845Pointer->read6845(address & currentComputerConfiguration.mc6845Configuration.ramMask);
+        }
+    }
+
+    if (currentComputerConfiguration.crt8002Configuration.defined)
+    {
+        if (scn2672Pointer->ioGroupCrt8002(ioGroup_))
+        {
+            if (currentComputerConfiguration.crt8002Configuration.attribute.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.crt8002Configuration.attribute.portNumber.begin (); port != currentComputerConfiguration.crt8002Configuration.attribute.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.crt8002Configuration.attribute.addressMask) == *port)
+                        return scn2672Pointer->readAttribute();
+                }
+            }
+            if (currentComputerConfiguration.crt8002Configuration.attributeScreen1.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.crt8002Configuration.attributeScreen1.portNumber.begin (); port != currentComputerConfiguration.crt8002Configuration.attributeScreen1.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.crt8002Configuration.attributeScreen1.addressMask) == *port)
+                        return scn2672Pointer->readAttributeScreen1();
+                }
+            }
+        }
+    }
+
+    for (int instance=numberOfCdp1854Instances_; instance<numberOfScn2671Instances_; instance++)
+    {
+        if (scn2671InstancePointer[instance]->ioGroupScn2671(ioGroup_))
+        {
+            if (currentComputerConfiguration.scn2671Configuration[instance].isr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].isr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].isr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].isr.addressMask) == *port)
+                        return (scn2671InstancePointer[instance]->readInterruptStatusRegister() | scn2672Pointer->readInterruptStatusRegister());
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].cmr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].cmr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].cmr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].cmr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readCommunicationModeRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].rxhr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].rxhr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].rxhr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].rxhr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readReceiverHoldingRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].csr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].csr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].csr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].csr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readCommunicationsStatusRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].imr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].imr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].imr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].imr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readInterruptMaskRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].kmr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].kmr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].kmr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].kmr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readKeyboardModeRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].khr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].khr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].khr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].khr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readKeyboardHoldingRegister();
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].ksr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].ksr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].ksr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].ksr.addressMask) == *port)
+                        return scn2671InstancePointer[instance]->readKeyboardStatusRegister();
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+    {
+        if (scn2672Pointer->ioGroupScn2672(ioGroup_))
+        {
+            if (currentComputerConfiguration.scn2672Configuration.data.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.data.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.data.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.data.addressMask) == *port)
+                        return scn2672Pointer->readDataScn2672();
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.status.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.status.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.status.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.status.addressMask) == *port)
+                        return scn2672Pointer->readStatusScn2672();
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.interrupt.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.interrupt.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.interrupt.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.interrupt.addressMask) == *port)
+                        return scn2672Pointer->readInterruptScn2672();
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.screenStart.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.screenStart.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.screenStart.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.screenStart.addressMask) == *port)
+                        return scn2672Pointer->readScreenStartLowScn2672();
+                    if ((address&currentComputerConfiguration.scn2672Configuration.screenStart.addressMask) == (*port + 1))
+                        return scn2672Pointer->readScreenStartHighScn2672();
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.cursor.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.cursor.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.cursor.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.cursor.addressMask) == *port)
+                        return scn2672Pointer->readCursorLowScn2672();
+                    if ((address&currentComputerConfiguration.scn2672Configuration.cursor.addressMask) == (*port + 1))
+                        return scn2672Pointer->readCursorHighScn2672();
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.amiIntControllerConfiguration.defined)
+    {
+        if (amiIntControllerPointer->matchesAddress(address))
+            return amiIntControllerPointer->readCauseRegister();
+    }
+
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+    {
+        if (hd44780Pointer->ioGroup(ioGroup_))
+        {
+            if (currentComputerConfiguration.hd44780Configuration.statusPort.addressMode)
+            {
+                if (address == currentComputerConfiguration.hd44780Configuration.statusPort.portNumber[0])
+                    return hd44780Pointer->readStatus();
+            }
+            if (currentComputerConfiguration.hd44780Configuration.dataReadPort.addressMode)
+            {
+                if (address == currentComputerConfiguration.hd44780Configuration.dataReadPort.portNumber[0])
+                    return hd44780Pointer->readData();
+            }
+        }
+    }
+
+    return -1;
+}
+
+void Computer::writeMem(Word address, Byte value, bool writeRom, bool dmaReadWrite)
 {
     address_ = address;
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->showAddress(address_);
     writeMemDebug(address, value, writeRom);
+
+    if (debugMode_)
+        p_Main->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_WRITE, dmaReadWrite);
 }
+
+static int hd44780DataCount = 0;
 
 void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
 {
     address = address & currentComputerConfiguration.memoryMask;
 
-    wxDateTime systemNow;
-    wxDateTime now;
-    wxTimeSpan timeDiff;
-    Byte high, low;
     wxString printBuffer;
-    bool groupFound;
 
     address = address | bootstrap_;
     size_t number = (memoryType_[address / 256] >> 8);
@@ -5924,262 +6862,22 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
     if (address > endSave_)
         endSave_ = address;
 
-    for (std::vector<MemoryPartConfiguration>::iterator ramPartConfigIterator = currentComputerConfiguration.memoryRamPartConfiguration.begin (); ramPartConfigIterator != currentComputerConfiguration.memoryRamPartConfiguration.end (); ++ramPartConfigIterator)
+    for (std::vector<WriteAddress>::iterator i = currentComputerConfiguration.addressLocationConfiguration.writeAddress.begin (); i != currentComputerConfiguration.addressLocationConfiguration.writeAddress.end (); ++i)
     {
-        if (address >= ramPartConfigIterator->start && address <= ramPartConfigIterator->end)
-            mainMemory_[address]=value;
-    }
-
-    if (currentComputerConfiguration.rtcCdp1879Configuration.defined)
-    {
-        if (ioGroupCdp1879(ioGroup_))
+        if (address == i->address && (value == i->value || i->value == -1))
         {
-            if (address == currentComputerConfiguration.rtcCdp1879Configuration.freeze)
+            switch (i->function)
             {
-                unfreezeTimeCdp1879();
-                return;
-            }
-            if (address == currentComputerConfiguration.rtcCdp1879Configuration.control)
-            {
-                writeRtcControlCdp1879(value);
-                return;
-            }
-            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.second && address <= currentComputerConfiguration.rtcCdp1879Configuration.hour)
-            {
-                mainMemory_[address] = value;
-                xmlComputerTime_ = writeRtcTimeCdp1879(address, value, systemTime_, xmlComputerTime_);
-                return;
-            }
-            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.date && address <= currentComputerConfiguration.rtcCdp1879Configuration.month)
-            {
-                mainMemory_[address] = value;
-                xmlComputerTime_ = writeRtcDateCdp1879(address, value, systemTime_, xmlComputerTime_);
-                return;
-            }
-        }
-    }
-
-    if (currentComputerConfiguration.rtcM48t58Configuration.defined)
-    {
-        groupFound = false;
-        
-        if (currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.rtcM48t58Configuration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
-        {
-            if (address == currentComputerConfiguration.rtcM48t58Configuration.control)
-            {
-                if (value == 0)
-                {
-                    systemNow = wxDateTime::Now();
-                    timeDiff = systemNow.Subtract(systemTime_);
-
-                    now = xmlComputerTime_;
-                    now.Add(timeDiff);
-
-                    now.SetDay(1);
-                    now.SetYear(year_);
-                    now.SetMonth(wxDateTime::Month(month_));
-                    now.SetDay(day_);
-
-                    xmlComputerTime_ = now.Subtract(timeDiff);
-                }
-            }
-            if (address > currentComputerConfiguration.rtcM48t58Configuration.control && address != currentComputerConfiguration.rtcM48t58Configuration.day && address <= currentComputerConfiguration.rtcM48t58Configuration.year)
-            {
-                if (nvramWriteProtected_ || (currentComputerConfiguration.nvRamMpConfiguration.followMpSwitch && mpButtonState_ == 1))
-                    return;
-                if ((mainMemory_[currentComputerConfiguration.rtcM48t58Configuration.control]&0x80) == 0x80)
-                {
-                    mainMemory_[address]=value;
-                    
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.second)
-                        value &= 0x7f;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.minute)
-                        value &= 0x7f;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.hour)
-                        value &= 0x3f;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.date)
-                        value &= 0x3f;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.month)
-                        value &= 0x1f;
-
-                    high = ((value&0xf0)/16)*10;
-                    low = value&0xf;
-                    value = high + low;
-
-                    systemNow = wxDateTime::Now();
-                    timeDiff = systemNow.Subtract(systemTime_);
-
-                    now = xmlComputerTime_;
-                    now.Add(timeDiff);
-
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.second)
-                        now.SetSecond(value);
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.minute)
-                        now.SetMinute(value);
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.hour)
-                        now.SetHour(value);
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.date)
-                        day_=value;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.month)
-                        month_=value-1;
-                    if (address == currentComputerConfiguration.rtcM48t58Configuration.year)
-                        year_=value+2000;
-
-                    xmlComputerTime_ = now.Subtract(timeDiff);
-                    return;
-                }
-            }
-        }
-    }
-
-    for (std::vector<EmsMemoryConfiguration>::iterator emsConfig = currentComputerConfiguration.emsMemoryConfiguration.begin (); emsConfig != currentComputerConfiguration.emsMemoryConfiguration.end (); ++emsConfig)
-    {
-        if (emsConfig->output.portNumber[0] == -1)
-        {
-            if (emsConfig->outputStart != 0 || emsConfig->outputEnd != 0)
-            {
-                if (address>=emsConfig->outputStart && address <=emsConfig->outputEnd)
-                {
-                    emsConfig->page = value & emsConfig->output.mask;
-                }
+                case WRITE_ADDRESS_DEBUG:
+                    printBuffer.Printf("Exec address: %04X, write address: %04X, value: %02X", scratchpadRegister_[programCounter_], address, value);
+                    p_Main->guiShowTextMessage(printBuffer);
+                break;
             }
         }
     }
     
-    for (int instance=0; instance<numberOfCdp1877Instances_; instance++)
-    {
-        if (cdp1877InstancePointer[instance]->ioGroupCdp1877(ioGroup_))
-        {
-            cdp1877InstancePointer[instance]->devWrite(address, value);
-        }
-    }
-
-    if (currentComputerConfiguration.mc6847Configuration.outputMode == 1 && currentComputerConfiguration.mc6847Configuration.defined)
-    {
-        bool groupFound = false;
-        
-        if (currentComputerConfiguration.mc6847Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.mc6847Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.mc6847Configuration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
-        {
-            if (address>=currentComputerConfiguration.mc6847Configuration.outputStart && address <=currentComputerConfiguration.mc6847Configuration.outputEnd)
-            mc6847Pointer->outMc6847(value);
-        }
-    }
-
-    if (currentComputerConfiguration.mc6845Configuration.defined)
-    {
-        bool groupFound = false;
-        
-        if (currentComputerConfiguration.mc6845Configuration.ioGroupVector.size() == 0)
-            groupFound = true;
-        else
-        {
-            for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.mc6845Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.mc6845Configuration.ioGroupVector.end (); ++ioGroupIterator)
-            {
-                if (*ioGroupIterator == ioGroup_)
-                    groupFound = true;
-            }
-        }
-        if (groupFound)
-        {
-            if ((address&currentComputerConfiguration.mc6845Configuration.dataMask) == currentComputerConfiguration.mc6845Configuration.data)
-            {
-                mc6845Pointer->writeData6845(value);
-                return;
-            }
-
-            if ((address&currentComputerConfiguration.mc6845Configuration.addressMask) == currentComputerConfiguration.mc6845Configuration.address)
-            {
-                mc6845Pointer->writeRegister6845(value);
-                return;
-            }
-
-            if (address >=currentComputerConfiguration.mc6845Configuration.startRam && address <= currentComputerConfiguration.mc6845Configuration.endRam)
-            {
-                mc6845Pointer->write6845(address & currentComputerConfiguration.mc6845Configuration.ramMask, value);
-                return;
-            }
-        }
-    }
-
-    if (currentComputerConfiguration.matrixKeyboardConfiguration.output.addressMode)
-    {
-        if (address == 0xe001)
-        {
-        }
-
-        if (address == currentComputerConfiguration.matrixKeyboardConfiguration.output.portNumber[0])
-        {
-            matrixKeyboardPointer->setRow(value);
-            return;
-        }
-    }
-
-    if (currentComputerConfiguration.cdp1864Configuration.colorLatch)
-    {
-        if (!writeRom)
-        {
-            if (colourLatch_ && (address >= currentComputerConfiguration.cdp1864Configuration.startRam) && (address <= currentComputerConfiguration.cdp1864Configuration.endRam))
-            {
-                colorMemory1864_[address&currentComputerConfiguration.cdp1864Configuration.ramMask] = value & currentComputerConfiguration.ioMask[CDP1864_COLORRAM_OUT];
-                if ((address&currentComputerConfiguration.cdp1864Configuration.ramMask) >= memoryStart_ && (address&currentComputerConfiguration.cdp1864Configuration.ramMask) <(memoryStart_+256))
-                    p_Main->updateDebugMemory(address&currentComputerConfiguration.cdp1864Configuration.ramMask);
-                if (address >= memoryStart_ && address<(memoryStart_ + 256))
-                    p_Main->updateDebugMemory(address);
-                p_Main->updateAssTabCheck(address);
-                return;
-            }
-        }
-    }
-
-    if (currentComputerConfiguration.videoTerminalConfiguration.uart1854_defined)
-    {
-/*        if (address >= 0x1000 && address < 0xf400)
-        {
-            if (address < 0x8800 || address > 0x887f)
-            {
-                printBuffer.Printf("Exec address: %04X, write address: %04X, value: %02X", scratchpadRegister_[programCounter_], address, value);
-                p_Main->eventShowTextMessage(printBuffer);
-            }
-        }*/
-
-        if (currentComputerConfiguration.videoTerminalConfiguration.uartOut.addressMode)
-        {
-            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartOut.portNumber[0])
-            {
-                p_Serial->uartOut(value);
-                return;
-            }
-        }
-        if (currentComputerConfiguration.videoTerminalConfiguration.uartControl.addressMode)
-        {
-            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartControl.portNumber[0])
-            {
-                p_Serial->uartControl(value);
-                return;
-            }
-        }
-    }
-
+    writeMemIo(address, value, writeRom);
+    
     if (currentComputerConfiguration.soundConfiguration.type == SOUND_SUPER_VP551)
     {
         switch (address)
@@ -6209,21 +6907,31 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
     }
     
     int memNumber = 0;
+    Word offset;
+    long physical;
     switch (memoryType_[address/256]&0xff)
     {
         case EMSMEMORY:
-            switch (emsMemory_[number].memoryType_[((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))/256])
+            offset = address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].addressMask != 0)
+                offset &= currentComputerConfiguration.emsMemoryConfiguration[number].addressMask;
+            if (currentComputerConfiguration.emsMemoryConfiguration[number].granularity != 0)
+                physical = (long)currentComputerConfiguration.emsMemoryConfiguration[number].page * currentComputerConfiguration.emsMemoryConfiguration[number].granularity + offset;
+            else
+                physical = (long)(offset | (currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits));
+
+            switch (emsMemory_[number].memoryType_[physical/256])
             {
                 case UNDEFINED:
                 case ROM:
                     if (writeRom)
-                        emsMemory_[number].mainMem[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))] = value;
+                        emsMemory_[number].mainMem[physical] = value;
                 break;
                     
                 case RAM:
                     if (!getMpButtonState())
                     {
-                        emsMemory_[number].mainMem[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[number].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[number].page << currentComputerConfiguration.emsMemoryConfiguration[number].maskBits))] = value;
+                        emsMemory_[number].mainMem[physical] = value;
                         if (address >= memoryStart_ && address<(memoryStart_ + 256))
                             p_Main->updateDebugMemory(address);
                         p_Main->updateAssTabCheck(address);
@@ -6296,7 +7004,8 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
         break;
 
         case MC6847RAM:
-            mc6847Pointer->write(address, value);
+            if (mc6847Pointer != NULL)
+                mc6847Pointer->write(address, value);
             mainMemory_[address] = value;
             if (address >= memoryStart_ && address<(memoryStart_ + 256))
                 p_Main->updateDebugMemory(address);
@@ -6342,7 +7051,8 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
 
         case SN76430NRAM:
             mainMemory_[address] = value;
-            sn76430nPointer->writeRam(address, value);
+            if (sn76430nPointer != NULL)
+                sn76430nPointer->writeRam(address, value);
         break;
 
         case UNDEFINED:
@@ -6468,7 +7178,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                 p_Main->updateAssTabCheck(address);
             }
             
-            for (std::vector<WriteAddress>::iterator i = currentComputerConfiguration.addressLocationConfiguration.writeAddress.begin (); i != currentComputerConfiguration.addressLocationConfiguration.writeAddress.end (); ++i)
+ /*           for (std::vector<WriteAddress>::iterator i = currentComputerConfiguration.addressLocationConfiguration.writeAddress.begin (); i != currentComputerConfiguration.addressLocationConfiguration.writeAddress.end (); ++i)
             {
                 if (address == i->address && (value == i->value || i->value == -1))
                 {
@@ -6476,11 +7186,11 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                     {
                         case WRITE_ADDRESS_DEBUG:
                             printBuffer.Printf("Exec address: %04X, write address: %04X, value: %02X", scratchpadRegister_[programCounter_], address, value);
-                            p_Main->eventShowTextMessage(printBuffer);
+                            p_Main->guiShowTextMessage(printBuffer);
                         break;
                     }
                 }
-            }
+            }*/
 
             switch (address)
             {
@@ -6493,15 +7203,15 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
 //                                keyboardEf3_ = 0;
                             if (currentComputerConfiguration.parallelPrinterConfiguration.defined)
                             {
-                                p_Main->eventPrintParallelFinished();
+                                p_Main->guiPrintParallelFinished();
                             }
                             if (currentComputerConfiguration.serialPrinterConfiguration.defined)
                             {
-                                p_Main->eventPrintSerialFinished();
+                                p_Main->guiPrintSerialFinished();
                             }
          //                   if (currentComputerConfiguration.thermalPrinterConfiguration.defined)
          //                   {
-         //                       p_Main->eventPrintThermalFinished();
+          //                       p_Main->guiPrintThermalFinished();
          //                   }
                         break;
                     }
@@ -6542,19 +7252,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                 mainMemory_[address]=value;
             else
             {
-                groupFound = false;
-                
-                if (currentComputerConfiguration.vis1870Configuration.ioGroupVector.size() == 0)
-                    groupFound = true;
-                else
-                {
-                    for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.vis1870Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.vis1870Configuration.ioGroupVector.end (); ++ioGroupIterator)
-                    {
-                        if (*ioGroupIterator == ioGroup_)
-                            groupFound = true;
-                    }
-                }
-                if (groupFound || currentComputerConfiguration.vis1870Configuration.pageMemExcludeIoGroup)
+                if (vis1870Pointer->ioGroupCdp1870(ioGroup_, -1) || currentComputerConfiguration.vis1870Configuration.pageMemExcludeIoGroup)
                 {
                     address = vis1870Pointer->writePram(address, value);
                     
@@ -6577,24 +7275,9 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
         break;
             
         case CRAM1870:
-            groupFound = false;
-            
-            if (currentComputerConfiguration.vis1870Configuration.ioGroupVector.size() == 0)
-                groupFound = true;
-            else
-            {
-                for (std::vector<int>::iterator ioGroupIterator = currentComputerConfiguration.vis1870Configuration.ioGroupVector.begin (); ioGroupIterator != currentComputerConfiguration.vis1870Configuration.ioGroupVector.end (); ++ioGroupIterator)
-                {
-                    if (*ioGroupIterator == ioGroup_)
-                        groupFound = true;
-                }
-            }
-            if (groupFound || currentComputerConfiguration.vis1870Configuration.charMemExcludeIoGroup)
+            if (vis1870Pointer->ioGroupCdp1870(ioGroup_, -1) || currentComputerConfiguration.vis1870Configuration.charMemExcludeIoGroup)
             {
                 address = vis1870Pointer->writeCram(address, value);
-
-            //    if (address>= memoryStart_ && address<(memoryStart_+256))
-            //        p_Main->updateDebugMemory(address);
             }
             else
             {
@@ -6612,11 +7295,444 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
     }
 }
 
+void Computer::writeMemIo(Word address, Byte value, bool writeRom)
+{
+    for (std::vector<MemoryPartConfiguration>::iterator ramPartConfigIterator = currentComputerConfiguration.memoryRamPartConfiguration.begin (); ramPartConfigIterator != currentComputerConfiguration.memoryRamPartConfiguration.end (); ++ramPartConfigIterator)
+    {
+        if (address >= ramPartConfigIterator->start && address <= ramPartConfigIterator->end)
+            mainMemory_[address]=value;
+    }
+
+    for (std::vector<EmsMemoryConfiguration>::iterator emsConfig = currentComputerConfiguration.emsMemoryConfiguration.begin (); emsConfig != currentComputerConfiguration.emsMemoryConfiguration.end (); ++emsConfig)
+    {
+        if (emsConfig->output.portNumber[0] == -1)
+        {
+            if (emsConfig->outputStart != 0 || emsConfig->outputEnd != 0)
+            {
+                if (address>=emsConfig->outputStart && address <=emsConfig->outputEnd)
+                {
+                    emsConfig->page = value & emsConfig->output.mask;
+                }
+            }
+        }
+    }
+    
+    if (currentComputerConfiguration.memoryMapperConfiguration.defined && pagerDefined_ &&
+        !currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.empty())
+    {
+        for (std::vector<AddressOutput>::iterator addrOut = currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.begin ();
+             addrOut != currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.end (); ++addrOut)
+        {
+            if (address == addrOut->address)
+            {
+                setPager(addrOut->slot, value & addrOut->mask);
+            }
+        }
+    }
+
+    if (!configured_)
+        return;
+
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.addressMode)
+    {
+        for (std::vector<int>::iterator port = currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.portNumber.begin();
+             port != currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.portNumber.end(); ++port)
+        {
+            if ((address & currentComputerConfiguration.multiSegDisplayConfiguration.segOutput.addressMask) == *port)
+            {
+                multiTilAddressWrite(value);
+                return;
+            }
+        }
+    }
+
+    for (int instance=0; instance<numberOfCdp1877Instances_; instance++)
+    {
+        if (cdp1877InstancePointer[instance]->ioGroupCdp1877(ioGroup_))
+        {
+            cdp1877InstancePointer[instance]->devWrite(address, value);
+        }
+    }
+
+    if (currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined)
+    {
+        if (currentComputerConfiguration.videoTerminalConfiguration.uartOut.addressMode)
+        {
+            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartOut.portNumber[0])
+            {
+                p_Serial->uartOut(value);
+                return;
+            }
+        }
+        if (currentComputerConfiguration.videoTerminalConfiguration.uartControl.addressMode)
+        {
+            if (address == currentComputerConfiguration.videoTerminalConfiguration.uartControl.portNumber[0])
+            {
+                p_Serial->uartControl(value);
+                return;
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.basicPrinterConfiguration.defined)
+    {
+        if (currentComputerConfiguration.basicPrinterConfiguration.output.addressMode)
+        {
+            if (address == currentComputerConfiguration.basicPrinterConfiguration.output.portNumber[0])
+            {
+                p_Printer->printerOut(value^currentComputerConfiguration.basicPrinterConfiguration.reversePolarityOutput);
+                return;
+            }
+        }
+    }
+    
+    if (currentComputerConfiguration.cdp1864Configuration.colorLatch)
+    {
+        if (!writeRom)
+        {
+            if (colourLatch_ && (address >= currentComputerConfiguration.cdp1864Configuration.startRam) && (address <= currentComputerConfiguration.cdp1864Configuration.endRam))
+            {
+                colorMemory1864_[address&currentComputerConfiguration.cdp1864Configuration.ramMask] = value & currentComputerConfiguration.ioMask[CDP1864_COLORRAM_OUT];
+                if ((address&currentComputerConfiguration.cdp1864Configuration.ramMask) >= memoryStart_ && (address&currentComputerConfiguration.cdp1864Configuration.ramMask) <(memoryStart_+256))
+                    p_Main->updateDebugMemory(address&currentComputerConfiguration.cdp1864Configuration.ramMask);
+                if (address >= memoryStart_ && address<(memoryStart_ + 256))
+                    p_Main->updateDebugMemory(address);
+                p_Main->updateAssTabCheck(address);
+                return;
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.rtcMm58174Configuration.defined)
+    {
+        if (ioGroupMm58174(ioGroup_))
+        {
+            if (address >= currentComputerConfiguration.rtcMm58174Configuration.base && address <= (currentComputerConfiguration.rtcMm58174Configuration.base + 0xF))
+            {
+                mainMemory_[address] = value & 0x0F;
+                xmlComputerTime_ = writeRtcMm58174(address, value, systemTime_, xmlComputerTime_);
+                return;
+            }
+        }
+    }
+ 
+    if (currentComputerConfiguration.rtcCdp1879Configuration.defined)
+    {
+        if (ioGroupCdp1879(ioGroup_))
+        {
+            if (address == currentComputerConfiguration.rtcCdp1879Configuration.freeze)
+            {
+                unfreezeTimeCdp1879();
+                return;
+            }
+            if (address == currentComputerConfiguration.rtcCdp1879Configuration.control)
+            {
+                writeRtcControlCdp1879(value);
+                return;
+            }
+            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.second && address <= currentComputerConfiguration.rtcCdp1879Configuration.hour)
+            {
+                mainMemory_[address] = value;
+                xmlComputerTime_ = writeRtcTimeCdp1879(address, value, systemTime_, xmlComputerTime_);
+                return;
+            }
+            if (address >= currentComputerConfiguration.rtcCdp1879Configuration.date && address <= currentComputerConfiguration.rtcCdp1879Configuration.month)
+            {
+                mainMemory_[address] = value;
+                xmlComputerTime_ = writeRtcDateCdp1879(address, value, systemTime_, xmlComputerTime_);
+                return;
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.rtcM48t58Configuration.defined)
+    {
+        if (ioGroupRtcM48t58(ioGroup_))
+        {
+            if (address == currentComputerConfiguration.rtcM48t58Configuration.control)
+            {
+                xmlComputerTime_ = writeRtcM48t58(address, value, systemTime_, xmlComputerTime_);
+            }
+            if (address > currentComputerConfiguration.rtcM48t58Configuration.control && address != currentComputerConfiguration.rtcM48t58Configuration.day && address <= currentComputerConfiguration.rtcM48t58Configuration.year)
+            {
+                if (nvramWriteProtected_ || (currentComputerConfiguration.nvRamMpConfiguration.followMpSwitch && mpButtonState_ == 1))
+                    return;
+                if ((mainMemory_[currentComputerConfiguration.rtcM48t58Configuration.control]&0x80) == 0x80)
+                {
+                    mainMemory_[address]=value;
+                    xmlComputerTime_ = writeRtcM48t58(address, value, systemTime_, xmlComputerTime_);
+                    return;
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.matrixKeyboardConfiguration.defined)
+    {
+        if (matrixKeyboardPointer->ioGroup(ioGroup_))
+        {
+            if (currentComputerConfiguration.matrixKeyboardConfiguration.output.addressMode)
+            {
+                if (address == currentComputerConfiguration.matrixKeyboardConfiguration.output.portNumber[0])
+                {
+                    matrixKeyboardPointer->setRow(value);
+                    return;
+                }
+            }
+        }
+    }
+    
+    if (currentComputerConfiguration.mc6845Configuration.defined)
+    {
+        if (mc6845Pointer->ioGroup6845(ioGroup_))
+        {
+            if ((address&currentComputerConfiguration.mc6845Configuration.dataMask) == currentComputerConfiguration.mc6845Configuration.data)
+            {
+                mc6845Pointer->writeData6845(value);
+                return;
+            }
+
+            if ((address&currentComputerConfiguration.mc6845Configuration.addressMask) == currentComputerConfiguration.mc6845Configuration.address)
+            {
+                mc6845Pointer->writeAddressRegister6845(value);
+                return;
+            }
+
+            if (address >=currentComputerConfiguration.mc6845Configuration.startRam && address <= currentComputerConfiguration.mc6845Configuration.endRam)
+            {
+                mc6845Pointer->write6845(address & currentComputerConfiguration.mc6845Configuration.ramMask, value);
+                return;
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.mc6847Configuration.outputMode == 1 && currentComputerConfiguration.mc6847Configuration.defined)
+    {
+        if (mc6847Pointer->ioGroup6847(ioGroup_))
+        {
+            if (address>=currentComputerConfiguration.mc6847Configuration.outputStart && address <=currentComputerConfiguration.mc6847Configuration.outputEnd)
+            mc6847Pointer->outMc6847(value);
+        }
+    }
+
+    if (currentComputerConfiguration.crt8002Configuration.defined)
+    {
+        if (scn2672Pointer->ioGroupCrt8002(ioGroup_))
+        {
+            if (currentComputerConfiguration.crt8002Configuration.attribute.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.crt8002Configuration.attribute.portNumber.begin (); port != currentComputerConfiguration.crt8002Configuration.attribute.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.crt8002Configuration.attribute.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeAttribute(value);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    for (int instance=numberOfCdp1854Instances_; instance<numberOfScn2671Instances_; instance++)
+    {
+        if (scn2671InstancePointer[instance]->ioGroupScn2671(ioGroup_))
+        {
+            if (currentComputerConfiguration.scn2671Configuration[instance].command.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].command.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].command.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].command.addressMask) == *port)
+                        scn2671InstancePointer[instance]->resetCommand(value);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].cmr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].cmr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].cmr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].cmr.addressMask) == *port)
+                        scn2671InstancePointer[instance]->writeCommunicationModeRegister(value);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].txhr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].txhr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].txhr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].txhr.addressMask) == *port)
+                        scn2671InstancePointer[instance]->writeTransmitterHoldingRegister(value);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].brr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].brr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].brr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].brr.addressMask) == *port)
+                        scn2671InstancePointer[instance]->writeBaudRateControlRegister(value, computerClockSpeed_);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].imr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].imr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].imr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].imr.addressMask) == *port)
+                        scn2671InstancePointer[instance]->writeInterruptMaskRegister(value);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].kmr.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].kmr.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].kmr.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].kmr.addressMask) == *port)
+                        scn2671InstancePointer[instance]->writeKeyboardModeRegister(value);
+                }
+            }
+            if (currentComputerConfiguration.scn2671Configuration[instance].commandMisc.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2671Configuration[instance].commandMisc.portNumber.begin (); port != currentComputerConfiguration.scn2671Configuration[instance].commandMisc.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2671Configuration[instance].commandMisc.addressMask) == *port)
+                        scn2671InstancePointer[instance]->commandMisc(value);
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+    {
+        if (scn2672Pointer->ioGroupScn2672(ioGroup_))
+        {
+            if (currentComputerConfiguration.scn2672Configuration.data.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.data.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.data.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.data.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeDataScn2672(value);
+                        return;
+                    }
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.initializationRegister.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.initializationRegister.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.initializationRegister.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.initializationRegister.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeInitializationRegisterScn2672(value);
+                        return;
+                    }
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.command.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.command.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.command.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.command.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeCommandScn2672(value);
+                        return;
+                    }
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.screenStart.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.screenStart.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.screenStart.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.screenStart.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeScreenStartLowScn2672(value);
+                        return;
+                    }
+                    if ((address&currentComputerConfiguration.scn2672Configuration.screenStart.addressMask) == (*port + 1))
+                    {
+                        scn2672Pointer->writeScreenStartHighScn2672(value);
+                        return;
+                    }
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.cursor.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.cursor.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.cursor.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.cursor.addressMask) == *port)
+                    {
+                        scn2672Pointer->writeCursorLowScn2672(value);
+                        return;
+                    }
+                    if ((address&currentComputerConfiguration.scn2672Configuration.cursor.addressMask) == (*port + 1))
+                    {
+                        scn2672Pointer->writeCursorHighScn2672(value);
+                        return;
+                    }
+                }
+            }
+            if (currentComputerConfiguration.scn2672Configuration.pointer.addressMode)
+            {
+                for (std::vector<int>::iterator port = currentComputerConfiguration.scn2672Configuration.pointer.portNumber.begin (); port != currentComputerConfiguration.scn2672Configuration.pointer.portNumber.end (); ++port)
+                {
+                    if ((address&currentComputerConfiguration.scn2672Configuration.pointer.addressMask) == *port)
+                    {
+                        scn2672Pointer->writePointerLowScn2672(value);
+                        return;
+                    }
+                    if ((address&currentComputerConfiguration.scn2672Configuration.pointer.addressMask) == (*port + 1))
+                    {
+                        scn2672Pointer->writePointerHighScn2672(value);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    if (currentComputerConfiguration.amiIntControllerConfiguration.defined)
+    {
+        if (amiIntControllerPointer->matchesAddress(address))
+            amiIntControllerPointer->writeAckRegister(value);
+    }
+
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+    {
+        if (hd44780Pointer->ioGroup(ioGroup_))
+        {
+            if (currentComputerConfiguration.hd44780Configuration.commandPort.addressMode)
+            {
+                if (address == currentComputerConfiguration.hd44780Configuration.commandPort.portNumber[0] || address == currentComputerConfiguration.hd44780Configuration.commandPort.portNumber[1])
+                {
+                    hd44780Pointer->writeCommand(value, SHOW_ADDRESS_TRACE);
+                    hd44780DataCount = 0;  // reset counter on any command write
+                    return;
+                }
+            }
+            if (currentComputerConfiguration.hd44780Configuration.dataPort.addressMode)
+            {
+                if (address == currentComputerConfiguration.hd44780Configuration.dataPort.portNumber[0])
+                {
+                    // PTC-701: firmware writes 32 bytes per line to 0x3F50.
+                    // First 16 = character data, next 16 = AMI attribute/control bytes.
+                    // Only forward the first 16 to the HD44780.
+                    if (hd44780DataCount < 16)
+                        hd44780Pointer->writeData(value, SHOW_ADDRESS_TRACE);
+                    hd44780DataCount++;
+                    return;
+                }
+            }
+        }
+    }
+
+}
+
 void Computer::cpuInstruction()
 {
+    // Apply a beep-off requested by the GUI thread here, on the emulation thread: the tone-off of all
+    // channels then lands at one soundTime_ with the Blip buffers quiescent. Done from the GUI thread
+    // (wxTimer), the emulation thread could advance the buffers between the channel updates, which put
+    // the left and the right tone-off at different positions (audible L/R difference after the tone-off).
+    applyPendingBeepOff();
     if (clearResetPressed_)
     {
         resetCpu();
+        if (currentComputerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 && readMemDebug(0) == 0 && cpuMode_ != LOAD)
+            dmaOut();
         clearResetPressed_ = false;
     }
     if (cpuMode_ != lastMode_)
@@ -6628,9 +7744,9 @@ void Computer::cpuInstruction()
             panelPointer[frontPanel]->setStateLed(cpuMode_, 1);
         }
         if (cpuMode_ == RUN)
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_RUN, true);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_RUN, true);
         else
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_RUN, false);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_RUN, false);
         lastMode_ = cpuMode_;
     }
     if (cpuMode_ == RUN)
@@ -6651,7 +7767,7 @@ void Computer::cpuInstruction()
         if (runPressed_)
         {
             setClear(clear_^1);
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
             runPressed_ = false;
         }
         for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
@@ -6667,7 +7783,7 @@ void Computer::cpuInstruction()
         if (runPressed_)
         {
             setClear(clear_^1);
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
             if (clear_ == 1)
             {
                 resetEffectiveClock();
@@ -6715,19 +7831,24 @@ void Computer::cpuInstruction()
                     interrupt();
             }
         }
+        else if (currentComputerConfiguration.amiIntControllerConfiguration.defined && amiIntControllerPointer != NULL)
+        {
+            if (amiIntControllerPointer->isInterruptPending())
+                interrupt();
+        }
         else
         {
             bool interruptRequest = false;
             
             for (int type=0; type<INTERRUPT_TYPE_MAX; type++)
             {
-                if (interruptRequested[type] && interruptRequestedCounter[type] > 0)
-                    interruptRequestedCounter[type]--;
+                if (interruptStatus[type].requested && interruptStatus[type].requestedCounter > 0)
+                    interruptStatus[type].requestedCounter--;
                 
-                if (interruptRequested[type] && interruptRequestedCounter[type] == 0)
+                if (interruptStatus[type].requested && interruptStatus[type].mask && interruptStatus[type].requestedCounter == 0)
                 {
-                    interruptRequest |= interruptRequested[type];
-                    interruptRequestedCounter[type] = 0;
+                    interruptRequest |= interruptStatus[type].requested;
+                    interruptStatus[type].requestedCounter = 0;
                 }
             }
             if (interruptRequest)
@@ -6736,11 +7857,13 @@ void Computer::cpuInstruction()
                 {
                     if (currentComputerConfiguration.vis1870Configuration.defined)
                         if (currentComputerConfiguration.vis1870Configuration.outputInterruptReset.portNumber[0] == -1)
-                            interruptRequested[INTERRUPT_TYPE_VIS] = false;
-                    interruptRequested[INTERRUPT_TYPE_INPUT] = false;
+                            interruptStatus[INTERRUPT_TYPE_VIS].requested = false;
+                    interruptStatus[INTERRUPT_TYPE_INPUT].requested = false;
+                    interruptStatus[INTERRUPT_TYPE_TIMED].requested = false;
+                    interruptStatus[INTERRUPT_TYPE_SCN2672].requested = false;
                     if (currentComputerConfiguration.i8275Configuration.defined)
                     {
-                        interruptRequested[INTERRUPT_TYPE_I8275_4] = false;
+                        interruptStatus[INTERRUPT_TYPE_I8275_4].requested = false;
                         i8275Pointer->setRowEf8275(1);
                     }
                 }
@@ -6788,20 +7911,23 @@ void Computer::resetPressed()
 
     resetCpu();
     resetComputer();
+    multiTilShift_ = 0;
+    multiTilByteCount_ = 0;
+    multiTilPolarity_ = currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted ? 0x00 : 0xff;
     if (currentComputerConfiguration.i8275Configuration.defined)
         i8275Pointer->cRegWrite(0x40);
     if (currentComputerConfiguration.vis1870Configuration.defined)
     {
-        if (currentComputerConfiguration.vis1870Configuration.statusBarType != STATUSBAR_NONE)
+        if (currentComputerConfiguration.statusBarType != STATUSBAR_NONE)
             p_Main->v1870BarSizeEvent();
 
         if (currentComputerConfiguration.diagnosticBoardConfiguration.defined)
         {
             diagRomActive_ = currentComputerConfiguration.diagnosticBoardConfiguration.active;
-            p_Main->eventUpdateLedStatus(diagRomActive_, 1);
+            p_Main->guiUpdateLedStatus(diagRomActive_, 1);
             diagDmaLedOn_ = false;
-            p_Main->eventUpdateLedStatus(diagDmaLedOn_, 2);
-            p_Main->eventUpdateLedStatus(false, 5);
+            p_Main->guiUpdateLedStatus(diagDmaLedOn_, 2);
+            p_Main->guiUpdateLedStatus(false, 5);
         }
 
     }
@@ -6814,22 +7940,26 @@ void Computer::resetPressed()
         matrixKeyboardPointer->resetKeyboard();
 
     showCycleData(0);
+
     if (currentComputerConfiguration.autoBootConfiguration.defined)
     {
-        scratchpadRegister_[0] = currentComputerConfiguration.autoBootConfiguration.address;
+        setScratchpadRegister(0, currentComputerConfiguration.autoBootConfiguration.address);
         autoBoot();
     }
     else
     {
         if (currentComputerConfiguration.giantBoardConfiguration.defined)
         {
-            scratchpadRegister_[0] = currentComputerConfiguration.giantBoardConfiguration.base;
+            setScratchpadRegister(0, currentComputerConfiguration.giantBoardConfiguration.base);
             autoBoot();
         }
         else
         {
             setClear(0);
-            setWait(1);
+            // FRED/System 00: per the 1971 manual the power-on procedure is SP+CL, which
+            // leaves the SP lamp on (clock stopped). Opt-in via <wait>on</wait>; the
+            // default (off) keeps every other machine's startup unchanged.
+            setWait(currentComputerConfiguration.waitOnStartup ? 0 : 1);
         }
     }
     resetPressed_ = false;
@@ -6839,7 +7969,7 @@ void Computer::resetPressed()
     if (currentComputerConfiguration.multicartEmsNumber_ == -1)
     {
         p_Main->setSwName("");
-        p_Main->eventUpdateTitle();
+        p_Main->guiUpdateTitle();
     }
     
     if (currentComputerConfiguration.asciiKeyboardConfiguration.defined)
@@ -6869,22 +7999,14 @@ void Computer::resetPressed()
     }
     if (p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
     {
-        for (int i = 0; i<128; i++)
-        {
-            rtcRam_[i] = 0;
-            p_Main->updateDebugMemory(i);
-        }
-        rtcRam_[0xa] = 0x20;
-        rtcRam_[0xb] = 0x6;
-        rtcRam_[0xc] = 0;
-        rtcRam_[0xd] = 0x80;
+        resetRtcDs12887();
         currentComputerConfiguration.clearRtc = false;
         p_Main->resetClearRtcState();
     }
     if (currentComputerConfiguration.fredVideoConfiguration.defined)
         fredVideoPointer->initPixie();
 
-    if (currentComputerConfiguration.hwTapeConfiguration.startOnReset)
+    if (currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
         startLoad(0, false);
 
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
@@ -7002,8 +8124,23 @@ void Computer::configureMemory()
             case PAGER:
                 configurePortExt(currentComputerConfiguration.memoryMapperConfiguration);
                 
+/*                if (!currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.empty())
+                {
+                    for (const auto& addrOut : currentComputerConfiguration.memoryMapperConfiguration.addressOutputs)
+                    {
+                        printBuffer.Printf("\tAddress %04X: pager slot %d (mask %02X)", addrOut.address, addrOut.slot, addrOut.mask);
+                        p_Main->message(printBuffer);
+                    }
+                    p_Main->message("");
+                }*/
+
                 allocPagerMemory(memConfig->start, memConfig->end);
-                definePortExtForPager(currentComputerConfiguration.memoryMapperConfiguration.startPort, currentComputerConfiguration.memoryMapperConfiguration.endPort);
+
+                if (currentComputerConfiguration.memoryMapperConfiguration.nvram)
+                    loadPagerNvRam();
+
+                if (currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.empty())
+                    definePortExtForPager(currentComputerConfiguration.memoryMapperConfiguration.startPort, currentComputerConfiguration.memoryMapperConfiguration.endPort);
 
                 defineMemoryType(memConfig->start, memConfig->end, PAGER);
             break;
@@ -7144,9 +8281,7 @@ void Computer::configureMemory()
 
 void Computer::configureExtensions()
 {
-    wxString fileName, fileName2, message;
-    wxString ioGroup;
-    wxString printBuffer;
+    wxString message;
 
     inKey1_ = p_Main->getDefaultInKey1("Xml");
     inKey2_ = p_Main->getDefaultInKey2("Xml");
@@ -7169,23 +8304,8 @@ void Computer::configureExtensions()
         vtPointer->drawScreen();
     }
 
-    if (currentComputerConfiguration.videoTerminalConfiguration.external)
-    {
-        p_Serial = new Serial(XML, computerClockSpeed_, currentComputerConfiguration);
-        p_Serial->configure(currentComputerConfiguration.videoTerminalConfiguration.baudR, currentComputerConfiguration.videoTerminalConfiguration.baudT, currentComputerConfiguration.videoTerminalConfiguration);
-    }
-
-    if (currentComputerConfiguration.videoTerminalConfiguration.loop_back)
-    {
-        p_Serial = new Serial(XML, computerClockSpeed_, currentComputerConfiguration);
-        p_Serial->configure(currentComputerConfiguration.videoTerminalConfiguration.baudR, currentComputerConfiguration.videoTerminalConfiguration.baudT, currentComputerConfiguration.videoTerminalConfiguration);
-    }
-
     if (currentComputerConfiguration.rtcM48t58Configuration.defined)
-    {
-        message.Printf("RTC M48T58 at address %04X-%04X\n", currentComputerConfiguration.rtcM48t58Configuration.control, currentComputerConfiguration.rtcM48t58Configuration.year);
-        p_Main->configureMessage(0, message);
-    }
+        configureRtcM48t58(currentComputerConfiguration.rtcM48t58Configuration, xmlComputerTime_);
 
     if (currentComputerConfiguration.rtcCdp1879Configuration.defined)
         configureRtcCdp1879(currentComputerConfiguration.rtcCdp1879Configuration, computerClockSpeed_);
@@ -7193,14 +8313,17 @@ void Computer::configureExtensions()
     if (currentComputerConfiguration.rtcDs12887Configuration.defined)
         configureRtcDs12788(currentComputerConfiguration.rtcDs12887Configuration);
 
-    if (currentComputerConfiguration.dipConfiguration.defined)
-    {
-        p_Main->configureMessage(&currentComputerConfiguration.dipConfiguration.ioGroupVector, "DIP switch");
-        
-        message.Printf("hex value: %02X", currentComputerConfiguration.dipConfiguration.value);
-        setInType(&currentComputerConfiguration.dipConfiguration.ioGroupVector, currentComputerConfiguration.dipConfiguration.input, message);
+    if (currentComputerConfiguration.rtcMm58174Configuration.defined)
+        configureRtcMm58174(currentComputerConfiguration.rtcMm58174Configuration);
 
-        p_Main->message("");
+    dipPointer.clear();
+    numberOfDipInstances_ = 0;
+    for (std::vector<DipConfiguration>::iterator dip = currentComputerConfiguration.dipConfiguration.begin (); dip != currentComputerConfiguration.dipConfiguration.end (); ++dip)
+    {
+        dipPointer.resize(numberOfDipInstances_+1);
+        dipPointer[numberOfDipInstances_] = new DipInstance(numberOfDipInstances_);
+        dipPointer[numberOfDipInstances_]->configureDip(*dip);
+        numberOfDipInstances_++;
     }
     
     if (currentComputerConfiguration.adConvertorConfiguration.defined)
@@ -7255,8 +8378,8 @@ void Computer::configureExtensions()
 
         if (currentComputerConfiguration.vis1870Configuration.defined)
         {
-            p_Main->eventUpdateLedStatus(currentComputerConfiguration.diagnosticBoardConfiguration.active, 1);
-            p_Main->eventUpdateLedStatus(diagDmaLedOn_, 2);
+            p_Main->guiUpdateLedStatus(currentComputerConfiguration.diagnosticBoardConfiguration.active, 1);
+            p_Main->guiUpdateLedStatus(diagDmaLedOn_, 2);
         }
     }
     
@@ -7287,6 +8410,12 @@ void Computer::configureExtensions()
         cdp1877InstancePointer[numberOfCdp1877Instances_] = new Cdp1877Instance(numberOfCdp1877Instances_);
         cdp1877InstancePointer[numberOfCdp1877Instances_]->configureCdp1877(*cdp1877);
         numberOfCdp1877Instances_++;
+    }
+
+    if (currentComputerConfiguration.amiIntControllerConfiguration.defined)
+    {
+        amiIntControllerPointer = new AmiIntController();
+        amiIntControllerPointer->configure(currentComputerConfiguration.amiIntControllerConfiguration);
     }
 
     cdp1878InstancePointer.clear();
@@ -7358,7 +8487,7 @@ void Computer::configureExtensions()
         p_Main->configureMessage(&cdp1852->ioGroupVector, "CDP1852");
         setOutType(&cdp1852->ioGroupVector, cdp1852->writePort, "write to port", numberOfCdp1852Frames_);
         setInType(&cdp1852->ioGroupVector, cdp1852->readPort, "read port", numberOfCdp1852Frames_);
-        setEfType(&cdp1852->ioGroupVector, cdp1852->efStb, numberOfCdp1852Frames_, "STB");
+        setEfType(&cdp1852->ioGroupVector, cdp1852->efStb, "STB", numberOfCdp1852Frames_);
 
         p_Main->message("");
 
@@ -7378,22 +8507,57 @@ void Computer::configureExtensions()
         switch (cdp1854->connection)
         {
             case UART_CONNECTION_TU58:
-                cdp1854Ut58Connection_ = numberOfCdp1854Instances_;
+                uartUt58Connection_ = numberOfCdp1854Instances_;
             break;
 
             case UART_CONNECTION_VT1802:
             break;
 
             case UART_CONNECTION_VIS1802:
-                
             break;
 
             case UART_CONNECTION_VT100:
-                cdp1854Vt100Connection_ = numberOfCdp1854Instances_;
+                uartVt100Connection_ = numberOfCdp1854Instances_;
             break;
 
+            case UART_CONNECTION_LOOP_BACK:
+                uartLoopBackConnection_ = numberOfCdp1854Instances_;
+            break;
         }
         numberOfCdp1854Instances_++;
+    }
+
+    scn2671InstancePointer.clear();
+    numberOfScn2671Instances_ = numberOfCdp1854Instances_;
+    scn2671InstancePointer.resize(numberOfScn2671Instances_);
+    for (std::vector<Scn2671Configuration>::iterator scn2671 = currentComputerConfiguration.scn2671Configuration.begin(); scn2671 != currentComputerConfiguration.scn2671Configuration.end(); ++scn2671)
+    {
+        scn2671InstancePointer.resize(numberOfScn2671Instances_+1);
+        scn2671InstancePointer[numberOfScn2671Instances_] = new Scn2671Instance(numberOfScn2671Instances_);
+        
+        scn2671InstancePointer[numberOfScn2671Instances_]->configureScn2671(*scn2671, computerClockSpeed_, currentComputerConfiguration.scn2671Configuration.size());
+    
+        switch (scn2671->connection)
+        {
+            case UART_CONNECTION_TU58:
+                uartUt58Connection_ = numberOfScn2671Instances_;
+            break;
+
+            case UART_CONNECTION_VT1802:
+            break;
+
+            case UART_CONNECTION_VIS1802:
+            break;
+
+            case UART_CONNECTION_VT100:
+                uartVt100Connection_ = numberOfScn2671Instances_;
+            break;
+
+            case UART_CONNECTION_LOOP_BACK:
+                uartLoopBackConnection_ = numberOfScn2671Instances_;
+            break;
+        }
+        numberOfScn2671Instances_++;
     }
 
     cd4536bPointer.clear();
@@ -7407,6 +8571,30 @@ void Computer::configureExtensions()
 
         numberOfCd4536b_++;
     }
+
+    ct2425Pointer.clear();
+    numberOfCt2425_ = 0;
+    for (std::vector<Ct2425Configuration>::iterator ct2425Io = currentComputerConfiguration.ct2425Configuration.begin (); ct2425Io != currentComputerConfiguration.ct2425Configuration.end (); ++ct2425Io)
+    {
+        ct2425Pointer.resize(numberOfCt2425_+1);
+        ct2425Pointer[numberOfCt2425_] = new Ct2425();
+        
+        ct2425Pointer[numberOfCt2425_]->Configure(*ct2425Io, numberOfCt2425_, computerClockSpeed_);
+
+        numberOfCt2425_++;
+    }
+
+    if (currentComputerConfiguration.videoTerminalConfiguration.external)
+    {
+        p_Serial = new Serial(XML, computerClockSpeed_, currentComputerConfiguration, -1);
+        p_Serial->configure(currentComputerConfiguration.videoTerminalConfiguration.baudR, currentComputerConfiguration.videoTerminalConfiguration.baudT, currentComputerConfiguration.videoTerminalConfiguration);
+    }
+
+    if (currentComputerConfiguration.videoTerminalConfiguration.loop_back)
+    {
+        p_Serial = new Serial(XML, computerClockSpeed_, currentComputerConfiguration, uartLoopBackConnection_);
+        p_Serial->configure(currentComputerConfiguration.videoTerminalConfiguration.baudR, currentComputerConfiguration.videoTerminalConfiguration.baudT, currentComputerConfiguration.videoTerminalConfiguration);
+    }
 }
 
 void Computer::configureVideoExtensions()
@@ -7414,7 +8602,7 @@ void Computer::configureVideoExtensions()
     if (currentComputerConfiguration.coinConfiguration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.coinConfiguration.videoNumber);
-        coinPointer = new Pixie(p_Main->getRunningComputerText() + " - Coin Video", p_Main->getCoinPos(), wxSize(64*zoom*currentComputerConfiguration.coinConfiguration.xScale, 128*zoom), zoom, currentComputerConfiguration.coinConfiguration.xScale, currentComputerConfiguration.coinConfiguration.videoNumber, VIDEOCOIN, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        coinPointer = new Pixie(p_Main->getRunningComputerText() + " - Coin Video", p_Main->getCoinPos(), wxSize(64*zoom*currentComputerConfiguration.coinConfiguration.xScale, 128*zoom), zoom, currentComputerConfiguration.coinConfiguration.xScale, currentComputerConfiguration.coinConfiguration.videoNumber, VIDEOCOIN, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.coinConfiguration.videoNumber] = coinPointer;
         coinPointer->configurePixieCoinArcade(currentComputerConfiguration.coinConfiguration);
         coinPointer->initPixie();
@@ -7425,7 +8613,7 @@ void Computer::configureVideoExtensions()
     if (currentComputerConfiguration.cdp1861Configuration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.cdp1861Configuration.videoNumber);
-        pixiePointer = new Pixie(p_Main->getRunningComputerText() + " - Pixie", p_Main->getPixiePos(), wxSize(64*zoom*currentComputerConfiguration.cdp1861Configuration.xScale, 128*zoom), zoom, currentComputerConfiguration.cdp1861Configuration.xScale, currentComputerConfiguration.cdp1861Configuration.videoNumber, VIDEOXMLPIXIE, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        pixiePointer = new Pixie(p_Main->getRunningComputerText() + " - Pixie", p_Main->getPixiePos(), wxSize(64*zoom*currentComputerConfiguration.cdp1861Configuration.xScale, 128*zoom), zoom, currentComputerConfiguration.cdp1861Configuration.xScale, currentComputerConfiguration.cdp1861Configuration.videoNumber, VIDEOXMLPIXIE, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.cdp1861Configuration.videoNumber] = pixiePointer;
         
         switch (currentComputerConfiguration.cdp1861Configuration.doubleScreenIo)
@@ -7455,12 +8643,20 @@ void Computer::configureVideoExtensions()
         pixiePointer->initPixie();
         pixiePointer->setZoom(zoom);
         pixiePointer->Show(true);
+        // Same post-Show layout issue as the VIS1870 bars: the VIP II status
+        // bar builds its LEDs from the status-bar field width, which is only
+        // final after the frame has been shown.
+        if (currentComputerConfiguration.statusBarType == STATUSBAR_VIP2)
+            EmmaCallAfter(pixiePointer, &Pixie::reDrawBar);
+
+        p_Main->setPixieRegister(PIXIE_DISABLE, true, DO_NOT_SHOW_ANY_TRACE);
+        p_Main->setPixieRegister(PIXIE_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
     }
 
     if (currentComputerConfiguration.cdp1864Configuration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.cdp1864Configuration.videoNumber);
-        cdp1864Pointer = new Pixie(p_Main->getRunningComputerText() + " - CDP1864", p_Main->getCdp1864Pos(), wxSize(64*zoom*currentComputerConfiguration.cdp1864Configuration.xScale, 192*zoom), zoom, currentComputerConfiguration.cdp1864Configuration.xScale, currentComputerConfiguration.cdp1864Configuration.videoNumber, VIDEOXML1864, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        cdp1864Pointer = new Pixie(p_Main->getRunningComputerText() + " - CDP1864", p_Main->getCdp1864Pos(), wxSize(64*zoom*currentComputerConfiguration.cdp1864Configuration.xScale, 192*zoom), zoom, currentComputerConfiguration.cdp1864Configuration.xScale, currentComputerConfiguration.cdp1864Configuration.videoNumber, VIDEOXML1864, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.cdp1864Configuration.videoNumber] = cdp1864Pointer;
         if (!currentComputerConfiguration.cdp1864Configuration.colorLatch)
             if (currentComputerConfiguration.cdp1864Configuration.startRam != -1 && currentComputerConfiguration.cdp1864Configuration.endRam != -1)
@@ -7469,6 +8665,9 @@ void Computer::configureVideoExtensions()
         cdp1864Pointer->initPixie();
         cdp1864Pointer->setZoom(zoom);
         cdp1864Pointer->Show(true);
+
+        p_Main->setCdp1864Register(CDP1864_DISABLE, true, DO_NOT_SHOW_ANY_TRACE);
+        p_Main->setCdp1864Register(CDP1864_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
     }
     else
     {
@@ -7479,7 +8678,7 @@ void Computer::configureVideoExtensions()
     if (currentComputerConfiguration.studio4VideoConfiguration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.studio4VideoConfiguration.videoNumber);
-        st4VideoPointer = new PixieStudioIV(p_Main->getRunningComputerText(), p_Main->getSt4Pos(), wxSize(64*zoom*currentComputerConfiguration.studio4VideoConfiguration.xScale, 192*zoom), zoom, currentComputerConfiguration.studio4VideoConfiguration.xScale, currentComputerConfiguration.studio4VideoConfiguration.videoNumber, VIDEOSTUDIOIV, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        st4VideoPointer = new PixieStudioIV(p_Main->getRunningComputerText(), p_Main->getSt4Pos(), wxSize(64*zoom*currentComputerConfiguration.studio4VideoConfiguration.xScale, 192*zoom), zoom, currentComputerConfiguration.studio4VideoConfiguration.xScale, currentComputerConfiguration.studio4VideoConfiguration.videoNumber, VIDEOSTUDIOIV, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.studio4VideoConfiguration.videoNumber] = st4VideoPointer;
         if (currentComputerConfiguration.studio4VideoConfiguration.startRam != -1 && currentComputerConfiguration.studio4VideoConfiguration.endRam != -1)
             defineMemoryType(currentComputerConfiguration.studio4VideoConfiguration.startRam, currentComputerConfiguration.studio4VideoConfiguration.endRam, COLOURRAMST4);
@@ -7492,7 +8691,7 @@ void Computer::configureVideoExtensions()
     if (currentComputerConfiguration.vip2KVideoConfiguration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.vip2KVideoConfiguration.videoNumber);
-        vip2KVideoPointer = new PixieVip2K(p_Main->getRunningComputerText(), p_Main->getVip2KPos(), wxSize(64*zoom*currentComputerConfiguration.vip2KVideoConfiguration.xScale, 192*zoom), zoom, currentComputerConfiguration.vip2KVideoConfiguration.xScale, currentComputerConfiguration.vip2KVideoConfiguration.videoNumber, VIDEOVIP2K, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        vip2KVideoPointer = new PixieVip2K(p_Main->getRunningComputerText(), p_Main->getVip2KPos(), wxSize(64*zoom*currentComputerConfiguration.vip2KVideoConfiguration.xScale, 192*zoom), zoom, currentComputerConfiguration.vip2KVideoConfiguration.xScale, currentComputerConfiguration.vip2KVideoConfiguration.videoNumber, VIDEOVIP2K, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.vip2KVideoConfiguration.videoNumber] = vip2KVideoPointer;
         p_Computer->readIntelFile(currentComputerConfiguration.vip2KVideoConfiguration.sequencerDirectory + currentComputerConfiguration.vip2KVideoConfiguration.sequencerFile, &sequencerMemory, 2048);
         vip2KVideoPointer->configureVip2K(currentComputerConfiguration.vip2KVideoConfiguration);
@@ -7504,23 +8703,54 @@ void Computer::configureVideoExtensions()
     if (currentComputerConfiguration.fredVideoConfiguration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.fredVideoConfiguration.videoNumber);
-        fredVideoPointer = new PixieFred(p_Main->getRunningComputerText(), p_Main->getFredPos(), wxSize(192*zoom*currentComputerConfiguration.fredVideoConfiguration.xScale, 128*zoom), zoom, currentComputerConfiguration.fredVideoConfiguration.xScale, currentComputerConfiguration.fredVideoConfiguration.videoNumber, VIDEOFRED, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type);
+        fredVideoPointer = new PixieFred(p_Main->getRunningComputerText(), p_Main->getFredPos(), wxSize(192*zoom*currentComputerConfiguration.fredVideoConfiguration.xScale, 128*zoom), zoom, currentComputerConfiguration.fredVideoConfiguration.xScale, currentComputerConfiguration.fredVideoConfiguration.videoNumber, VIDEOFRED, currentComputerConfiguration.cdp1861Configuration, currentComputerConfiguration.cdp1862Configuration, currentComputerConfiguration.cdp1864Configuration, currentComputerConfiguration.bootstrapConfiguration.type, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.fredVideoConfiguration.videoNumber] = fredVideoPointer;
         fredVideoPointer->configureFredVideo(currentComputerConfiguration.fredVideoConfiguration);
         fredVideoPointer->initPixie();
         fredVideoPointer->setZoom(zoom);
         fredVideoPointer->Show(true);
     }
-    
+   
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+    {
+        double zoom = p_Main->getZoom(currentComputerConfiguration.scn2672Configuration.videoNumber);
+        scn2672Pointer = new Scn2672(p_Main->getRunningComputerText() + " - SCN2672", p_Main->getScn2672Pos(), wxSize(currentComputerConfiguration.scn2672Configuration.screenSize.x*currentComputerConfiguration.scn2672Configuration.charSize.x*zoom, currentComputerConfiguration.scn2672Configuration.screenSize.y*currentComputerConfiguration.scn2672Configuration.charSize.y*zoom), zoom, computerClockSpeed_, currentComputerConfiguration.scn2672Configuration, currentComputerConfiguration.crt8002Configuration);
+        scn2672Pointer->Move(p_Main->getScn2672Pos());
+        p_Video[currentComputerConfiguration.scn2672Configuration.videoNumber] = scn2672Pointer;
+        scn2672Pointer->configureScn2672();
+        scn2672Pointer->initScn2672();
+        scn2672Pointer->Show(true);
+    }
+
+    if (currentComputerConfiguration.crt8002Configuration.defined)
+    {
+        scn2672Pointer->configureCrt8002();
+    }
+  
     if (currentComputerConfiguration.mc6845Configuration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.mc6845Configuration.videoNumber);
         mc6845Pointer = new MC6845(p_Main->getRunningComputerText() + " - MC6845", p_Main->get6845Pos(), wxSize(currentComputerConfiguration.mc6845Configuration.screenSize.x*currentComputerConfiguration.mc6845Configuration.charSize.x*zoom, currentComputerConfiguration.mc6845Configuration.screenSize.y*(currentComputerConfiguration.mc6845Configuration.charSize.y+1)*zoom), zoom, computerClockSpeed_, currentComputerConfiguration.mc6845Configuration);
+        mc6845Pointer->Move(p_Main->get6845Pos());
         p_Video[currentComputerConfiguration.mc6845Configuration.videoNumber] = mc6845Pointer;
         mc6845Pointer->configure6845();
         mc6845Pointer->init6845();
         mc6845Pointer->Show(true);
-        currentComputerConfiguration.mc6845Configuration.defined = true;
+        mc6845Pointer->SendSizeEvent();
+    }
+
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+    {
+        double zoom = p_Main->getZoom(currentComputerConfiguration.hd44780Configuration.videoNumber);
+        int hd44780PixelW = currentComputerConfiguration.hd44780Configuration.screenSize.x * (currentComputerConfiguration.hd44780Configuration.charSize.x + 1);
+        int hd44780PixelH = currentComputerConfiguration.hd44780Configuration.screenSize.y * (currentComputerConfiguration.hd44780Configuration.charSize.y + 1);
+        hd44780Pointer = new HD44780(p_Main->getRunningComputerText() + " - HD44780", p_Main->getHd44780Pos(), wxSize(hd44780PixelW * zoom, hd44780PixelH * zoom), zoom, computerClockSpeed_, currentComputerConfiguration.hd44780Configuration);
+        hd44780Pointer->Move(p_Main->getHd44780Pos());
+        p_Video[currentComputerConfiguration.hd44780Configuration.videoNumber] = hd44780Pointer;
+        hd44780Pointer->configureHd44780();
+        hd44780Pointer->initHd44780();
+        hd44780Pointer->Show(true);
+        hd44780Pointer->SendSizeEvent();
     }
 
     if (currentComputerConfiguration.i8275Configuration.defined)
@@ -7570,7 +8800,7 @@ void Computer::configureV1870Extension()
     if (currentComputerConfiguration.vis1870Configuration.defined)
     {
         double zoom = p_Main->getZoom(currentComputerConfiguration.vis1870Configuration.videoNumber);
-        vis1870Pointer = new VIS1870(p_Main->getRunningComputerText() + " - VIS 1870", p_Main->getV1870Pos(), wxSize(240*zoom,216*zoom), zoom, computerClockSpeed_, currentComputerConfiguration.vis1870Configuration);
+        vis1870Pointer = new VIS1870(p_Main->getRunningComputerText() + " - VIS 1870", p_Main->getV1870Pos(), wxSize(240*zoom,216*zoom), zoom, computerClockSpeed_, currentComputerConfiguration.vis1870Configuration, currentComputerConfiguration.statusBarType);
         p_Video[currentComputerConfiguration.vis1870Configuration.videoNumber] = vis1870Pointer;
         
         bool loadRom = vis1870Pointer->configure1870();
@@ -7590,6 +8820,13 @@ void Computer::configureV1870Extension()
         defineMemoryType(0xf400, 0xf7ff, CRAM1870);
         defineMemoryType(0xf800, 0xffff, PRAM1870);
         vis1870Pointer->Show(true);
+        // The bar LEDs are laid out from the status-bar field width. Show() has
+        // not necessarily delivered the final size yet, so the init-time layout
+        // can use a different field width than the settled window. Queue the
+        // redraw for the GUI thread after Show() so every VIS1870 bar (COMX,
+        // DIAG and Cidelsa) is positioned against the final geometry.
+        if (currentComputerConfiguration.statusBarType != STATUSBAR_NONE)
+            EmmaCallAfter(vis1870Pointer, &VIS1870::reDrawBar);
         visRunning_ = true;
     }
 }
@@ -7745,9 +8982,6 @@ void Computer::configureDiskExtensions()
 
 void Computer::configurePrinterExtensions()
 {
-    wxString ioGroup;
-    wxString printBuffer;
-
     if (currentComputerConfiguration.basicPrinterConfiguration.defined)
     {
         p_Printer = new Printer();
@@ -7793,7 +9027,6 @@ void Computer::configurePrinterExtensions()
 
 void Computer::configureSoundExtensions()
 {
-    wxString ioGroup;
     wxString printBuffer;
 
     if (currentComputerConfiguration.soundConfiguration.type == SOUND_SUPER_VP550 || currentComputerConfiguration.soundConfiguration.type == SOUND_SUPER_VP551)
@@ -7814,11 +9047,17 @@ void Computer::configureSoundExtensions()
     }
 }
 
+void Computer::configurePecomNet()
+{
+    if (currentComputerConfiguration.pecomNetConfiguration.defined)
+    {
+        p_PecomNet = new PecomNet();
+        p_PecomNet->configure(currentComputerConfiguration.pecomNetConfiguration, computerClockSpeed_);
+    }
+}
+
 void Computer::configureTapeExtensions()
 {
-    wxString ioGroup;
-    wxString printBuffer;
-
     if (currentComputerConfiguration.swTapeConfiguration.defined)
     {
         p_Main->configureMessage(&currentComputerConfiguration.swTapeConfiguration.ioGroupVector, "Cassette");
@@ -7843,7 +9082,7 @@ void Computer::configureTapeExtensions()
             
             p_Main->message("");
 
-            p_Main->eventHwTapeStateChange(HW_TAPE_STATE_PLAY);
+            p_Main->guiHwTapeStateChange(HW_TAPE_STATE_PLAY);
         }
         else
         {
@@ -7864,8 +9103,6 @@ void Computer::configureTapeExtensions()
 
 void Computer::configureCdp1863()
 {
-    wxString printBuffer = "";
-
     p_Main->configureMessage(&currentComputerConfiguration.cdp1863Configuration.ioGroupVector, "CDP 1863");
     
     p_Computer->setOutType(&currentComputerConfiguration.cdp1863Configuration.ioGroupVector, currentComputerConfiguration.cdp1863Configuration.toneLatch, "tone latch");
@@ -7894,10 +9131,14 @@ void Computer::moveWindows()
         fredVideoPointer->Move(p_Main->getFredPos());
     if (currentComputerConfiguration.tmsConfiguration.defined)
         tmsPointer->Move(p_Main->getTmsPos());
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+        scn2672Pointer->Move(p_Main->getScn2672Pos());
     if (currentComputerConfiguration.mc6845Configuration.defined)
         mc6845Pointer->Move(p_Main->get6845Pos());
     if (currentComputerConfiguration.mc6847Configuration.defined)
         mc6847Pointer->Move(p_Main->get6847Pos());
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+        hd44780Pointer->Move(p_Main->getHd44780Pos());
     if (currentComputerConfiguration.i8275Configuration.defined)
         i8275Pointer->Move(p_Main->get8275Pos());
     if (currentComputerConfiguration.vis1870Configuration.defined)
@@ -7930,10 +9171,14 @@ void Computer::updateTitle(wxString Title)
         fredVideoPointer->SetTitle(p_Main->getRunningComputerText() +Title);
     if (currentComputerConfiguration.tmsConfiguration.defined)
         tmsPointer->SetTitle(p_Main->getRunningComputerText() + " - TMS 9918"+Title);
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+        scn2672Pointer->SetTitle(p_Main->getRunningComputerText() + " - SCN2672"+Title);
     if (currentComputerConfiguration.mc6845Configuration.defined)
         mc6845Pointer->SetTitle(p_Main->getRunningComputerText() + " - MC6845"+Title);
     if (currentComputerConfiguration.mc6847Configuration.defined)
         mc6847Pointer->SetTitle(p_Main->getRunningComputerText() + " - MC6847"+Title);
+    if (currentComputerConfiguration.hd44780Configuration.defined)
+        hd44780Pointer->SetTitle(p_Main->getRunningComputerText() + " - HD44780"+Title);
     if (currentComputerConfiguration.i8275Configuration.defined)
         i8275Pointer->SetTitle(p_Main->getRunningComputerText() + " - Intel 8275"+Title);
     if (currentComputerConfiguration.vis1870Configuration.defined)
@@ -7958,9 +9203,15 @@ void Computer::releaseButtonOnScreen1852(HexButton* buttonPointer, int WXUNUSED(
 
 void Computer::showCdp1851(int pioNumber, bool state)
 {
-    cdp1851InstancePointer[pioNumber]->Show(state);
-    if (state)
-        cdp1851InstancePointer[pioNumber]->refreshLeds();
+    // Only a window-connection CDP1851 owns a frame widget; the printer/none
+    // variants are built without a wxFrame base, so Show() would assert
+    // "invalid frame" on wxGTK (see debug_linux_sbc1802.md).
+    if (currentComputerConfiguration.cdp1851Configuration[pioNumber].connection == PIO_CONNECTION_WINDOW)
+    {
+        cdp1851InstancePointer[pioNumber]->Show(state);
+        if (state)
+            cdp1851InstancePointer[pioNumber]->refreshLeds();
+    }
 }
 
 void Computer::showCdp1852(int pioNumber, bool state)
@@ -8002,13 +9253,23 @@ void Computer::onReset()
 {
     if (currentComputerConfiguration.diagnosticBoardConfiguration.defined)
         if (currentComputerConfiguration.vis1870Configuration.defined)
-            p_Main->eventUpdateLedStatus(true, 5);
+            p_Main->guiUpdateLedStatus(true, 5);
     resetPressed_ = true;
 }
 
 void Computer::sleepComputer(long ms)
 {
     threadPointer->Sleep(ms);
+}
+
+Byte Computer::getTmsMemory(int address)
+{
+    return tmsPointer->getTmsMemory(address);
+}
+
+void Computer::setTmsMemory(int address, Byte value)
+{
+    tmsPointer->setTmsMemory(address, value);
 }
 
 Byte Computer::read8275CharRom(Word address)
@@ -8067,6 +9328,20 @@ Byte Computer::readSt4ColorDirect(Word addr)
 void Computer::writeSt4ColorDirect(Word addr, Byte value)
 {
     colorMemory1864_[addr] = value;
+}
+
+Byte Computer::readScn2672Ram(Word address)
+{
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+        return scn2672Pointer->readScn2672Ram(address);
+    else
+        return 0;
+}
+
+void Computer::writeScn2672Ram(Word address, Byte value)
+{
+    if (currentComputerConfiguration.scn2672Configuration.defined)
+        scn2672Pointer->writeScn2672Ram(address, value);
 }
 
 Byte Computer::read6845CharRom(Word address)
@@ -8175,6 +9450,10 @@ void Computer::setGreenLed(int status)
 
 void Computer::refreshPanel()
 {
+    for (int num=0; num<numberOfCdp1851Instances_; num++)
+        cdp1851InstancePointer[num]->refreshPanel();
+    for (int num=0; num<numberOfCdp1852Frames_; num++)
+        cdp1852FramePointer[num]->refreshPanel();
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
         panelPointer[frontPanel]->refreshPanel();
 }
@@ -8212,13 +9491,7 @@ void Computer::OnRtcTimer(wxTimerEvent&WXUNUSED(event))
 
     wxDateTime now = wxDateTime::Now();
     
-    writeRtc(0, now.GetSecond());
-    writeRtc(2, now.GetMinute());
-    writeRtc(4, now.GetHour());
-    writeRtc(6, now.GetWeekDay());
-    writeRtc(7, now.GetDay());
-    writeRtc(8, now.GetMonth()+1);
-    writeRtc(9, now.GetYear()-1972);
+    setRtcDs12887Time(now);
 
     rtcRam_[0xc] |= 0x10;
     p_Main->updateDebugMemory(0xa);
@@ -8246,7 +9519,7 @@ void Computer::cid1Bit8(bool set)
 void Computer::changeDiskName(int disk, wxString dirName, wxString fileName)
 {
     if (currentComputerConfiguration.fdcConfiguration.wd1770_defined || currentComputerConfiguration.fdcConfiguration.wd1793_defined)
-        setFdcDiskname(disk, dirName + fileName);
+        setFdcDiskname(disk+1, dirName + fileName);
     if (currentComputerConfiguration.tu58Configuration.defined && disk > 1)
         setTu58Diskname(disk-2, dirName + fileName);
     if (currentComputerConfiguration.ideConfiguration.defined && disk < 2)
@@ -8406,6 +9679,71 @@ void Computer::loadNvRam(size_t configNumber)
     delete[] buffer;
 }
 
+void Computer::savePagerNvRam()
+{
+    if (nvRamDisable_)
+        return;
+
+    if (currentComputerConfiguration.memoryMapperConfiguration.dumpFilename == "")
+        return;
+
+    wxString fullPath = currentComputerConfiguration.mainDir_ + currentComputerConfiguration.memoryMapperConfiguration.dumpFilename;
+
+    wxUint32 saveSize = pagerSize_;
+    if (!currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.empty())
+    {
+        Byte maxMask = 0;
+        for (std::vector<AddressOutput>::iterator i = currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.begin(); i != currentComputerConfiguration.memoryMapperConfiguration.addressOutputs.end(); ++i)
+        {
+            if (i->mask > maxMask)
+                maxMask = i->mask;
+        }
+        saveSize = (wxUint32)(maxMask + 1) * (currentComputerConfiguration.memoryMapperConfiguration.mask + 1);
+        if (saveSize > pagerSize_)
+            saveSize = pagerSize_;
+    }
+
+    wxFile outputFile;
+    if (wxFile::Exists(fullPath))
+        outputFile.Open(fullPath, wxFile::write);
+    else
+        outputFile.Create(fullPath);
+
+    Byte value;
+    for (wxUint32 i = 0; i < saveSize; i++)
+    {
+        value = pagerMemory_[i];
+        outputFile.Write(&value, 1);
+    }
+    outputFile.Close();
+}
+
+void Computer::loadPagerNvRam()
+{
+    if (nvRamDisable_)
+        return;
+
+    if (currentComputerConfiguration.memoryMapperConfiguration.dumpFilename == "")
+        return;
+
+    wxString fullPath = currentComputerConfiguration.mainDir_ + currentComputerConfiguration.memoryMapperConfiguration.dumpFilename;
+
+    wxFFile inFile;
+    if (wxFile::Exists(fullPath))
+    {
+        if (inFile.Open(fullPath, _("rb")))
+        {
+            size_t length = pagerSize_;
+            char* buffer = new char[length];
+            length = inFile.Read(buffer, length);
+            for (size_t i = 0; i < length; i++)
+                pagerMemory_[i] = (Byte)buffer[i];
+            delete[] buffer;
+            inFile.Close();
+        }
+    }
+}
+
 void Computer::checkComputerFunction()
 {
 //#if defined (__linux__)
@@ -8525,15 +9863,15 @@ void Computer::executeFunction(int function, Word additionalAddress)
             {
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_start_high, (currentComputerConfiguration.addressLocationConfiguration.code_start>>8)&0xff, false);
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_start_low, currentComputerConfiguration.addressLocationConfiguration.code_start&0xff, false);
-                p_Main->eventSaveStart(currentComputerConfiguration.addressLocationConfiguration.code_start);
-                p_Main->eventSetLocation(true);
+                p_Main->guiSaveStart(currentComputerConfiguration.addressLocationConfiguration.code_start);
+                p_Main->guiSetLocationState(true);
             }
             if (currentComputerConfiguration.addressLocationConfiguration.code_end_high != -1 && currentComputerConfiguration.addressLocationConfiguration.code_end_low != -1)
             {
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_end_high, (endSave_>>8)&0xff, false);
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_end_low, endSave_&0xff, false);
-                p_Main->eventSaveEnd(endSave_);
-                p_Main->eventSetLocation(true);
+                p_Main->guiSaveEnd(endSave_);
+                p_Main->guiSetLocationState(true);
             }
             p_Main->startCassetteSave(0);
         break;
@@ -8543,11 +9881,11 @@ void Computer::executeFunction(int function, Word additionalAddress)
             {
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_start_high, (currentComputerConfiguration.addressLocationConfiguration.code_start>>8)&0xff, false);
                 writeMem(currentComputerConfiguration.addressLocationConfiguration.code_start_low, currentComputerConfiguration.addressLocationConfiguration.code_start&0xff, false);
-                p_Main->eventSaveStart(currentComputerConfiguration.addressLocationConfiguration.code_start);
-                p_Main->eventSetLocation(true);
+                p_Main->guiSaveStart(currentComputerConfiguration.addressLocationConfiguration.code_start);
+                p_Main->guiSetLocationState(true);
             }
             p_Main->setSwName ("");
-            p_Main->eventUpdateTitle();
+            p_Main->guiUpdateTitle();
             p_Main->startCassetteLoad(0);
         break;
 
@@ -8567,7 +9905,7 @@ void Computer::executeFunction(int function, Word additionalAddress)
             if (!fAndMBasicRunning_)
             {
                 fAndMBasicRunning_ = true;
-                p_Main->eventSetFandMBasicGui();
+                p_Main->guiSetFandMBasicGui();
             }
         break;
             
@@ -8575,7 +9913,7 @@ void Computer::executeFunction(int function, Word additionalAddress)
             if (fAndMBasicRunning_)
             {
                 fAndMBasicRunning_ = false;
-                p_Main->eventSetFandMBasicGui();
+                p_Main->guiSetFandMBasicGui();
             }
         break;
             
@@ -8593,42 +9931,50 @@ void Computer::executeFunction(int function, Word additionalAddress)
         break;
 
         case INFO_START_XMODEM_SAVE:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalSave(TERM_XMODEM_SAVE);
         break;
 
         case INFO_START_XMODEM_LOAD:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalLoad(TERM_XMODEM_LOAD);
         break;
             
         case INFO_START_YMODEM_SAVE:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startYsTerminalSave(TERM_YMODEM_SAVE);
         break;
             
         case INFO_START_HEXMODEM_SAVE:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalSave(TERM_HEX);
         break;
 
         case INFO_START_HEXMODEM_LOAD:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalLoad(TERM_HEX);
         break;
             
         case INFO_START_BINMODEM_SAVE:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalSave(TERM_BIN);
         break;
 
         case INFO_START_BINMODEM_LOAD:
-            interruptRequestedCounter[INTERRUPT_TYPE_UART] = 2;
+            interruptStatus[INTERRUPT_TYPE_UART].requestedCounter = 2;
             p_Main->startAutoTerminalLoad(TERM_BIN);
         break;
             
         case INFO_STOP_MODEM:
             p_Main->stopAutoTerminal();
+        break;
+
+        case INFO_START_NET:
+            p_Main->startNet();
+        break;
+
+        case INFO_STOP_NET:
+            p_Main->stopNet();
         break;
 
         case INFO_CORRECT_CAPS:
@@ -8646,12 +9992,12 @@ void Computer::executeFunction(int function, Word additionalAddress)
             {
                 currentComputerConfiguration.videoTerminalConfiguration.hexModem_defined = false;
                 currentComputerConfiguration.videoTerminalConfiguration.xModem_defined = true;
-                p_Main->eventSetButtonLabel ("XmodemButtonXml", "XMODEM");
+                p_Main->guiSetButtonLabel ("XmodemButtonXml", "XMODEM");
             }
         break;
             
         case INFO_START_CHIP8:
-            chip8mainLoop_ = additionalAddress;
+            chip8mainLoop_[0] = additionalAddress; chip8mainLoopCount_ = 1;
             activateElfOsChip8();
         break;
 
@@ -8659,21 +10005,21 @@ void Computer::executeFunction(int function, Word additionalAddress)
             if (p_Main->getHwTapeState() == HW_TAPE_STATE_RW)
                 return;
             if (readMem(scratchpadRegister_[programCounter_]) == 0x7b)
-                p_Main->eventHwTapeStateChange(HW_TAPE_STATE_PLAY);
+                p_Main->guiHwTapeStateChange(HW_TAPE_STATE_PLAY);
         break;
             
         case INFO_CV_TAPE_FF:
             if (p_Main->getHwTapeState() == HW_TAPE_STATE_RW)
                 return;
             if (readMem(scratchpadRegister_[programCounter_]) == 0x7b)
-                p_Main->eventHwTapeStateChange(HW_TAPE_STATE_FF);
+                p_Main->guiHwTapeStateChange(HW_TAPE_STATE_FF);
         break;
             
         case INFO_CV_TAPE_REC:
             if (p_Main->getHwTapeState() == HW_TAPE_STATE_RW)
                 return;
             if (readMem(scratchpadRegister_[programCounter_]) == 0x7b)
-                p_Main->eventHwTapeStateChange(HW_TAPE_STATE_REC);
+                p_Main->guiHwTapeStateChange(HW_TAPE_STATE_REC);
         break;
 
         case INFO_FRED_TAPE_REC:
@@ -8790,13 +10136,13 @@ void Computer::executeFunction(int function, Word additionalAddress)
 
         case INFO_SET_PSEUDO_AM4KBAS2020:
             pseudoType_ = "AM4KBAS2020";
-            chip8mainLoop_ = additionalAddress;
+            chip8mainLoop_[0] = additionalAddress; chip8mainLoopCount_ = 1;
             p_Main->forcePseudoDefinition(pseudoType_, "am2020bas.syntax", "AM4KBAS 2020");
         break;
 
         case INFO_SET_PSEUDO_AM4KBAS1978:
             pseudoType_ = "AM4KBAS1978";
-            chip8mainLoop_ = additionalAddress;
+            chip8mainLoop_[0] = additionalAddress; chip8mainLoopCount_ = 1;
             p_Main->forcePseudoDefinition(pseudoType_, "am4kbas.syntax", "AM4KBAS 1978");
         break;
 
@@ -8869,6 +10215,25 @@ void Computer::ctrlvTextXml(wxString text)
 
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
         p_Computer->ctrlvText(text);
+
+    // 12.31: a video window (non-VT) takes the paste chord before the VT window sees it, so the SCN2671 keyboard
+    // paste has to be started here as well as from Vt100::charPressed().
+    ctrlvTextScn2671(text);
+}
+
+bool Computer::ctrlvTextScn2671(wxString text)
+{
+    // Returns true when an SCN2671 with a keyboard holding register took the paste (12.31).
+    // Instance pointers start after the CDP1854s (same indexing as the SCN2671 loops in ioGroup handling).
+    // No SCN2671 configured -> nothing to do; this is called for every paste, including SBC1802 without an SCN2671.
+    bool started = false;
+    for (int instance=numberOfCdp1854Instances_; instance<numberOfScn2671Instances_; instance++)
+    {
+        int config = instance - numberOfCdp1854Instances_;
+        if (config < (int) currentComputerConfiguration.scn2671Configuration.size() && currentComputerConfiguration.scn2671Configuration[config].khr.addressMode)
+            started = scn2671InstancePointer[instance]->startCtrlV(text) || started;
+    }
+    return started;
 }
 
 int Computer::getCtrlvChar()
@@ -8928,7 +10293,12 @@ bool Computer::isFAndMBasicRunning()
 void Computer::terminalSave(wxString fileName, int protocol)
 {
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
-        vtPointer->terminalSaveVt(fileName, protocol);
+    {
+        if (!currentComputerConfiguration.videoTerminalConfiguration.hexModem_cdp18s020)
+            vtPointer->terminalSaveVt(fileName, protocol);
+        else
+            vtPointer->terminalSaveCdp18s020Vt(fileName, protocol);
+    }
 }
 
 void Computer::terminalYsSave(wxString fileName, int protocol)
@@ -8937,10 +10307,15 @@ void Computer::terminalYsSave(wxString fileName, int protocol)
         vtPointer->terminalYsSaveVt(fileName, protocol);
 }
 
-void Computer::terminalLoad(wxString filePath, wxString fileName, int protocol)
+void Computer::terminalLoad(wxString fileName, int protocol)
 {
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
-        vtPointer->terminalLoadVt(filePath, protocol);
+    {
+        if (!currentComputerConfiguration.videoTerminalConfiguration.hexModem_cdp18s020)
+            vtPointer->terminalLoadVt(fileName, protocol);
+        else
+            vtPointer->terminalLoadCdp18s020Vt(fileName, protocol);
+    }
 }
 
 void Computer::terminalStop()
@@ -8992,6 +10367,32 @@ void Computer::saveRtc()
     outputFile.Close();
 }
 
+void Computer::resetRtcDs12887()
+{
+    for (int i = 0; i<128; i++)
+    {
+        rtcRam_[i] = 0;
+        p_Main->updateDebugMemory(i);
+    }
+    rtcRam_[0xa] = 0x20;
+    rtcRam_[0xb] = 0x6;
+    rtcRam_[0xc] = 0;
+    rtcRam_[0xd] = 0x80;
+
+    setRtcDs12887Time(wxDateTime::Now());
+}
+
+void Computer::setRtcDs12887Time(const wxDateTime& now)
+{
+    writeRtc(0, now.GetSecond());
+    writeRtc(2, now.GetMinute());
+    writeRtc(4, now.GetHour());
+    writeRtc(6, now.GetWeekDay());
+    writeRtc(7, now.GetDay());
+    writeRtc(8, now.GetMonth()+1);
+    writeRtc(9, now.GetYear()-1972);
+}
+
 void Computer::loadRtc()
 {
     currentComputerConfiguration = p_Main->getConfiguration();
@@ -9001,18 +10402,10 @@ void Computer::loadRtc()
 
     if (currentComputerConfiguration.clearRtc)
     {
-        for (int i = 0; i<128; i++)
-        {
-            rtcRam_[i] = 0;
-            p_Main->updateDebugMemory(i);
-        }
-        rtcRam_[0xa] = 0x20;
-        rtcRam_[0xb] = 0x6;
-        rtcRam_[0xc] = 0;
-        rtcRam_[0xd] = 0x80;
+        resetRtcDs12887();
         currentComputerConfiguration.clearRtc = false;
         p_Main->setConfiguration(currentComputerConfiguration);
-        p_Main->eventSetCheckBox("XmlClearRtc", false);
+        p_Main->guiSetCheckBox("XmlClearRtc", false);
         return;
     }
     
@@ -9033,6 +10426,8 @@ void Computer::loadRtc()
             inFile.Close();
         }
     }
+    else
+        resetRtcDs12887();
 }
 
 Byte Computer::readDirectRtc(Word address)
@@ -9058,7 +10453,7 @@ void Computer::setDosFileName()
     if (name[0] == 0 && name[1] == 0)
         return;
 
-    p_Main->eventSetSwName(name);
+    p_Main->guiSetSwName(name);
     p_Main->setPloadFileName(name + p_Main->getRunningComputerPloadExtension());
     if (mainMemory_[0xbc17] == 2)
     {
@@ -9067,10 +10462,10 @@ void Computer::setDosFileName()
         saveStart = mainMemory_[0xbc29] << 8;
         saveEnd = saveStart + (mainMemory_[0xbc25] << 8) + mainMemory_[0xbc26] - 4;
         saveExec = mainMemory_[0xbc29] << 8;
-        p_Main->eventSetLocation(true, saveStart, saveEnd, saveExec);
+        p_Main->guiSetLocation(true, saveStart, saveEnd, saveExec);
     }
     else
-        p_Main->eventSetLocation(false, 0, 0, 0);
+        p_Main->guiSetLocation(false, 0, 0, 0);
 }
 
 void Computer::setSelectedSlot(int slot)
@@ -9150,7 +10545,7 @@ void Computer::setBatchFileNumber(int number)
     batchFileNumber_ = number;
     batchInProgress_ = false;
         
-    p_Main->eventSetConvertState(false);
+    p_Main->guiSetConvertState(false);
 }
 
 void Computer::batchConvert()
@@ -9181,7 +10576,7 @@ void Computer::batchConvert()
 bool Computer::getBatchFile(wxString memAccessExtension)
 {
     wxString extension = "xxxxx";
-    wxString filename, path;
+    wxString filename;
     bool result = true;
     
     while (extension != memAccessExtension && batchFileNumber_ >= 0)
@@ -9196,7 +10591,7 @@ bool Computer::getBatchFile(wxString memAccessExtension)
     {
         result = false;
         p_Main->batchConvertStop();
-        p_Main->eventSetConvertState(true);
+        p_Main->guiSetConvertState(true);
     }
 
     return result;
@@ -9221,13 +10616,13 @@ void Computer::closeKeyFile()
 
 void Computer::resetV1870VideoModeEf()
 {
-    if (p_Computer->getFlipFlopQ() || (currentComputerConfiguration.videoTerminalConfiguration.reverseQ == 1))
+    if (p_Computer->getFlipFlopQ() || (currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].reverseQ == 1))
         currentComputerConfiguration.vis1870Configuration.useVideoModeEf = false;
 }
 
 void Computer::activateElfOsChip8()
 {
-    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, &chip8mainLoop_, &chip8register12bit_, &pseudoLoaded_);
+    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, chip8mainLoop_, &chip8mainLoopCount_, &chip8register12bit_, &pseudoProgramCounter_, &pseudoDataStack_, &pseudoLoaded_);
     
     Word address = scratchpadRegister_[0xA];
     
@@ -9250,7 +10645,7 @@ void Computer::fetchFileName(Word address, size_t length)
     fileName.Trim();
     
     reLoadKeyDefinition(fileName);
-    p_Main->eventSetSwName(fileName);
+    p_Main->guiSetSwName(fileName);
 }
 
 void Computer::startLoad(int tapeNumber, bool button)
@@ -9304,7 +10699,7 @@ void Computer::startLoad(int tapeNumber, bool button)
                     tapeActivated_ = p_Main->startCassetteLoad(tapeNumber);
                 
                 if (!tapeActivated_)
-                    p_Main->eventHwTapeStateChange(HW_TAPE_STATE_OFF);
+                    p_Main->guiHwTapeStateChange(HW_TAPE_STATE_OFF);
             }
         break;
             
@@ -9375,7 +10770,7 @@ void Computer::cassette(wxInt32 val)
         oldCassetteEf_ = cassetteEf_;
 
         if (ledTimeMs_ == 0)
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
         else
             updateTapeLed_ = true;
     }
@@ -9429,7 +10824,7 @@ void Computer::cassette(wxInt16 val)
         oldCassetteEf_ = cassetteEf_;
 
         if (ledTimeMs_ == 0)
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
         else
             updateTapeLed_ = true;
     }
@@ -9483,7 +10878,7 @@ void Computer::cassette(char val)
         oldCassetteEf_ = cassetteEf_;
 
         if (ledTimeMs_ == 0)
-            p_Main->eventUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
+            p_Main->guiUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
         else
             updateTapeLed_ = true;
     }
@@ -9533,7 +10928,7 @@ void Computer::realCassette(short val)
     lastTapeInputInt16_ = val;
 }
 
-void Computer::cassetteXmlHw(wxInt32 val, long size)
+void Computer::cassetteXmlHw(wxInt32 val)
 {
     if ((tapeRunSwitch_&1) != 1 && currentComputerConfiguration.hwTapeConfiguration.format != TAPE_FORMAT_CV)
         return;
@@ -9543,8 +10938,6 @@ void Computer::cassetteXmlHw(wxInt32 val, long size)
         tape_threshold = currentComputerConfiguration.hwTapeConfiguration.threshold24Bit;
     else
         tape_threshold = threshold24_;
-
-    stepCassetteCounter(size);
     
     if (!currentComputerConfiguration.hwTapeConfiguration.defined)
         return;
@@ -9634,9 +11027,9 @@ void Computer::cassetteXmlHw(wxInt32 val, long size)
                     tapeFormatFixed_ = true;
                     tapeFormat56_ = true;
     //                if (computerType_ == FRED1)
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
     //                else
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
                 }
                 if (tapeFormat56_)
                     cassette56();
@@ -9656,7 +11049,7 @@ void Computer::cassetteXmlHw(wxInt32 val, long size)
     lastSampleInt32_ = val;
 }
 
-void Computer::cassetteXmlHw(wxInt16 val, long size)
+void Computer::cassetteXmlHw(wxInt16 val)
 {
     if ((tapeRunSwitch_&1) != 1 && currentComputerConfiguration.hwTapeConfiguration.format != TAPE_FORMAT_CV)
         return;
@@ -9666,8 +11059,6 @@ void Computer::cassetteXmlHw(wxInt16 val, long size)
         tape_threshold = currentComputerConfiguration.hwTapeConfiguration.threshold16Bit;
     else
         tape_threshold = threshold16_;
-
-    stepCassetteCounter(size);
     
     if (!currentComputerConfiguration.hwTapeConfiguration.defined)
         return;
@@ -9757,9 +11148,9 @@ void Computer::cassetteXmlHw(wxInt16 val, long size)
                     tapeFormatFixed_ = true;
                     tapeFormat56_ = true;
     //                if (computerType_ == FRED1)
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
     //                else
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
                 }
                 if (tapeFormat56_)
                     cassette56();
@@ -9779,7 +11170,7 @@ void Computer::cassetteXmlHw(wxInt16 val, long size)
     lastSampleInt16_ = val;
 }
 
-void Computer::cassetteXmlHw(char val, long size)
+void Computer::cassetteXmlHw(char val)
 {
     if ((tapeRunSwitch_&1) != 1 && currentComputerConfiguration.hwTapeConfiguration.format != TAPE_FORMAT_CV)
         return;
@@ -9789,8 +11180,6 @@ void Computer::cassetteXmlHw(char val, long size)
         tape_threshold = currentComputerConfiguration.hwTapeConfiguration.threshold8Bit;
     else
         tape_threshold = threshold8_;
-        
-    stepCassetteCounter(size);
 
     if (!currentComputerConfiguration.hwTapeConfiguration.defined)
         return;
@@ -9880,9 +11269,9 @@ void Computer::cassetteXmlHw(char val, long size)
                     tapeFormatFixed_ = true;
                     tapeFormat56_ = true;
     //                if (computerType_ == FRED1)
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> 5.2/6.2 Tone");
     //                else
-    //                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
+    //                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> 5.2/6.2 Tone");
                 }
                 if (tapeFormat56_)
                     cassette56();
@@ -9961,7 +11350,7 @@ void Computer::stepCassetteCounter(long step)
                 tapeCounter_.Printf("%02d:%02d:%03d",min,sec,msec);
             break;
         }
-        p_Main->eventSetStaticTextValue("CasCounterXml", tapeCounter_);
+        p_Main->guiSetStaticTextValue("CasCounterXml", tapeCounter_);
     }
 
 }
@@ -10073,12 +11462,12 @@ void Computer::cassette56()
                 if (inpMode_ == INP_MODE_TAPE_DIRECT)
                 {
                     message.Printf("Polarity issue at %04X", scratchpadRegister_[0]);
-                    p_Main->eventShowTextMessage(message);
+                    p_Main->guiShowTextMessage(message);
                 }
                 if  (inpMode_ == INP_MODE_TAPE_PROGRAM)
                 {
                     message.Printf("Polarity issue");
-                    p_Main->eventShowTextMessage(message);
+                    p_Main->guiShowTextMessage(message);
                 }
 
                 if (inpMode_ == INP_MODE_TAPE_DIRECT)
@@ -10131,9 +11520,9 @@ void Computer::cassettePm()
             if (currentComputerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_AUTO)
             {
 //                if (computerType_ == FRED1)
-//                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> PM System");
+//                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1", "-> PM System");
 //                else
-//                    p_Main->eventSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> PM SYSTEM");
+//                    p_Main->guiSetStaticTextValue("CurrentTapeFormatTextFRED1_5", "-> PM SYSTEM");
             }
             tapeFormatFixed_ = true;
         }
@@ -10148,12 +11537,12 @@ void Computer::cassettePm()
                 if (inpMode_ == INP_MODE_TAPE_DIRECT)
                 {
                     message.Printf("Polarity issue at %04X", scratchpadRegister_[0]);
-                    p_Main->eventShowTextMessage(message);
+                    p_Main->guiShowTextMessage(message);
                 }
                 if  (inpMode_ == INP_MODE_TAPE_PROGRAM)
                 {
                     message.Printf("Polarity issue");
-                    p_Main->eventShowTextMessage(message);
+                    p_Main->guiShowTextMessage(message);
                 }
                 bitNumber_ = 0;
                 polarity_ = 0;
@@ -10210,7 +11599,7 @@ void Computer::finishStopTape(bool loadDelay)
         
         writeMem(currentComputerConfiguration.addressLocationConfiguration.code_end_high, (end>>8)&0xff, false);
         writeMem(currentComputerConfiguration.addressLocationConfiguration.code_end_low, end&0xff, false);
-        p_Main->eventSaveEnd(end);
+        p_Main->guiSaveEnd(end);
         resetPressed_ = true;
     }
     inpMode_ = INP_MODE_NONE;
@@ -10221,7 +11610,7 @@ void Computer::finishStopTape(bool loadDelay)
     cassetteEf_ = 0;
     if (loadDelay)
         tapeFinished_ = (currentComputerConfiguration.swTapeConfiguration.endDelay * sampleRate_) / 1000;
-    p_Main->eventUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
+    p_Main->guiUpdateVipIILedStatus(BAR_LED_TAPE, cassetteEf_ != 0);
 }
 
 void Computer::resetTape()
@@ -10238,12 +11627,12 @@ void Computer::resetTape()
 
     if (currentComputerConfiguration.hwTapeConfiguration.defined)
     {
-        p_Main->eventSetStaticTextValue("CasCounterXml", "00:00:000");
+        p_Main->guiSetStaticTextValue("CasCounterXml", "00:00:000");
 
         if (currentComputerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_CV)
         {
             p_Computer->stopTape();
-            p_Main->eventHwTapeStateChange(HW_TAPE_STATE_OFF);
+            p_Main->guiHwTapeStateChange(HW_TAPE_STATE_OFF);
             finishStopTape(false);
         }
     }
@@ -10371,6 +11760,27 @@ void Computer::showChip8Registers()
     }
 }
 
+void Computer::showPtcRegisters()
+{
+    // PTC pseudo variables are 16-bit, stored big-endian, consecutive from chip8baseVar_ (BASE)
+    // VA=BASE+0, VB=BASE+2, VC=BASE+4, VD=BASE+6, VE=BASE+8
+    int newValue;
+    wxString idReference, valueStr;
+
+    for (int i = 0; i < 5; i++)
+    {
+        Word addr = chip8baseVar_ + (i * 2);
+        newValue = (p_Computer->readMem(addr) << 8) | p_Computer->readMem(addr + 1);
+        if (newValue != chip8Register[0xA + i])
+        {
+            idReference.Printf("V%01X", 0xA + i);
+            valueStr.Printf("%04X", newValue & 0xFFFF);
+            p_Main->guiSetTextValue(idReference, valueStr);
+            chip8Register[0xA + i] = newValue;
+        }
+    }
+}
+
 void Computer::reDefineInKey(int inKey1, int inKey2)
 {
     inKey1_ = inKey1;
@@ -10488,6 +11898,31 @@ Byte  Computer::getTilHexFont(Word address, int segNumber)
         return address;
 }
 
+void Computer::multiTilAddressWrite(Byte value)
+{
+    multiTilShift_ = (multiTilShift_ >> 8) | ((unsigned int)value << 24);
+
+    if (++multiTilByteCount_ < 4)
+        return;
+
+    multiTilByteCount_ = 0;
+
+    Byte polarity = 0;
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle)
+        polarity = multiTilPolarity_;
+
+    for (int digit=0; digit<4; digit++)
+    {
+        // The first byte shifted in is the rightmost physical digit.
+        Byte displayValue = (Byte)((multiTilShift_ >> (digit * 8)) & 0xff) ^ polarity;
+        for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
+            panelPointer[frontPanel]->showMulti(3 - digit, displayValue);
+    }
+
+    if (currentComputerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle)
+        multiTilPolarity_ ^= 0xff;
+}
+
 bool Computer::serialDataOutput(int connection, Byte transmitterHoldingRegister, int uartNumber)
 {
     switch (connection)
@@ -10506,6 +11941,10 @@ bool Computer::serialDataOutput(int connection, Byte transmitterHoldingRegister,
         case UART_CONNECTION_VT100:
             if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
                 vtPointer->serialDataOutput(transmitterHoldingRegister);
+        break;
+
+        case UART_CONNECTION_LOOP_BACK:
+            p_Serial->serialDataOutput(transmitterHoldingRegister);
         break;
     }
     return false;
@@ -10527,6 +11966,9 @@ void Computer::sendSerialBreakComputer(int connection, bool fBreak)
 
         case UART_CONNECTION_VT100:
         break;
+
+        case UART_CONNECTION_LOOP_BACK:
+        break;
     }
 }
 
@@ -10537,9 +11979,12 @@ Byte Computer::readReceiverHoldingRegister(int uartNumber)
         return vtPointer->readReceiverHoldingRegister();
     else
         return 0;*/
-    if (cdp1854Vt100Connection_ == uartNumber)
+    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && currentComputerConfiguration.videoTerminalConfiguration.type != EXTERNAL_TERMINAL && uartVt100Connection_ == uartNumber)
+//    if (uartVt100Connection_ == uartNumber)
         return vtPointer->readReceiverHoldingRegister();
-    if (cdp1854Ut58Connection_ == uartNumber)
+    if (uartLoopBackConnection_ == uartNumber)
+        return p_Serial->readReceiverHoldingRegister();
+    if (uartUt58Connection_ == uartNumber)
     {
         TxToHost(returnValue, uartNumber);
         return returnValue;
@@ -10549,49 +11994,205 @@ Byte Computer::readReceiverHoldingRegister(int uartNumber)
 
 void Computer::setSendPacket(bool status)
 {
-    if (cdp1854Vt100Connection_ != -1)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->setSendPacket(status);
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ != -1)
+            cdp1854InstancePointer[uartVt100Connection_]->setSendPacket(status);
+    }
+    else
+    {
+        if (uartVt100Connection_ != -1)
+            scn2671InstancePointer[uartVt100Connection_]->setSendPacket(status);
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ != -1)
+            cdp1854InstancePointer[uartLoopBackConnection_]->setSendPacket(status);
+    }
+    else
+    {
+        if (uartLoopBackConnection_ != -1)
+            scn2671InstancePointer[uartLoopBackConnection_]->setSendPacket(status);
+    }
 }
 
 void Computer::setTerminalLoad(bool status)
 {
-    if (cdp1854Vt100Connection_ != -1)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->setTerminalLoad(status);
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ != -1)
+            cdp1854InstancePointer[uartVt100Connection_]->setTerminalLoad(status);
+    }
+    else
+    {
+        if (uartVt100Connection_ != -1)
+            scn2671InstancePointer[uartVt100Connection_]->setTerminalLoad(status);
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ != -1)
+            cdp1854InstancePointer[uartLoopBackConnection_]->setTerminalLoad(status);
+    }
+    else
+    {
+        if (uartLoopBackConnection_ != -1)
+            scn2671InstancePointer[uartLoopBackConnection_]->setTerminalLoad(status);
+    }
 }
 
 void Computer::setTerminalSave(bool status)
 {
-    if (cdp1854Vt100Connection_ != -1)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->setTerminalSave(status);
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ != -1)
+            cdp1854InstancePointer[uartVt100Connection_]->setTerminalSave(status);
+    }
+    else
+    {
+        if (uartVt100Connection_ != -1)
+            scn2671InstancePointer[uartVt100Connection_]->setTerminalSave(status);
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ != -1)
+            cdp1854InstancePointer[uartLoopBackConnection_]->setTerminalSave(status);
+    }
+    else
+    {
+        if (uartLoopBackConnection_ != -1)
+            scn2671InstancePointer[uartLoopBackConnection_]->setTerminalSave(status);
+    }
 }
 
 void Computer::dataAvailable(int uartNumber)
 {
-    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && uartNumber == 0)
+    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && currentComputerConfiguration.videoTerminalConfiguration.type != EXTERNAL_TERMINAL && uartNumber == 0)
         p_Vt100[uartNumber]->dataAvailable();
-    if (cdp1854Vt100Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->dataAvailable();
-    if (cdp1854Ut58Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Ut58Connection_]->dataAvailable();
+
+    if (uartNumber == -1)
+    {
+        if (p_Serial != NULL)
+            p_Serial->dataAvailable();
+        return;
+    }
+    
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ == uartNumber)
+            cdp1854InstancePointer[uartVt100Connection_]->dataAvailable();
+    }
+    else
+    {
+        if (uartVt100Connection_ == uartNumber)
+            scn2671InstancePointer[uartVt100Connection_]->dataAvailable();
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            cdp1854InstancePointer[uartLoopBackConnection_]->dataAvailable();
+    }
+    else
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            scn2671InstancePointer[uartLoopBackConnection_]->dataAvailable();
+    }
+    if (uartUt58Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartUt58Connection_ == uartNumber)
+            cdp1854InstancePointer[uartUt58Connection_]->dataAvailable();
+    }
+    else
+    {
+        if (uartUt58Connection_ == uartNumber)
+            scn2671InstancePointer[uartUt58Connection_]->dataAvailable();
+    }
 }
 
 void Computer::dataAvailable(Byte data, int uartNumber)
 {
-    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && uartNumber == 0)
+    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && currentComputerConfiguration.videoTerminalConfiguration.type != EXTERNAL_TERMINAL && uartNumber == 0)
         p_Vt100[uartNumber]->dataAvailable(data);
-    if (cdp1854Vt100Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->dataAvailable(data);
-    if (cdp1854Ut58Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Ut58Connection_]->dataAvailable(data);
+
+    if (uartNumber == -1)
+    {
+        if (p_Serial != NULL)
+            p_Serial->dataAvailable(data);
+        return;
+    }
+    
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ == uartNumber)
+            cdp1854InstancePointer[uartVt100Connection_]->dataAvailable(data);
+    }
+    else
+    {
+        if (uartVt100Connection_ == uartNumber)
+            scn2671InstancePointer[uartVt100Connection_]->dataAvailable(data);
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            cdp1854InstancePointer[uartLoopBackConnection_]->dataAvailable(data);
+    }
+    else
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            scn2671InstancePointer[uartLoopBackConnection_]->dataAvailable(data);
+    }
+    if (uartUt58Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartUt58Connection_ == uartNumber)
+            cdp1854InstancePointer[uartUt58Connection_]->dataAvailable(data);
+    }
+    else
+    {
+        if (uartUt58Connection_ == uartNumber)
+            scn2671InstancePointer[uartUt58Connection_]->dataAvailable(data);
+    }
 }
 
 void Computer::dataAvailableUart(bool data, int uartNumber)
 {
-    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && uartNumber == 0)
+    if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE && currentComputerConfiguration.videoTerminalConfiguration.type != EXTERNAL_TERMINAL && uartNumber == 0)
         p_Vt100[uartNumber]->dataAvailableUart(data);
-    if (cdp1854Vt100Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Vt100Connection_]->dataAvailableUart(data);
-    if (cdp1854Ut58Connection_ == uartNumber)
-        cdp1854InstancePointer[cdp1854Ut58Connection_]->dataAvailableUart(data);
+
+    if (uartNumber == -1)
+    {
+        if (p_Serial != NULL)
+            p_Serial->dataAvailableUart(data);
+        return;
+    }
+    
+    if (uartVt100Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartVt100Connection_ == uartNumber)
+            cdp1854InstancePointer[uartVt100Connection_]->dataAvailableUart(data);
+    }
+    else
+    {
+        if (uartVt100Connection_ == uartNumber)
+            scn2671InstancePointer[uartVt100Connection_]->dataAvailableUart(data);
+    }
+    if (uartLoopBackConnection_ < numberOfCdp1854Instances_)
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            cdp1854InstancePointer[uartLoopBackConnection_]->dataAvailableUart(data);
+    }
+    else
+    {
+        if (uartLoopBackConnection_ == uartNumber)
+            scn2671InstancePointer[uartLoopBackConnection_]->dataAvailableUart(data);
+    }
+    if (uartUt58Connection_ < numberOfCdp1854Instances_)
+    {
+        if (uartUt58Connection_ == uartNumber)
+            cdp1854InstancePointer[uartUt58Connection_]->dataAvailableUart(data);
+    }
+    else
+    {
+        if (uartUt58Connection_ == uartNumber)
+            scn2671InstancePointer[uartUt58Connection_]->dataAvailableUart(data);
+    }
 }
 

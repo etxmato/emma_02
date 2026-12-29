@@ -1,37 +1,59 @@
 
 <html>
-<title>Switch mnemonic</title>
+<title>Switch Mnemonic</title>
 <body>
-<h1>Switch mnemonic</h1>
+
+
+<h1>Switch Mnemonic</h1>
+
+
+<h2>Opcodes</h2>
+
 <p>
-There are a few 1802 op codes with multiple mnemonics:
-<br>33: <B>BDF</B>, BPZ or BGE
-<br>38: <B>NBR</B> or SKP
-<br>3B: <B>BNF</B>, BM, BL
-<br>76: <B>SHRC</B> or RSHR
-<br>7E: <B>SHLC</B> or RSHL
-<br>C8: <B>NLBR</B> or LSKP
+There are a few CDP1802 opcodes with multiple mnemonics:
 </p>
+<ul>
+<li><code>33</code>: <code>BDF</code>, <code>BPZ</code>, or <code>BGE</code></li>
+<li><code>38</code>: <code>NBR</code> or <code>SKP</code></li>
+<li><code>3B</code>: <code>BNF</code>, <code>BM</code>, or <code>BL</code></li>
+<li><code>76</code>: <code>SHRC</code> or <code>RSHR</code></li>
+<li><code>7E</code>: <code>SHLC</code> or <code>RSHL</code></li>
+<li><code>C8</code>: <code>NLBR</code> or <code>LSKP</code></li>
+</ul>
+
 <p>
-All variants will be accepted in the assembler and the variant used will be stored as a type. This can also be changed via the procedure described in section <a href="DirectMarking.htm">Changing Address Usage</a> and using marking 'Switch'. If code is executed without a type specified the mnemonics in bold will be used.
+All variants are accepted in the assembler. The variant used will be stored as the memory type. This can also be changed via the procedure described in the <a href="DirectMarking.htm">Memory Type Selection</a> section, using the <code>Switch</code> marking type. When no type is specified, the first mnemonic listed for each opcode will be used.
 </p>
+
+
+<h2>Example</h2>
+
 <p>
-For example, if type is set to Switch (yellow ellipse) and mark (highlighted in orange) is pressed on address hex 4700 in the following example:
+For example, if the type is set to <code>Switch</code> (1) and the <strong>Mark</strong> button (2) is pressed on address 0000 (hexadecimal) in the following example:
 </p>
+
 <p>
-<IMG SRC="images/assembler_switch_mark.png" BORDER="0">
+<img src="images/assembler_switch_mark.png" border="0" width="724" height="609">
 </p>
+<ul>
+<li>(1) <code>Switch</code> type selection</li>
+<li>(2) <strong>Mark</strong> button</li>
+</ul>
+
 <p>
 the code will change to:
 </p>
+
 <p>
-<IMG SRC="images/assembler_switch_mark_result.png" BORDER="0">
+<img src="images/assembler_switch_mark_result.png" border="0" width="724" height="609">
 </p>
+
 <p>
-Another mark press on address hex 4700 will change the code to:
+Press <strong>Mark</strong> again on address 0000 (hexadecimal) and the code will change to:
 </p>
+
 <p>
-<IMG SRC="images/assembler_switch_mark_result2.png" BORDER="0">
+<img src="images/assembler_switch_mark_result2.png" border="0" width="724" height="609">
 </p>
 </body>
 </html>

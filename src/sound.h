@@ -24,6 +24,7 @@
 #define ENVELOPE_SHAPE_UP_CONT_ALT 0xE
 #define ENVELOPE_SHAPE_UP_ZERO_2 0xF
 
+
 /* Structure for loaded sounds. */
 typedef struct sound_s
 {
@@ -38,14 +39,19 @@ public:
     Sound();
     ~Sound();
 
-    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, ComputerConfiguration computerConfiguration);
+    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfiguration);
 
+    void toneCoinOn();
+    void toneCoinOff();
     void setTonePeriod(int channel, int period, bool toneOn);
     void setToneFrequency(int channel, int frequency, bool toneOn);
     void setToneAmplitude(int channel, int amplitude, bool toneOn);
     void startTone(int channel, bool toneOn);
+    bool isToneOn(int channel) const { return toneOn_[channel]; }
     void startToneDecay(int channel, int startFrequency, int endFrequecny, int decay);
     void startQTone(int channel, bool toneOn);
+    void beepQOn(int channel, int frequency);
+    void beepQOff(int channel);
     
     void setNoisePeriod(int channel, int period);
     void setNoiseAmplitude(int channel, int amplitude);
@@ -64,12 +70,19 @@ public:
     void octaveSuper(int channel, int octave);
     void toneSuper();  
     void toneSuperOff();
-    void changeBeepFrequency(int frequency);
-    
+    void toneBeep(int frequency, bool status);
+    // Beep-off requested from the GUI thread: applied by the emulation thread, so that the tone-off of
+    // all channels lands at one soundTime_ with the Blip buffers quiescent.
+    void requestToneBeepOff() { beepOffPending_ = true; }
+    void applyPendingBeepOff();
+    void clearPendingBeepOff() { beepOffPending_ = false; }
+
     void soundCycle();
     void toneSoundCycle(int channel);
     void envelopeSoundCycle(int channel);
     void noiseSoundCycle(int channel, int noisePeriod);
+    void inputSoundCycle();
+    void inputSoundPulse(int clocks);
 
     void playSound();
     void playSoundBuffer();
@@ -105,7 +118,8 @@ public:
     void record_pause(bool status);
     void setPsaveSettings();
 
-    void setSoundType(int status) {activeSoundType_ = status;};
+    void setSoundType(int status);
+    void buildAmplitudeTables();
     bool getAudioInStatus() {return audioIn_;};
 
 protected:
@@ -136,11 +150,15 @@ protected:
     wxString tapeNumber_;
 
     int activeSoundType_;
+    bool amplitudeTablesBuilt_;
+    Byte audioLatchCoin_;
 
 private:
     ComputerConfiguration computerConfiguration_;
     short ploadSamples_[256];
     int amplitudeFactor[31];
+    int toneAmplitudeFactor[31];
+    int noiseAmplitudeFactor[31];
 
     Blip_Buffer *soundBufferPointerLeft;
     Blip_Buffer *soundBufferPointerRight;
@@ -149,6 +167,9 @@ private:
     Blip_Synth<blip_high_quality,30> *noiseSynthPointer[MAX_NUMBER_OF_NOISE_CHANNELS];
     Blip_Synth<blip_high_quality,30> *psaveSynthPointer[2];
     Blip_Synth<blip_high_quality,30> *tapeSynthPointer;
+    Blip_Synth<blip_high_quality,30> *inputSynthPointer[2];
+    int inputPulseCount_;
+    bool inputLevel_;
     Sync_Audio *audioPointer;
 
     WaveWriter *psaveWavePointer;
@@ -157,6 +178,7 @@ private:
     
     int soundTime_;
     float gain_;
+    volatile bool beepOffPending_;   // set by the GUI thread, cleared by the emulation thread in soundCycle()
 
     int tonePeriod_[MAX_NUMBER_OF_TONE_CHANNELS];
     int toneTime_[MAX_NUMBER_OF_TONE_CHANNELS];

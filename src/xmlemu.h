@@ -12,10 +12,14 @@
 #include "vt100.h"
 #include "serial.h"
 
+#include "ami_int_controller.h"
 #include "tms9918.h"
 #include "pixie.h"
 #include "mc6847.h"
 #include "mc6845.h"
+#include "hd44780.h"
+#include "scn2671.h"
+#include "scn2672.h"
 #include "i8275.h"
 #include "vis1870.h"
 #include "sn76430n.h"
@@ -26,6 +30,7 @@
 #include "keyblatch.h"
 #include "keybmatrix.h"
 #include "printer.h"
+#include "pecomnet.h"
 #include "keypad.h"
 #include "joycard.h"
 #include "usb.h"
@@ -37,6 +42,8 @@
 #include "cdp1877.h"
 #include "cdp1878.h"
 #include "cd4536b.h"
+#include "ct2425.h"
+#include "dip.h"
 #include "mm57109.h"
 #include "upd765.h"
 #include "ay-3-8912.h"
@@ -52,10 +59,10 @@ public:
     int mcrMemNumber;
 };
 
-class Computer : public wxFrame, public Cdp1802, public Fdc, public Ide, public Tu58, public Keyboard, public Keyb1871, public PortExt, public Ps2, public Ps2gpio, public Joycard, public Usbcard, public RtcCDP1879, public RtcDs12788, public Upd765
+class Computer : public wxFrame, public Cdp1802, public Fdc, public Ide, public Tu58, public Keyboard, public Keyb1871, public PortExt, public Ps2, public Ps2gpio, public Joycard, public Usbcard, public RtcCDP1879, public RtcDs12788, public RtcMM58174, public RtcM48t58, public Upd765
 {
 public:
-    Computer(const wxString& title, double clock, int tempo, ComputerConfiguration computerConfig);
+    Computer(const wxString& title, double clock, int tempo, const ComputerConfiguration& computerConfig);
     Computer() {};
     ~Computer();
 
@@ -78,12 +85,17 @@ public:
     void onSwitchButtonPress(wxCommandEvent& event);
     void onInButtonPress(bool switchButton);
     void onInButtonRelease();
+    void onAmButtonPress();
+    void onAmButtonRelease();
     void onHexKeyDown(int keycode);
     void onHexDown(int hex);
     void onHexKeyUp(int keycode);
     void onClearButton(wxCommandEvent&event);
     void onClearButton();
     void onClearSwitch();
+    void onClearSys00Button();
+    void onStSys00Button();
+    void onRsSys00Button();
 
     void configureComputer();
     void setPrinterEf();
@@ -91,20 +103,30 @@ public:
     void reDefineKeysA(int *, int *);
     void reDefineKeysB(int *, int *);
     void initComputer();
+    void createFrontPanels();
     void resetComputer();
     Byte ef(int flag);
     Byte in(Byte port, Word address);
-    Byte inDip();
+    Byte inConfiguration(const InputConfiguration& inConfiguration, Byte port, Word address);
     Byte getData(bool switchButton);
     void out(Byte port, Word address, Byte value);
+    void outConfiguration(const OutputConfiguration& outConfiguration, Byte port, Word address, Byte value);
     void cycle(int type);
     void cycleCd();
+    void cycleCt2425();
+    void answerCall(wxCommandEvent&event);
+    void answerCall();
+    void insertCoin(wxCommandEvent&event);
+    void insertCoin(Byte value);
     void cycleVP550();
     void cycleBitKeyPad();
     void cycleDma();
     void cycleInt();
     void picInterruptRequest(int type, bool state, int picNumber);
     void cycleLed();
+    void setCoinToneLatch(Byte value);
+    void setCdp1863ColorToneLatch(Byte value);
+    void setCdp1864ColorToneLatch(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
     void setClockRate(double clock);
     void printOutPecom(int q);
     void onXmlF4(bool forceStart);
@@ -114,6 +136,7 @@ public:
     void showData(Byte value);
     void showCycleData(Byte val);
     void showCycleAddress(Word val);
+    void forceLedUpdate();
     void setGoTimer();
     void setMode();
     void showState(int state);
@@ -157,6 +180,7 @@ public:
     void onNanoMonitor();
     void onLoadButton(wxCommandEvent&event);
     void onLoadButton(bool pushButton);
+    void onLoadSys00Button();
     void onClearResetButtonPress();
     void onClearButtonRelease();
     void onSingleStep(wxCommandEvent&event);
@@ -172,6 +196,27 @@ public:
     void updateCardReadStatus();
     void dataSwitch(int i);
     void inpSwitch(int input, int bit);
+
+    // System 00 manual test/programming panel (MN, R-Select, Bus-Select, 0-7 switches,
+    // R1/R0 byte select, and the WIN/WP/WR/WM write push buttons). All write handlers
+    // are gated behind MN; the bus shown on the O-7 lights is resolved by sys00BusValue().
+    void onMnButton();
+    void onRegSelButton(int i);
+    void onBusSelButton(int i);
+    void onSys00BitSwitch(int i);
+    void onSys00R1Button();
+    void onSys00R0Button();
+    void onWinSys00Button();
+    void onWpSys00Button();
+    void onWrSys00Button();
+    void onWmSys00Button();
+    void onRptSys00Button();
+    void onCmSys00Button();
+    void onPxSys00Button();
+    void showMnLed(int status);
+    void showNbLed(int status);
+    void showBusData();
+    Byte sys00BusValue();
     void efSwitch(int i);
 
     void onNumberKeyDown(int i);
@@ -185,10 +230,12 @@ public:
     void loadRomRam(size_t configNumber);
     void writeMemDataType(Word address, Byte type);
     Byte readMemDataType(Word address, uint64_t* executed);
-    Byte readMem(Word address);
-    void writeMem(Word address, Byte value, bool writeRom);
+    Byte readMem(Word address, bool dmaReadWrite = false);
     Byte readMemDebug(Word address, int function = 0);
+    int readMemIo(Word address, int function);
+    void writeMem(Word address, Byte value, bool writeRom, bool dmaReadWrite = false);
     void writeMemDebug(Word address, Byte value, bool writeRom);
+    void writeMemIo(Word address, Byte value, bool writeRom);
     void cpuInstruction();
     void resetPressed();
     void showDataLeds(Byte value);
@@ -199,6 +246,7 @@ public:
     void configureKeyboardExtensions();
     void configureDiskExtensions();
     void configurePrinterExtensions();
+    void configurePecomNet();
     void configureSoundExtensions();
     void configureTapeExtensions();
     void configureCdp1863();
@@ -215,8 +263,8 @@ public:
     void onReset();
     void sleepComputer(long ms);
 
-    Byte getTmsMemory(int address) {return tmsPointer->getTmsMemory(address);};
-    void setTmsMemory(int address, Byte value) {tmsPointer->setTmsMemory(address, value);};
+    Byte getTmsMemory(int address);
+    void setTmsMemory(int address, Byte value);
     Byte read8275CharRom(Word address);
     void write8275CharRom(Word address, Byte value);
     Byte read8275VideoRam(Word address);
@@ -227,6 +275,8 @@ public:
     void write1864ColorDirect(Word address, Byte value);
     Byte readSt4ColorDirect(Word address);
     void writeSt4ColorDirect(Word address, Byte value);
+    Byte readScn2672Ram(Word address);
+    void writeScn2672Ram(Word address, Byte value);
     Byte read6845CharRom(Word address);
     void write6845CharRom(Word address, Byte value);
     Byte read6847CharRom(Word address);
@@ -265,6 +315,8 @@ public:
     Byte getPcbMask();
     void saveNvRam();
     void loadNvRam(size_t configNumber);
+    void savePagerNvRam();
+    void loadPagerNvRam();
 
     void checkComputerFunction();
     void checkRegFunction(char trigger);
@@ -276,6 +328,7 @@ public:
     
     void ctrlvText(wxString text);
     void ctrlvTextXml(wxString text);
+    bool ctrlvTextScn2671(wxString text);
     int getCtrlvChar();
     int getCtrlvChar(bool increase);
     int getCtrlvCharTmc();
@@ -285,17 +338,21 @@ public:
     int getRunState() {return elfRunState_;};
     bool isComputerRunning();
     bool isFAndMBasicRunning();
+    void setCt2425ResetOnRun(bool status) {ct2425ResetOnRun_ = status;};
+    bool consumeCt2425ResetOnRun() {bool ct2425ResetOnRun = ct2425ResetOnRun_; ct2425ResetOnRun_ = false; return ct2425ResetOnRun;};
     wxString getRunningGame(){return runningGame_;};
 
     void terminalSave(wxString fileName, int protocol);
     void terminalYsSave(wxString fileName, int protocol);
-    void terminalLoad(wxString filePath, wxString fileName, int protocol);
+    void terminalLoad(wxString fileName, int protocol);
     void terminalStop();
     void setDivider(Byte value);
     void thrStatusVt100(bool data);
     void thrStatusSerial(bool data);
     void saveRtc();
     void loadRtc();
+    void resetRtcDs12887();
+    void setRtcDs12887Time(const wxDateTime& now);
     Byte readDirectRtc(Word address);
     void writeDirectRtc(Word address, Byte value);
     void setDosFileName();
@@ -324,9 +381,9 @@ public:
     void cassette(wxInt16 val);
     void cassette(char val);
     void realCassette(short val);
-    void cassetteXmlHw(wxInt32 val, long size);
-    void cassetteXmlHw(wxInt16 val, long size);
-    void cassetteXmlHw(char val, long size);
+    void cassetteXmlHw(wxInt32 val);
+    void cassetteXmlHw(wxInt16 val);
+    void cassetteXmlHw(char val);
     void stepCassetteCounter(long step);
     void cassetteCyberVision();
     void cassette56();
@@ -341,6 +398,7 @@ public:
     void setTempo(int tempo);
 
     int getGaugeValue() {return gaugeValue_;};
+    void setGaugeValue(int value) {gaugeValue_ = (short)value;};
     void resetGaugeValue() {gaugeValue_ = 0;};
     void setTapePolarity(Byte polarity) {tapePolarity_ = polarity;};
     void setConversionType(int convTypeWav, int convType) {conversionTypeWav_ = convTypeWav; conversionType_ = convType;};
@@ -359,9 +417,14 @@ public:
     void setEfKeyValue(int ef, Byte value);
     
     Word getChip8baseVar() {return chip8baseVar_;};
-    Word getChip8MainLoop() {return chip8mainLoop_;};
+    bool isChip8MainLoop(Word address) {for (size_t i=0; i<chip8mainLoopCount_; i++) if (chip8mainLoop_[i]==address) return true; return false;};
+    Word getChip8MainLoop() {return chip8mainLoopCount_>0 ? chip8mainLoop_[0] : 0;};
     wxString getPseudoType() {return pseudoType_;};
+    wxString getPseudoVariant() {return currentComputerConfiguration.debuggerConfiguration.pseudoVariant;};
+    Byte getPseudoProgramCounter() {return pseudoProgramCounter_;};
+    Byte getPseudoDataStack() {return pseudoDataStack_;};
     void showChip8Registers();
+    void showPtcRegisters();
 
     void reDefineInKey(int inKey1, int inKey2);
     int getInKey1() {return inKey1_;};
@@ -374,6 +437,7 @@ public:
     
     void switchBootStrap();
     Byte getTilHexFont(Word address, int segNumber);
+    void multiTilAddressWrite(Byte value);
 
     void setThumbSwitch(Byte value) {thumbSwitchValue_ = value;};
     bool serialDataOutput(int connection, Byte transmitterHoldingRegister, int uartNumber);
@@ -398,8 +462,13 @@ private:
 
     vector<Cdp1854Instance *> cdp1854InstancePointer;
     int numberOfCdp1854Instances_;
-    int cdp1854Vt100Connection_;
-    int cdp1854Ut58Connection_;
+    
+    vector<Scn2671Instance *> scn2671InstancePointer;
+    int numberOfScn2671Instances_;
+    
+    int uartVt100Connection_;
+    int uartLoopBackConnection_;
+    int uartUt58Connection_;
 
     Cdp1855Instance *cdp1855InstancePointer;
     Mm57109Instance *mm57109InstancePointer;
@@ -408,6 +477,8 @@ private:
 
     vector<Cdp1877Instance *> cdp1877InstancePointer;
     int numberOfCdp1877Instances_;
+
+    AmiIntController *amiIntControllerPointer;
 
     vector<Cdp1878Instance *> cdp1878InstancePointer;
     int numberOfCdp1878Instances_;
@@ -418,18 +489,10 @@ private:
     vector<Cd4536b *> cd4536bPointer;
     int numberOfCd4536b_;
 
-    Tms9918 *tmsPointer;
+    vector<DipInstance *> dipPointer;
+    int numberOfDipInstances_;
+    
     SN76430N *sn76430nPointer;
-    Pixie *coinPointer;
-    Pixie *pixiePointer;
-    Pixie *cdp1864Pointer;
-    PixieStudioIV *st4VideoPointer;
-    PixieVip2K *vip2KVideoPointer;
-    PixieFred *fredVideoPointer;
-    MC6845 *mc6845Pointer;
-    mc6847 *mc6847Pointer;
-    i8275 *i8275Pointer;
-    VIS1870 *vis1870Pointer;
     BitKeypad *bitkeypadPointer[MAX_BITKEYPADS];
     CvKeypad *cvkeypadPointer;
     EtiKeypad *etikeypadPointer;
@@ -465,7 +528,20 @@ private:
     bool mpButtonState[4];
     bool mpSuperButtonActive_;
     bool nvRamDisable_;
+    bool configured_;
     int loadButtonState_;
+    bool sys00DirectLoad_;
+    bool sys00NybbleValid_;
+    Byte sys00Nybble_;
+    Byte sys00LoadByte_;           // last byte DMA'd by the direct load (shown on O-7 in LOAD mode)
+    // System 00 manual test/programming panel state (gated behind MN).
+    bool sys00Mn_;
+    Byte sys00BitSwitches_;      // the eight 0-7 bus-set toggle switches
+    Byte sys00RegSel_;           // R-Select bitmask (register 0-F)
+    Byte sys00BusSel_;           // Bus-Select bitmask (position 0-7)
+    bool sys00R1_;               // R1 byte-select (high byte of R(regSel))
+    bool sys00R0_;               // R0 byte-select (low byte of R(regSel))
+    bool mnLedPointerDefined_;
     Byte inbuttonEfState_;
     Byte hexEfState_;
     char nextNybble_;
@@ -489,6 +565,7 @@ private:
     int keyDefGameHexB_[5];
     
     bool inPressed_;
+    bool amPressed_;
     int dataSwitchState_[8];
     int efSwitchState_[4];
 
@@ -497,9 +574,7 @@ private:
     Byte lastMode_;
     bool monitor_;
     int nanoMonitor_;
-    
-    Byte vismacRegisterLatch_;
-    
+        
     bool thermalPrinting_;
     Byte thermalEF_;
 
@@ -510,10 +585,10 @@ private:
 
     int dmaCounter_;
     int intCounter_;
-
+    int switchInt_;
+    
     wxDateTime systemTime_;
     wxDateTime xmlComputerTime_;
-    int day_, month_, year_;
     bool nvramWriteProtected_;
     
     vector<NvramDetails> nvramDetails;
@@ -527,6 +602,13 @@ private:
 
     int multiTilCycleValue_;
     int multiTilCycleSize_;
+
+    unsigned int multiTilShift_;
+    int multiTilByteCount_;
+    Byte multiTilPolarity_;
+
+    int multiSegWait_;
+    int segLowByte_;
 
     int soundTempoCycleValue_;
     int soundTempoCycleSize_;
@@ -547,6 +629,7 @@ private:
     int printerStatus_;
     int printBit_;
     int printValue_;
+    bool pecomNetQ_;
 
     bool ramGroupAtV1870_;
     bool visRunning_;
@@ -623,13 +706,17 @@ private:
     int addressLatchCounter_;
 
     bool fAndMBasicRunning_;
+    bool ct2425ResetOnRun_;
     
     Byte efKeyValue[5];
     Word chip8baseVar_;
-    Word chip8mainLoop_;
+    Word chip8mainLoop_[8];
+    size_t chip8mainLoopCount_;
     int chip8Register[16];
     bool chip8register12bit_;
     wxString pseudoType_;
+    Byte pseudoProgramCounter_;
+    Byte pseudoDataStack_;
 
     wxString ctrlvTextStr_;
     size_t ctrlvTextCharNum_;
@@ -642,6 +729,10 @@ private:
     bool dataIoSwitchBus_;
     Byte lastIo_;
 
+    int secondLastReadAddress_;
+    int lastReadAddress_;
+    int lastWriteAddress_;
+    
     DECLARE_EVENT_TABLE()
 };
 

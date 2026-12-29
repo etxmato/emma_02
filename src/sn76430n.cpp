@@ -55,6 +55,7 @@ SN76430N::SN76430N(const wxString& title, const wxPoint& pos, const wxSize& size
     clock_ = clock;
     videoClock_ = videoClock;
     videoType_ = VIDEOXMLSN76430N;
+    sn76430NConfiguration_ = sn76430NConfiguration;
     videoNumber_ = sn76430NConfiguration.videoNumber;
  
     colourIndex_ = COL_SN76430N_WHITE;
@@ -64,10 +65,7 @@ SN76430N::SN76430N(const wxString& title, const wxPoint& pos, const wxSize& size
 
     videoWidth_ = 128;
     videoHeight_ = 96;
-    
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
-    
+        
 #ifndef __WXMAC__
     SetIcon(wxICON(app_icon));
 #endif
@@ -75,44 +73,27 @@ SN76430N::SN76430N(const wxString& title, const wxPoint& pos, const wxSize& size
     offsetX_ = 0;
     offsetY_ = 0;
         
-
-    videoScreenPointer = new VideoScreen(this, wxSize(videoWidth_, videoHeight_), zoom, videoNumber_);
+    videoScreenPointer = new VideoScreen(this, wxSize(videoWidth_, videoHeight_), zoom, sn76430NConfiguration_.videoNumber);
     
     setCycle();
     defineColours();
 
-    screenCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
-    
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
     this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
     this->SetBackgroundColour(COL_SN76430N_BLACK);
-    characterListPointer = NULL;
 }
 
 SN76430N::~SN76430N()
 {
-    CharacterList *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
     delete videoScreenPointer;
     delete screenCopyPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updateCharacter_)
-    {
-        while(characterListPointer != NULL)
-        {
-            temp = characterListPointer;
-            characterListPointer = temp->nextCharacter;
-            delete temp;
-        }
-    }
 }
 
 void SN76430N::focus()
@@ -136,7 +117,6 @@ void SN76430N::init()
     reBlit_ = false;
     newBackGround_ = false;
     extraBackGround_ = false;
-    updateCharacter_ = false;
 }
 
 void SN76430N::cycle()
@@ -145,13 +125,12 @@ void SN76430N::cycle()
     if (cycleValue_ == 0)
     {
         cycleValue_ = cycleSize_;
-        copyScreen();
         videoSyncCount_++;
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Vertical Sync SN76430N");
         if (changeScreenSize_)
-        {
             changeScreenSize();
-            changeScreenSize_ = false;
-        }
+        copyScreen();
     }
 }
 
@@ -162,67 +141,9 @@ void SN76430N::writeRam(Word address, Byte value)
     drawCharacter(x, y, value);
 }
 
-void SN76430N::copyScreen()
+wxColour SN76430N::copyScreenBackgroundColour()
 {
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reCycle_)
-        setCycle();
-
-    if (reDraw_)
-        drawScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[COL_SN76430N_BLACK]);
-
-    CharacterList *temp;
-
-    if (reBlit_ || reDraw_)
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updateCharacter_)
-        {
-            updateCharacter_ = false;
-            while(characterListPointer != NULL)
-            {
-                temp = characterListPointer;
-                characterListPointer = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-#endif
+    return colour_[COL_SN76430N_BLACK];
 }
 
 void SN76430N::drawScreen()
@@ -230,7 +151,7 @@ void SN76430N::drawScreen()
     setColour(COL_SN76430N_BLACK);
     drawRectangle(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
 
-    for (Word address=0x800; address<=0xfff; address++)
+    for (Word address=sn76430NConfiguration_.startRam; address<=sn76430NConfiguration_.endRam; address++)
     {
         int x = (address & 0x3f)*2;
         int y = ((address & 0x7c0) >> 6)*3;
@@ -289,7 +210,7 @@ void SN76430N::setFullScreen(bool fullScreenSet)
 void SN76430N::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, sn76430NConfiguration_.videoNumber);
 }
 
 void SN76430N::reBlit(wxDC &dc)
@@ -297,7 +218,10 @@ void SN76430N::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
 
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
 
     if (extraBackGround_ && newBackGround_)
     {

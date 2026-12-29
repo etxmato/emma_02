@@ -17,7 +17,7 @@
     </system>
     
     <splash>
-        <dialog>TINY_VT</dialog>
+        <text>To start TINY BASIC:&#xD;- Wait a few seconds to allow start-up&#xD;- Press 'return' twice</text>
     </splash>
 
     <frontpanel init="off">
@@ -46,6 +46,11 @@
             <value>1</value>
             <function>datatil</function>
             <pos>398, 180</pos>
+        </item>
+        <item>
+            <type>led</type>
+            <function>qled</function>
+            <pos>440, 192</pos>
         </item>
         <item>
             <type>push</type>
@@ -226,11 +231,11 @@
         <font>vt100.bin</font>
         <out>7</out>
         <ef>4</ef>
-        <q></q>
+        <q pol="rev"></q>
         <caps />
         <baud type="receive">300</baud>
         <baud type="transmit">300</baud>
-        <border>0x0</border>
+        <border>5x5</border>
         <color type="fore">0, 255, 0</color>
         <color type="back">0, 0x40, 0</color>
         <color type="high">0, 0xff, 0</color>

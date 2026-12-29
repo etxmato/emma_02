@@ -13,7 +13,7 @@ class Vt100 : public Video
 {
 public:
 
-    Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, ComputerConfiguration computerConfig, int uartNumber);
+    Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, const ComputerConfiguration& computerConfig, int uartNumber);
     ~Vt100();
 
     void configure(VideoTerminalConfiguration videoTerminalConfiguration, AddressLocationConfiguration addressLocationConfiguration, wxString saveCommand);
@@ -42,7 +42,6 @@ public:
     void switchQ(int value);
     void setClock(double clock);
     void setCycle();
-    void copyScreen();
     int Parity(int value); 
     void ScrollUp(); 
     void ScrollDown(); 
@@ -115,6 +114,9 @@ public:
     void bell();
     void click();
 
+    void eventRefreshScreen();
+    wxColour copyScreenBackgroundColour();
+
     Byte getVtMemory(int address) {return videoRam_[address / charactersPerRow_][address % charactersPerRow_];};
     void setVtMemory(int address, Byte value) {videoRam_[address / charactersPerRow_][address % charactersPerRow_] = value;reDraw_ = true;};
     void activateMainWindow();
@@ -123,7 +125,6 @@ public:
 private:
     ComputerConfiguration currentComputerConfiguration;
 
-    CharacterList *characterListPointer;
     wxString line_;
     wxString terminalLine_;
     wxTextFile logFile_;
@@ -136,8 +137,6 @@ private:
     unsigned char redBack_;
     unsigned char greenBack_;
     unsigned char blueBack_;
-    
-    wxMemoryDC dcScroll;
 
     int cycleValue_;
     int cycleSize_;
@@ -145,9 +144,10 @@ private:
     int cycleSizeBell_;
     int cycleClick_;
     int cycleSizeClick_;
+    // Set by the GUI thread in click(), consumed by the emulation thread in cycleVt()
+    volatile bool clickPending_;
 
     bool stretchDot_;
-    bool updateCharacter_;
     bool graphicsMode_;
     bool scsMode_;
     Byte g0mode_;
@@ -216,7 +216,6 @@ private:
     bool blink_;
     bool reverse_;
     bool blinkOn_;
-    bool reBlink_;
 
     Byte charRom_[4096];
     Byte vt100Ef_;

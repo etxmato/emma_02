@@ -31,6 +31,8 @@
     #include "wx/wx.h"
 #endif
 
+#include "wx/graphics.h"
+
 #if defined(__linux__)
 #include "app_icon.xpm"
 #endif
@@ -111,21 +113,6 @@ mc6847::mc6847(const wxString& title, const wxPoint& pos, const wxSize& size, do
     else
         ext_ = 0;
 
-    if (mc6847Configuration.forceHighGm2)
-        gm2_ = 1;
-    else
-        gm2_ = 0;
-
-    if (mc6847Configuration.forceHighGm1)
-        gm1_ = 1;
-    else
-        gm1_ = 0;
-
-    if (mc6847Configuration.forceHighGm0)
-        gm0_ = 1;
-    else
-        gm0_ = 0;
-
     if (mc6847Configuration.forceHighCss)
         css_ = 1;
     else
@@ -136,6 +123,16 @@ mc6847::mc6847(const wxString& title, const wxPoint& pos, const wxSize& size, do
     else
         inv_ = 0;
 
+    graphicMode_ = 0;
+    if (mc6847Configuration.forceHighGm2)
+        graphicMode_ = 4;
+
+    if (mc6847Configuration.forceHighGm1)
+        graphicMode_ |= 2;
+
+    if (mc6847Configuration.forceHighGm0)
+        graphicMode_ |= 1;
+
     setGraphicMode();
 
     offsetX_ = 0;
@@ -143,15 +140,13 @@ mc6847::mc6847(const wxString& title, const wxPoint& pos, const wxSize& size, do
     reDraw_ = true;
     reBlit_ = false;
     newBackGround_ = false;
-    updateCharacter_ = 0;
 
-    screenCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
 
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
     videoScreenPointer = new VideoScreen(this, size, zoom, videoNumber_);
 
@@ -163,10 +158,6 @@ mc6847::mc6847(const wxString& title, const wxPoint& pos, const wxSize& size, do
     cycleValue_ = cycleSize_;
     zoom_ = zoom;
 
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
-
-    characterListPointer6847 = NULL;
     outLatch_ = 0;
 
     this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
@@ -174,23 +165,9 @@ mc6847::mc6847(const wxString& title, const wxPoint& pos, const wxSize& size, do
 
 mc6847::~mc6847()
 {
-    CharacterList6847 *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
     delete screenCopyPointer;
     delete videoScreenPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updateCharacter_ > 0)
-    {
-        while(characterListPointer6847 != NULL)
-        {
-            temp = characterListPointer6847;
-            characterListPointer6847 = temp->nextCharacter;
-            delete temp;
-        }
-    }
 }
 
 void mc6847::drawScreen()
@@ -210,9 +187,9 @@ void mc6847::configure()
     cssBit_ = 16;
     asBit_ = 16;
     agBit_ = 16;
-    gm0Bit_ = 16;
-    gm1Bit_ = 16;
-    gm2Bit_ = 16;
+    gmBit[0] = 16;
+    gmBit[1] = 16;
+    gmBit[2] = 16;
     
     setMCBit(15, mc6847Configuration_.b7);
     setMCBit(14, mc6847Configuration_.b6);
@@ -240,13 +217,29 @@ void mc6847::configure()
     p_Computer->setCycleType(CYCLE_TYPE_VIDEO_MC6847, MC6847_CYCLE);
 }
 
+bool mc6847::ioGroup6847(int ioGroup)
+{
+    bool groupFound = false;
+    
+    if (mc6847Configuration_.ioGroupVector.size() == 0)
+        groupFound = true;
+    else
+    {
+        for (std::vector<int>::iterator ioGroupIterator = mc6847Configuration_.ioGroupVector.begin (); ioGroupIterator != mc6847Configuration_.ioGroupVector.end (); ++ioGroupIterator)
+        {
+            if (*ioGroupIterator == ioGroup)
+                groupFound = true;
+        }
+    }
+    return groupFound;
+}
+
 void mc6847::init6847()
 {
     cycleValue_ = cycleSize_;
     reDraw_ = true;
     reBlit_ = false;
     newBackGround_ = false;
-    updateCharacter_ = 0;
 }
 
 void mc6847::setMCBit(int bit, int selection)
@@ -274,56 +267,110 @@ void mc6847::setMCBit(int bit, int selection)
         break;
 
         case MC_GM0:
-            gm0Bit_ = bit;
+            gmBit[0] = bit;
         break;
 
         case MC_GM1:
-            gm1Bit_ = bit;
+            gmBit[1] = bit;
         break;
 
         case MC_GM2:
-            gm2Bit_ = bit;
+            gmBit[2] = bit;
         break;
     }
 }
 
-void mc6847::outMc6847(Byte v)
+void mc6847::outMc6847(Byte v, int showTrace)
 {
-    int newMode, value;
+    showTrace = p_Main->setMc6847Register(MC6847_VIDEO_MODE, v, showTrace);
+    int value, dummyBitshift;
 
     value = v * 256;
 
-    if (agBit_ != 16)
-    {
-        newMode = (((value >> agBit_) & 1) == 1);
-        if (newMode != ag_)
-            reDraw_ = true;
-        ag_ = newMode;
-    }
-
-    if (invBit_ != 16)
-        inv_ = (value >> invBit_) & 1;
-    if (extBit_ != 16)
-        ext_ = (value >> extBit_) & 1;
-    if (cssBit_ != 16)
-        css_ = (value >> cssBit_) & 1;
-    if (asBit_ != 16)
-        as_ = (value >> asBit_) & 1;
-    if (gm0Bit_ != 16)
-        gm0_ = (value >> gm0Bit_) & 1;
-    if (gm1Bit_ != 16)
-        gm1_ = (value >> gm1Bit_) & 1;
-    if (gm2Bit_ != 16)
-        gm2_ = (value >> gm2Bit_) & 1;
-
-    newMode = gm0_ + (gm1_ << 1) + (gm2_ << 2);
-    if (newMode != graphicMode_)
-        reDraw_ = true;
-    graphicMode_ = newMode;
-
-    setGraphicMode();
+    showTrace = agBit((value >> agBit_) & 1, &dummyBitshift, showTrace);
+    showTrace = invBit((value >> invBit_) & 1, &dummyBitshift , showTrace);
+    showTrace = extBit((value >> extBit_) & 1, &dummyBitshift, showTrace);
+    showTrace = cssBit((value >> cssBit_) & 1, &dummyBitshift, showTrace);
+    showTrace = asBit((value >> asBit_) & 1, &dummyBitshift, showTrace);
+    gmBits(((value >> gmBit[0]) & 1) + (((value >> gmBit[1]) & 1) << 1) + (((value >> gmBit[2]) & 1) << 2), showTrace);
 
     outLatch_ = value & 0xf00;
+}
+
+int mc6847::invBit(int value, int *bitshift, int showTrace)
+{
+    *bitshift = invBit_;
+    
+    if (invBit_ == 16)
+        return showTrace;
+
+    if (value != invBit_)
+        reDraw_ = true;
+
+    inv_ = value;
+    return p_Main->setMc6847RegisterNibble(MC6847_VIDEO_INV, inv_, showTrace);
+}
+
+int mc6847::extBit(int value, int *bitshift, int showTrace)
+{
+    *bitshift = extBit_;
+    
+    if (extBit_ == 16)
+        return showTrace;
+
+    ext_ = value;
+    return p_Main->setMc6847RegisterNibble(MC6847_VIDEO_EXT, ext_, showTrace);
+}
+
+int mc6847::cssBit(int value, int *bitshift, int showTrace)
+{
+    *bitshift = cssBit_;
+
+    if (cssBit_ == 16)
+        return showTrace;
+
+    css_ = value;
+    return p_Main->setMc6847RegisterNibble(MC6847_VIDEO_CSS, css_, showTrace);
+}
+
+int mc6847::asBit(int value, int *bitshift, int showTrace)
+{
+    *bitshift = asBit_;
+
+    if (asBit_ == 16)
+        return showTrace;
+
+    as_ = value;
+    return p_Main->setMc6847RegisterNibble(MC6847_VIDEO_AS, as_, showTrace);
+}
+
+int mc6847::agBit(int value, int *bitshift, int showTrace)
+{
+    *bitshift = agBit_;
+
+    if (agBit_ == 16)
+        return showTrace;
+    
+    if (value != ag_)
+        reDraw_ = true;
+    
+    ag_ = value;
+    return p_Main->setMc6847RegisterNibble(MC6847_VIDEO_AG, ag_, showTrace);
+}
+
+void mc6847::gmBits(Byte value, int showTrace)
+{
+    if (gmBit[0] == 16 && gmBit[1] == 16 && gmBit[2] == 16)
+        return;
+    
+    if (value != graphicMode_)
+        reDraw_ = true;
+    
+    graphicMode_ = value;
+    p_Main->setMc6847RegisterNibble(MC6847_VIDEO_GM, graphicMode_, showTrace);
+    setGraphicMode();
+
+    return;
 }
 
 void mc6847::setGraphicMode()
@@ -341,7 +388,6 @@ void mc6847::setGraphicMode()
     else
     {
         addLine_ = 1;
-        graphicMode_ = gm0_ + (gm1_ << 1) + (gm2_ << 2);
         switch(graphicMode_)
         {
             case 0:
@@ -407,12 +453,11 @@ void mc6847::cycle6847()
     if (cycleValue_ == (cycleSize_ - (int)(nonDisplay_/2)))
     {
         if (changeScreenSize_)
-        {
             changeScreenSize();
-            changeScreenSize_ = false;
-        }
         copyScreen();
         videoSyncCount_++;
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Vertical Sync MC6847");
     }
     if (cycleValue_ <= 0)
     {
@@ -420,78 +465,9 @@ void mc6847::cycle6847()
     }
 }
 
-void mc6847::copyScreen()
+wxColour mc6847::copyScreenBackgroundColour()
 {
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reCycle_)
-        setCycle();
-
-    if (reDraw_)
-        drawScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[backGround_]);
-
-    CharacterList6847 *temp;
-
-    if (reBlit_ || reDraw_)
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updateCharacter_ > 0)
-        {
-            updateCharacter_ = 0;
-            while(characterListPointer6847 != NULL)
-            {
-                temp = characterListPointer6847;
-                characterListPointer6847 = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-    if (updateCharacter_ > 0)
-    {
-        updateCharacter_ = 0;
-        while(characterListPointer6847 != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+(characterListPointer6847->x), offsetY_+(characterListPointer6847->y), charWidth_, charHeight_*addLine_, &dcMemory, offsetX_+characterListPointer6847->x, offsetY_+characterListPointer6847->y);
-            temp = characterListPointer6847;
-            characterListPointer6847 = temp->nextCharacter;
-            delete temp;
-        }
-    }
-#endif
+    return colour_[backGround_];
 }
 
 void mc6847::setClock(double clock)
@@ -582,13 +558,13 @@ void mc6847::drawCharacter(wxCoord x, wxCoord y, int v)
     wxColour backGroundClr;
     wxColour foreGroundClr;
 
-    if (cssBit_ < 12) 
+    if (cssBit_ < 8)
         css_ = (v >> cssBit_) & 1;
-    if (asBit_ < 12) 
+    if (asBit_ < 8)
         as_ = (v >> asBit_) & 1;
-    if (invBit_ < 12) 
+    if (invBit_ < 8)
         inv_ = (v >> invBit_) & 1;
-    if (extBit_ < 12) 
+    if (extBit_ < 8)
         ext_ = (v >> extBit_) & 1;
 
     if (as_ == 0)
@@ -685,24 +661,9 @@ void mc6847::drawCharacter(wxCoord x, wxCoord y, int v)
         }
     }
 
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        CharacterList6847 *temp = new CharacterList6847;
-        temp->x = x;
-        temp->y = y;
-        temp->nextCharacter = characterListPointer6847;
-        characterListPointer6847 = temp;
-        updateCharacter_++;
-        if (updateCharacter_ > 40)
-            reBlit_ = true;
-
-    }
-#endif
 }
 
 void mc6847::drawGraphic(wxCoord x, wxCoord y, int v)
@@ -712,7 +673,7 @@ void mc6847::drawGraphic(wxCoord x, wxCoord y, int v)
     if (cssBit_ < 12) 
         css_ = (v >> cssBit_) & 1;
 
-    if (gm0_ == 0)
+    if ((graphicMode_ & 1) == 0)
     {
         for (wxCoord i=x; i<x+charWidth_; i+=elementWidth_)
         {
@@ -739,18 +700,8 @@ void mc6847::drawGraphic(wxCoord x, wxCoord y, int v)
         }
     }
 
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms (see drawCharacter).
     reBlit_ = true;
-#else
-    CharacterList6847 *temp = new CharacterList6847;
-    temp->x = x;
-    temp->y = y;
-    temp->nextCharacter = characterListPointer6847;
-    characterListPointer6847 = temp;
-    updateCharacter_++;
-    if (updateCharacter_ > 40)
-        reBlit_ = true;
-#endif
 }
 
 bool mc6847::readCharRomFile(wxString romDir, wxString romFile)
@@ -761,7 +712,7 @@ bool mc6847::readCharRomFile(wxString romDir, wxString romFile)
 
     if (romFile == "")
     {
-        p_Main->errorMessage("No font filename specified");
+        p_Main->guiErrorMessage("No font filename specified");
         return false;
     }
 
@@ -795,7 +746,7 @@ bool mc6847::readCharRomFile(wxString romDir, wxString romFile)
     }
     else
     {
-        p_Main->errorMessage("Error reading " + fileName);
+        p_Main->guiErrorMessage("Error reading " + fileName);
         return false;
     }
 }
@@ -809,6 +760,6 @@ void mc6847::setFullScreen(bool fullScreenSet)
 void mc6847::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, videoNumber_);
 }
 

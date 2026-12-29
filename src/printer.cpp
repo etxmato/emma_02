@@ -18,10 +18,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -405,32 +401,14 @@ void PrinterCanvas::thermalLine(Byte value)
         value = value >> 1;
     }
 
-    wxSize clientSize = GetClientSize();
-    int xbegin, ybegin;
-    GetViewStart(&xbegin, &ybegin);
-    int xunit, yunit;
-    GetScrollPixelsPerUnit(&xunit, &yunit);
-    xbegin*=xunit;
-    ybegin*=yunit;
-
-    wxClientDC dc(this);
-    dc.Blit(0, 0, clientSize.GetWidth(), clientSize.GetHeight(), &dcPreview, xbegin, ybegin);
+    Refresh(false);
 }
 
 void PrinterCanvas::thermalLine2()
 {
     dcPreview.DrawRectangle(thermalX_, thermalY_+16, 2, 2);
 
-    wxSize clientSize = GetClientSize();
-    int xbegin, ybegin;
-    GetViewStart(&xbegin, &ybegin);
-    int xunit, yunit;
-    GetScrollPixelsPerUnit(&xunit, &yunit);
-    xbegin*=xunit;
-    ybegin*=yunit;
-
-    wxClientDC dc(this);
-    dc.Blit(0, 0, clientSize.GetWidth(), clientSize.GetHeight(), &dcPreview, xbegin, ybegin);
+    Refresh(false);
 }
 
 void PrinterCanvas::plotterLine(wxString printline)
@@ -456,16 +434,7 @@ void PrinterCanvas::plotterLine(wxString printline)
         plotterX_ = 0;
         checkXandY();
     }
-    wxSize clientSize = GetClientSize();
-    int xbegin, ybegin;
-    GetViewStart(&xbegin, &ybegin);
-    int xunit, yunit;
-    GetScrollPixelsPerUnit(&xunit, &yunit);
-    xbegin*=xunit;
-    ybegin*=yunit;
-
-    wxClientDC dc(this);
-    dc.Blit(0, 0, clientSize.GetWidth(), clientSize.GetHeight(), &dcPreview, xbegin, ybegin);
+    Refresh(false);
 }
 
 void PrinterCanvas::setFont(int font)
@@ -520,16 +489,7 @@ void PrinterCanvas::matrixLine(wxString printline)
     }
     matrixX_ = 0;
     checkY();
-    wxSize clientSize = GetClientSize();
-    int xbegin, ybegin;
-    GetViewStart(&xbegin, &ybegin);
-    int xunit, yunit;
-    GetScrollPixelsPerUnit(&xunit, &yunit);
-    xbegin*=xunit;
-    ybegin*=yunit;
-
-    wxClientDC dc(this);
-    dc.Blit(0, 0, clientSize.GetWidth(), clientSize.GetHeight(), &dcPreview, xbegin, ybegin);
+    Refresh(false);
 }
 
 void PrinterCanvas::doGraphics()
@@ -540,10 +500,10 @@ void PrinterCanvas::doGraphics()
     int destinationY;
 
      if (plotterSolidLine_)
-        pen.SetStyle(wxPENSTYLE_SOLID);
+        pen.SetStyle(EMMA_PEN_SOLID);
     else
     {
-        pen.SetStyle(wxPENSTYLE_USER_DASH);
+        pen.SetStyle(EMMA_PEN_USER_DASH);
         pen.SetDashes(4, plotterDash_[plotterLineScale_]);
     }
 
@@ -643,7 +603,7 @@ void PrinterCanvas::doGraphics()
         break;
 
         case 'P':
-            pen.SetStyle(wxPENSTYLE_SOLID);
+            pen.SetStyle(EMMA_PEN_SOLID);
             dcPreview.SetPen(pen);
             plotterStringPosition_++;
             while(plotterStringPosition_ <(int)printLine_.Len())
@@ -1016,6 +976,9 @@ BEGIN_EVENT_TABLE(PrinterFrame, wxFrame)
     EVT_COMBOBOX( PLOTTEREXTTEXT, PrinterFrame::onPlotterRomExtensionText)
     EVT_CHOICE( PRINTERFONT, PrinterFrame::onFont)
     EVT_CHOICE( PRINTERROWS, PrinterFrame::onRows)
+#if defined (__WXMSW__)
+    EVT_SYS_COLOUR_CHANGED(PrinterFrame::onSysColourChanged)
+#endif
 END_EVENT_TABLE()
 
 PrinterFrame::PrinterFrame(const wxString& title, const wxPoint& pos, const wxSize& size, int printerType)
@@ -1094,8 +1057,58 @@ void PrinterFrame::onClose(wxCloseEvent&WXUNUSED(event))
 
 void PrinterFrame::init()
 {
+#if defined (__WXMSW__)
+    applyTheme();
+#endif
     printerCanvasPointer->init();
 }
+
+#if defined (__WXMSW__)
+void PrinterFrame::applyTheme()
+{
+    // The printer toolbar background is set explicitly (to light grey) when it
+    // is built, so native dark mode does not theme it. Re-apply it here for the
+    // current mode; called both when the frame is created (PrinterFrame::init)
+    // and on a live theme switch (see onSysColourChanged below).
+    wxToolBar* toolbar = GetToolBar();
+    if (toolbar == NULL)
+        return;
+
+    const bool dark = p_Main->isDarkMode();
+    const wxColour bg = dark ? p_Main->getGuiBackGround() : wxColour(230, 230, 230);
+    const wxColour fg = p_Main->getGuiTextColour(GUI_COL_BLACK);
+
+    toolbar->SetBackgroundColour(bg);
+    toolbar->SetForegroundColour(fg);
+
+    // Embedded controls (static text, choices, buttons; comboboxes are handled
+    // by Main::refreshComboColours) follow the toolbar colour.
+    wxWindowList& children = toolbar->GetChildren();
+    for (wxWindowList::compatibility_iterator node = children.GetFirst();
+         node; node = node->GetNext())
+    {
+        wxWindow* child = node->GetData();
+
+        child->SetBackgroundColour(bg);
+        if (wxDynamicCast(child, wxStaticText) || wxDynamicCast(child, wxChoice))
+        {
+            child->SetForegroundColour(fg);
+            child->Refresh();
+        }
+    }
+
+    toolbar->Refresh();
+}
+
+void PrinterFrame::onSysColourChanged(wxSysColourChangedEvent& event)
+{
+    event.Skip();
+
+    // Deferred: wxChoice::MSWSetDarkOrLightMode() re-themes native controls
+    // after this event has been handled, so apply our colours afterwards.
+    CallAfter(&PrinterFrame::applyTheme);
+}
+#endif
 
 Byte PrinterFrame::inThermal()
 {
@@ -1408,8 +1421,6 @@ void Printer::configureParallelPrinter(ParallelPrinterConfiguration parallelPrin
 
 void Printer::configureSerialPrinter(SerialPrinterConfiguration serialPrinterConfiguration)
 {
-    wxString printBuffer;
-
     p_Main->configureMessage(&serialPrinterConfiguration.ioGroupVector, "Serial Printer");
     p_Computer->setOutType(&serialPrinterConfiguration.ioGroupVector, serialPrinterConfiguration.output, "write data");
     p_Computer->setInType(&serialPrinterConfiguration.ioGroupVector, serialPrinterConfiguration.input, "status");
@@ -1427,8 +1438,6 @@ void Printer::configureSerialPrinter(SerialPrinterConfiguration serialPrinterCon
 }
 void Printer::configureQSerialPrinter(QSerialPrinterConfiguration qSerialPrinterConfiguration)
 {
-    wxString printBuffer;
-
     p_Main->configureMessage(&qSerialPrinterConfiguration.ioGroupVector, "Serial Printer (using Q)");
     p_Computer->setEfType(&qSerialPrinterConfiguration.ioGroupVector, qSerialPrinterConfiguration.ef, "status");
 
@@ -1446,8 +1455,6 @@ void Printer::configureCentronicsPrinter(CentronicsPrinterConfiguration centroni
 
 void Printer::configureThermalPrinter(ThermalPrinterConfiguration thermalPrinterConfiguration)
 {
-    wxString printBuffer;
-    
     p_Main->configureMessage(&thermalPrinterConfiguration.ioGroupVector, "Thermal Printer");
     p_Computer->setOutType(&thermalPrinterConfiguration.ioGroupVector, thermalPrinterConfiguration.output, "write data");
     p_Computer->setInType(&thermalPrinterConfiguration.ioGroupVector, thermalPrinterConfiguration.input, "status");
@@ -1459,8 +1466,15 @@ void Printer::configureThermalPrinter(ThermalPrinterConfiguration thermalPrinter
 
 void Printer::configureBasicPrinter(BasicPrinterConfiguration basicPrinterConfiguration)
 {
+    wxString printBuffer;
     p_Main->configureMessage(&basicPrinterConfiguration.ioGroupVector, "Printer");
-    p_Computer->setOutType(&basicPrinterConfiguration.ioGroupVector, basicPrinterConfiguration.output, "write data");
+    if (basicPrinterConfiguration.output.addressMode)
+    {
+        printBuffer.Printf("	Write address %04X: write data", basicPrinterConfiguration.output.portNumber[0]);
+        p_Main->message(printBuffer);
+    }
+    else
+        p_Computer->setOutType(&basicPrinterConfiguration.ioGroupVector, basicPrinterConfiguration.output, "write data");
     p_Computer->setEfType(&basicPrinterConfiguration.ioGroupVector, basicPrinterConfiguration.ef, "data ready");
 
     p_Main->message("");
@@ -1619,7 +1633,8 @@ void Printer::printerOut(Byte value)
 
         if (value == 0xd || value == 0xa)
         {
-            printerFramePointer->matrixLine(line_);
+            // This path can run on the emulation thread; defer wx drawing to the GUI thread.
+            EmmaCallAfter(this, &Printer::printWindowLineGui, line_);
             line_ = "";
         }
         else
@@ -1639,6 +1654,12 @@ void Printer::printerOut(Byte value)
         }
     }
     p_Computer->setPrinterEf();
+}
+
+void Printer::printWindowLineGui(wxString line)
+{
+    if (printerFrameOpen_ && printerFramePointer != NULL)
+        printerFramePointer->matrixLine(line);
 }
 
 void Printer::startPecomChar()
@@ -1748,12 +1769,12 @@ void Printer::outSerial(Byte value)
         if (serialPrinterParity_ == PRINTER_PARITY_EVEN)
         {
             if (((parity_&0x1) == 0) != (value == 0x80))
-                p_Main->eventShowTextMessage("Printer parity error");
+                p_Main->guiShowTextMessage("Printer parity error");
         }
         if (serialPrinterParity_ == PRINTER_PARITY_ODD)
         {
             if (((parity_&0x1) == 0) != (value == 0))
-                p_Main->eventShowTextMessage("Printer parity error");
+                p_Main->guiShowTextMessage("Printer parity error");
         }
     }
     if ((bit_ > 0) &&(bit_ <= dataBits_))

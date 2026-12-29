@@ -65,7 +65,6 @@ Memory::Memory()
                 colorMemory1862_[i] = 0;
                 colorMemory1864_[i] = 0;
             }
-            for (int i=0; i<16383; i++) mc6845ram_[i] = 0;
         break;
             
         case STARTUP_RANDOM:
@@ -74,7 +73,6 @@ Memory::Memory()
                 colorMemory1862_[i] = rand() % 0x100;
                 colorMemory1864_[i] = rand() % 0x100;
             }
-            for (int i=0; i<16383; i++) mc6845ram_[i] = rand() % 0x100;
         break;
             
         case STARTUP_DYNAMIC:
@@ -85,8 +83,6 @@ Memory::Memory()
                 colorMemory1864_[i] = getDynamicByte(i);
             }
             setDynamicRandomByte();
-            for (int i=0; i<16383; i++)
-                mc6845ram_[i] = getDynamicByte(i);
         break;
     }
     
@@ -654,7 +650,17 @@ void Memory::allocMcrMapMemory(int type)
 
 wxFileOffset Memory::allocRomMapperMemory(size_t emsNumber, wxFileOffset length)
 {
-    emsSize_ = (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1) * (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask + 1);
+    if (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].granularity != 0)
+    {
+        wxUint32 windowSize = currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1;
+        emsSize_ = (wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask
+                   * currentComputerConfiguration.emsMemoryConfiguration[emsNumber].granularity
+                   + windowSize;
+        emsSize_ = ((emsSize_ + 255) / 256) * 256;
+    }
+    else
+        emsSize_ = ((wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1)
+                   * ((wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask + 1);
 
     if (length > emsSize_)
         length = emsSize_;
@@ -684,7 +690,17 @@ wxFileOffset Memory::allocRomMapperMemory(size_t emsNumber, wxFileOffset length)
 
 void Memory::allocEmsMemorySegment(size_t emsNumber)
 {    
-    emsSize_ = (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1) * (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask + 1);
+    if (currentComputerConfiguration.emsMemoryConfiguration[emsNumber].granularity != 0)
+    {
+        wxUint32 windowSize = currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1;
+        emsSize_ = (wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask
+                   * currentComputerConfiguration.emsMemoryConfiguration[emsNumber].granularity
+                   + windowSize;
+        emsSize_ = ((emsSize_ + 255) / 256) * 256;
+    }
+    else
+        emsSize_ = ((wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].mask + 1)
+                   * ((wxUint32)currentComputerConfiguration.emsMemoryConfiguration[emsNumber].output.mask + 1);
     
     emsMemory_[emsNumber].mainMem = (Byte*)malloc((size_t)emsSize_);
     emsMemory_[emsNumber].dataType_ = (Byte*)malloc((size_t)emsSize_);
@@ -948,6 +964,36 @@ Byte Memory::getXmlSlotMemoryType(int slot, long address)
     return slotMemoryType_[slot][address];
 }
 
+bool Memory::isXmlSlotCardDefined(int slot)
+{
+    if (slot < 0 || slot >= (int)currentComputerConfiguration.slotConfiguration.slotInfo.size())
+        return false;
+
+    SlotInfo &slotInfo = currentComputerConfiguration.slotConfiguration.slotInfo[slot];
+
+    if (slotInfo.filename != "")
+        return true;
+
+    if (slotInfo.maxBankNumber_ > 1)
+    {
+        for (int bank = 0; bank < slotInfo.maxBankNumber_; bank++)
+        {
+            if (slotInfo.bankInfo[bank].type != UNDEFINED ||
+                slotInfo.bankInfo[bank].filename != "")
+                return true;
+        }
+        return false;
+    }
+
+    for (int ramPart = 0; ramPart < 4; ramPart++)
+    {
+        if (slotInfo.ramStart[ramPart] != 0 || slotInfo.ramEnd[ramPart] != 0)
+            return true;
+    }
+
+    return false;
+}
+
 void Memory::defineMcrMapMemoryType(int map, long start, long end, int type)
 {
     start /= 256;
@@ -1076,7 +1122,7 @@ Byte Memory::readSequencer(Word address)
     sequencerAddress |= ((address & 0x7000) >> 4);
     
 //    wxString traceText;
-//    traceText.Printf("----  Sequencer = %04X - %04X", sequencerAddress, address);
+//    traceText.Printf("      Sequencer = %04X - %04X", sequencerAddress, address);
 //    p_Main->debugTrace(traceText);
 
     return sequencerMemory.data[sequencerAddress];
@@ -1090,7 +1136,7 @@ Word Memory::readSequencerAddress(Word address)
     sequencerAddress |= ((address & 0x7000) >> 4);
     
     //    wxString traceText;
-    //    traceText.Printf("----  Sequencer = %04X - %04X", sequencerAddress, address);
+    //    traceText.Printf("      Sequencer = %04X - %04X", sequencerAddress, address);
     //    p_Main->debugTrace(traceText);
     
     return sequencerAddress;

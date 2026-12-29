@@ -22,6 +22,13 @@
 #include "datadir.h"
 
 #include "wx/xrc/xmlres.h"             
+#include "xrc_compat.h"
+
+#if defined(__WXMSW__)
+#include "wx/msw/wrapwin.h"
+#else
+#include <sys/stat.h>
+#endif
 #include "wx/filepicker.h"
 #include "wx/dir.h"
 #include "wx/animate.h"
@@ -57,6 +64,16 @@ void DatadirDialog::onMoveButton( wxCommandEvent& WXUNUSED(event) )
 
     wxFileName destination(newDataDir);
     wxDir dir (dataDir);
+    if (!dir.IsOpened())
+    {
+        XRCCTRL(*this, "DataDirThrobber", wxAnimationCtrl)->Stop();
+        XRCCTRL(*this, "DataDirThrobber", wxAnimationCtrl)->Hide();
+        XRCCTRL(*this, "DataDirMove", wxButton)->Enable(true);
+        XRCCTRL(*this, "DataDirSet", wxButton)->Enable(true);
+        XRCCTRL(*this, "DataDir", wxDirPickerCtrl)->Enable(true);
+        wxMessageBox("Source data directory " + dataDir + " does not exist, cannot move files.", "Emma 02", wxICON_EXCLAMATION | wxOK);
+        return;
+    }
     bool cont = dir.GetFirst(&filename);
 
     while ( cont )
@@ -84,6 +101,26 @@ void DatadirDialog::onSetButton( wxCommandEvent& WXUNUSED(event) )
     EndModal( wxID_OK );
 }
 
+// Clears the read-only and hidden attributes so an existing file can be overwritten.
+// wxCopyFile maps to the Win32 CopyFile API, which fails with ERROR_ACCESS_DENIED
+// when the destination file already exists and is read-only. Re-installing the
+// 1802 / configuration files over a previous installation therefore failed for any
+// file left read-only or hidden; make the destination writable and visible first.
+static void makeFileWritable( const wxString& path )
+{
+    if ( !wxFileExists( path ) )
+        return;
+#if defined(__WXMSW__)
+    DWORD attributes = ::GetFileAttributes( EMMA_WCSTR(path) );
+    if ( attributes != INVALID_FILE_ATTRIBUTES && ( attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN) ) )
+        ::SetFileAttributes( EMMA_WCSTR(path), attributes & ~(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN) );
+#else
+    struct stat fileStatus;
+    if (::stat(path.mb_str(), &fileStatus) == 0 && !(fileStatus.st_mode & S_IWUSR))
+        ::chmod(path.mb_str(), fileStatus.st_mode | S_IWUSR);
+#endif
+}
+
 bool DatadirDialog::copyTree( wxFileName* source, wxFileName* destination ) 
 { 
     // Copy file if it isn't a directory. 
@@ -91,7 +128,9 @@ bool DatadirDialog::copyTree( wxFileName* source, wxFileName* destination )
     { 
          if ( !wxRenameFile (source->GetFullPath(), destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetFullName() ))
         {
-            if ( ! wxCopyFile(source->GetFullPath(), destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetFullName() )) 
+            wxString destinationFile = destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetFullName();
+            makeFileWritable( destinationFile );
+            if ( ! wxCopyFile(source->GetFullPath(), destinationFile ) ) 
                 return false; 
 
             wxRemoveFile (source->GetFullPath());

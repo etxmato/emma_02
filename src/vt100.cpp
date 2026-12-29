@@ -88,7 +88,7 @@ int baudRateFactor_[] =
 //    38400, 19200, 9600, 4800, 3600, 2400, 2000, 1800, 1200, 600, 300, 200,  150,  134,  110,  75,   50
 };
 
-Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, ComputerConfiguration computerConfig, int uartNumber)
+Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, const ComputerConfiguration& computerConfig, int uartNumber)
 : Video(title, pos, size)
 {
     currentComputerConfiguration = computerConfig;
@@ -107,6 +107,8 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     uartEf_ = false;
     uartControl_ = 0;
     uartStatus_ = 0x10;
+    if (currentComputerConfiguration.videoTerminalConfiguration.busyPolarity)
+        uartStatus_[7] = 1;                 // THRE=1 (bit 7) -> idle-ready (firmware sees bit 7 = 0 = not busy)
 
     colourIndex_ = COL_VT_FORE;
     
@@ -115,14 +117,11 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
 
     stretchDot_ = currentComputerConfiguration.videoTerminalConfiguration.stretchDot;
     serialLog_ = currentComputerConfiguration.videoTerminalConfiguration.serialLog;
-    uart1854_ = currentComputerConfiguration.videoTerminalConfiguration.uart1854_defined;
-    uart16450_ = currentComputerConfiguration.videoTerminalConfiguration.uart16450_defined;
+    uart1854_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined;
+    uart16450_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined;
 
     fullScreenSet_ = false;
     zoom_ = zoom;
-
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
 
     intensity_ = 1;
     
@@ -141,11 +140,11 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     switch (vtType_)
     {
         case VT52:
-            if (currentComputerConfiguration.videoTerminalConfiguration.charactersPerRow == 64)
-                charactersPerRow_ = currentComputerConfiguration.videoTerminalConfiguration.charactersPerRow;
+            if (currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].charactersPerRow == 64)
+                charactersPerRow_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].charactersPerRow;
             else
                 charactersPerRow_ = 80;
-            SetUpFeature_ = currentComputerConfiguration.videoTerminalConfiguration.vt52SetUpFeature;
+            SetUpFeature_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vt52SetUpFeature;
             tabs_ = "        T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T";
             charWidth_ = currentComputerConfiguration.videoTerminalConfiguration.characterWidth;
             rowsPerFrame_ = 24;
@@ -155,10 +154,10 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
             scrollEnd_ = rowsPerFrame_;
         break;
         case VT100:
-            SetUpFeature_ = currentComputerConfiguration.videoTerminalConfiguration.vt100SetUpFeature;
+            SetUpFeature_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vt100SetUpFeature;
             tabs_ = p_Main->getConfigItem("Computer/VT100Tabs", "        T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T");
             answerBackMessage_ = p_Main->getConfigItem("Computer/VT100AnswerBack", "                    ");
-            charactersPerRow_ = currentComputerConfiguration.videoTerminalConfiguration.charactersPerRow;
+            charactersPerRow_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].charactersPerRow;
             charWidth_ = currentComputerConfiguration.videoTerminalConfiguration.characterWidth;
             rowsPerFrame_ = 25;
             linesPerCharacter_ = 10;
@@ -185,17 +184,17 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     setCycle();
     cycleBell_ = 0;
     cycleClick_ = 0;
+    clickPending_ = false;
 
     initScreen();
     videoScreenPointer->setRepeat(SetUpFeature_[VTREPEAT]);
 
-    screenCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
 
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
     pressedKey_ = 0;
     displayStart_ = 0;
@@ -217,6 +216,8 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     ctrlQpressed_ = false;
     smoothScroll_ = false;
     scrolling_ = 10;
+    offsetX_ = 0;
+    offsetY_ = 0;
     ShowCursor();
 
     highlight_ = false;
@@ -245,16 +246,10 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
         this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
         this->SetBackgroundColour(colour_[colourIndex_+1]);
     }
-    characterListPointer = NULL;
-    offsetX_ = 0;
-    offsetY_ = 0;
     reDraw_ = true;
     reBlit_ = false;
-    reBlink_ = false;
     newBackGround_ = false;
-    updateCharacter_ = false;
     tab_char = currentComputerConfiguration.videoTerminalConfiguration.backSpaceCharacter;
-
     if (serialLog_)
     {
         int num = 0;
@@ -284,23 +279,9 @@ Vt100::~Vt100()
             logFile_.AddLine(line_);
         logFile_.Write();
     }
-    CharacterList *temp;
     dcMemory.SelectObject(wxNullBitmap);
-    dcScroll.SelectObject(wxNullBitmap);
     delete screenCopyPointer;
     delete videoScreenPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updateCharacter_)
-    {
-        while(characterListPointer != NULL)
-        {
-            temp = characterListPointer;
-            characterListPointer = temp->nextCharacter;
-            delete temp;
-        }
-    }
 }
 
 void Vt100::configure(VideoTerminalConfiguration videoTerminalConfiguration, AddressLocationConfiguration addressLocationConfiguration, wxString saveCommand)
@@ -316,7 +297,7 @@ void Vt100::configure(VideoTerminalConfiguration videoTerminalConfiguration, Add
     baudRateT_ = (int) ((((clock_ * 1000000) / 8) / baudRateValue_[selectedBaudT_])+videoTerminalConfiguration.baudCorrectionT);
     baudRateR_ = (int) ((((clock_ * 1000000) / 8) / baudRateValue_[selectedBaudR_])+videoTerminalConfiguration.baudCorrectionR);
 
-    reverseEf_ = videoTerminalConfiguration.ef.reverse^1;
+    reverseEf_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].efReverse^1;
 
     if (uart1854_)
         configureUart1854(videoTerminalConfiguration);
@@ -326,8 +307,8 @@ void Vt100::configure(VideoTerminalConfiguration videoTerminalConfiguration, Add
             configureUart16450(videoTerminalConfiguration);
         else
         {
-            reverseQ_ = videoTerminalConfiguration.reverseQ^1;
-            if (reverseQ_) p_Computer->setFlipFlopQ(1);
+            reverseQ_ = videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].reverseQ;
+            if (reverseQ_) p_Computer->setFlipFlopQ(1, NO_TREG_TRACE);
 
             dataReadyFlag_ = videoTerminalConfiguration.ef.flagNumber;
 
@@ -439,6 +420,15 @@ void Vt100::out(Byte value)
 
 void Vt100::cycleVt()
 {
+    // Start a requested key click here: cycleVt() runs on the emulation thread, so both channel updates
+    // land at the same soundTime_ with the Blip buffers quiescent.
+    if (clickPending_)
+    {
+        clickPending_ = false;
+        p_Computer->setToneFrequency(0, 800, true);
+        p_Computer->setToneFrequency(1, 800, true);
+        cycleClick_ = cycleSizeClick_;
+    }
     cycleValue_--;
     if (cycleValue_ <= 0)
     {
@@ -497,15 +487,11 @@ void Vt100::cycleVt()
 
         cycleValue_ = cycleSize_;
         if (changeScreenSize_)
-        {
             changeScreenSize();
-            changeScreenSize_ = false;
-        }
 //        if (zoomChanged_ != 0)
 //        {
 //            zoom_ = zoomChanged_;
 //            double intPart;
-//            zoomFraction_ = (modf(zoom_, &intPart) != 0);
 //            this->SetClientSize((videoWidth_+2*borderX_)*zoom_, (videoHeight_+2*borderY_)*zoom_);
 //            videoScreenPointer->SetClientSize((videoWidth_+2*borderX_)*zoom_, (videoHeight_+2*borderY_)*zoom_);
 //
@@ -619,6 +605,8 @@ Byte Vt100::readReceiverHoldingRegister()
         getTerminalLoadByte(&loadByte);
         return loadByte;
     }
+    else if (ctrlvText_ != 0)
+        return checkCtrlvTextUart();   // paste (Cmd/Ctrl+V): one byte per receiver read, as typed keys
     else
         return videoScreenPointer->getKey(0);
 }
@@ -699,10 +687,18 @@ void Vt100::uartVtIn()
         uartStatus_[uart_thre_bit_] = 1;
         
         if (terminalSave_ && uart1854_)
+        {
             vtCount_ = baudRateR_ * 4;
+            // Re-assert the UART interrupt now that THRE is set.  The firmware
+            // drains its TX buffer one byte per SLU interrupt; without this the
+            // interrupt stays cleared and an XMODEM/terminal SAVE (firmware ->
+            // emulator) stalls once the firmware's 32-byte TXBUF fills up, while
+            // LOAD (emulator -> firmware) is unaffected.  Restricted to the
+            // uart1854 save case so LOAD and other machines are untouched.
+            uartInterrupt();
+        }
         else
             vtCount_ = baudRateR_ * 9;
- //       uartInterrupt(); *** needed on Microboard or others?
     }
 }
 
@@ -752,41 +748,39 @@ void Vt100::serialVtIn()
 {
     if (vtCount_ >= 0)
     { // output to terminal
+        int bitCountBorder = 2;
+
         vtCount_--;
         if (vtCount_ <= 0)
         {
             //p_Main->eventMessageHex(flipFlopQ_);
             if (SetUpFeature_[VTPARITY])
+                bitCountBorder = 3;
+
+            if (vtBits_ > bitCountBorder)
             {
-                if (vtBits_ > 2)
-                {
+                rs232_ >>= 1;
+                rs232_ |= (flipFlopQ_ ^ reverseQ_) ? 128 : 0;
+            }
+            if (vtBits_ == bitCountBorder)
+            {
+                if (!SetUpFeature_[VTBITS])
                     rs232_ >>= 1;
-                    rs232_ |= (flipFlopQ_ ^ reverseQ_) ? 0 : 128;
-                }
-                if (vtBits_ == 2)
+                    
+                if (SetUpFeature_[VTPARITY])
                 {
-                    if (!SetUpFeature_[VTBITS])
-                        rs232_ >>= 1;
                     Byte parity = Parity(rs232_);
-                    Byte qValue = (flipFlopQ_ ^ reverseQ_) ? 0 : 1;
+                    Byte qValue = (flipFlopQ_ ^ reverseQ_) ? 1 : 0;
                     if (parity != qValue)
                         rs232_ = 2;
-                }
+                 }
             }
-            else
-            {
-                if (vtBits_ > 1)
-                {
-                    rs232_ >>= 1;
-                    rs232_ |= (flipFlopQ_ ^ reverseQ_) ? 0 : 128;
-                }
-                if (vtBits_ == 1)
-                {
-                    if (!SetUpFeature_[VTBITS])
-                        rs232_ >>= 1;
-                }
-            }
+
             vtCount_ = baudRateR_;
+            if (vtBits_ == 2)
+                vtCount_ = baudRateR_ * currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].stopBit;
+            if (vtCount_ == 0)
+                vtBits_ = 1;
             if (--vtBits_ == 0)
             {
                 vtCount_ = -1;
@@ -1110,13 +1104,13 @@ void Vt100::switchQ(int value)
     
     if (vtCount_ < 0)
     {
-        if (value ^ reverseQ_)
+        if ((value ^ reverseQ_) == 0)
         {
             vtCount_ = baudRateR_ + baudRateR_ / 2;
             if (SetUpFeature_[VTBITS])
-                vtBits_ = 9;
+                vtBits_ = 10;
             else
-                vtBits_ = 8;
+                vtBits_ = 9;
             if (SetUpFeature_[VTPARITY])
                 vtBits_++;
             //                    p_Main->message("start");
@@ -1146,83 +1140,14 @@ void Vt100::setCycle()
     reCycle_ = false;
 }
 
-void Vt100::copyScreen()
+void Vt100::eventRefreshScreen()
 {
-    if (p_Main->isZoomEventOngoing())
-        return;
+    p_Main->guiRefreshVideo(true, uartNumber_);
+}
 
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reCycle_)
-        setCycle();
-
-    if (reDraw_)
-        drawScreen();
-
-    if (reBlink_)
-        blinkScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_ || reBlink_)
-    {
-        p_Main->eventRefreshVideo(true, uartNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-        reBlink_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_) 
-        drawExtraBackground(colour_[colourIndex_+1]);
-
-    CharacterList *temp;
-
-    if (reBlit_ || reDraw_ || reBlink_)
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        reBlink_ = false;
-        if (updateCharacter_)
-        {
-            updateCharacter_ = false;
-            while(characterListPointer != NULL)
-            {
-                temp = characterListPointer;
-                characterListPointer = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-    if (updateCharacter_)
-    {
-        updateCharacter_ = false;
-        while(characterListPointer != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+(characterListPointer->x), offsetY_+(characterListPointer->y), charWidth_*(characterListPointer->doubleWidth), linesPerCharacter_*heightFactor, &dcMemory, offsetX_+characterListPointer->x, offsetY_+characterListPointer->y);
-            temp = characterListPointer;
-            characterListPointer = temp->nextCharacter;
-            delete temp;
-        }
-    }
-#endif
+wxColour Vt100::copyScreenBackgroundColour()
+{
+    return colour_[colourIndex_+1];
 }
 
 void Vt100::startXmlRun(bool load, wxString command)
@@ -1352,25 +1277,9 @@ void Vt100::drawCharacter(int pos, int line, Byte v, bool cursor)
 
     int x = pos * charWidth_ * doubleWidth_[line];
     int y = line * linesPerCharacter_ * heightFactor;
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (!(reDraw_ || reBlit_))
-    {
-        if (zoomFraction_)
-            reBlit_ = true;
-        else
-        {
-            CharacterList *temp = new CharacterList;
-            temp->x = x;
-            temp->y = y;
-            temp->doubleWidth = doubleWidth_[line];
-            temp->nextCharacter = characterListPointer;
-            characterListPointer = temp;
-            updateCharacter_ = true;
-        }
-    }
-#endif
 
     if (reverseScr_[line][pos] ^ SetUpFeature_[VTREVERSESCREEN])
     {
@@ -1495,7 +1404,7 @@ void Vt100::setFullScreen(bool fullScreenSet)
 void Vt100::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVtSetFullScreen(fullScreenSet_, uartNumber_);
+    p_Main->guiVtSetFullScreen(fullScreenSet_, uartNumber_);
 }
 
 void Vt100::scrollLine()
@@ -2358,7 +2267,6 @@ void Vt100::escapeVT100(Byte byt)
         case '5':
             if ((escBuffer_[0] == '#') && (escBuffer_[1] == '5'))
             {
-                doubleWidth_[cursorLine_] = 1;
                 doubleWidth_[cursorLine_] = 1;
                 doubleHeight_[cursorLine_] = 1;
                 reDraw_ = true;
@@ -3385,7 +3293,10 @@ Byte Vt100::uart16450In()
 Byte Vt100::uartStatus()
 {
     clearUartInterrupt();
-    return uartStatus_.to_ulong();
+    Byte status = uartStatus_.to_ulong();
+    if (currentComputerConfiguration.videoTerminalConfiguration.busyPolarity)
+        status ^= 0x80;         // present THRE inverted as a BUSY flag (1 = transmitting)
+    return status;
 }
 
 Byte Vt100::uartThreStatus()
@@ -3436,9 +3347,11 @@ void Vt100::getKey()
         }
         else
         {
+            // UART-attached terminals deliver paste through readReceiverHoldingRegister()/uartIn(); here only the
+            // memory-mapped (non-UART) paste is polled, and the keyboard is not polled while a UART paste is running.
             if (ctrlvText_ != 0)
             {
-                if (p_Computer->checkKeyInputAddress())
+                if (!uart1854_ && !uart16450_ && p_Computer->checkKeyInputAddress())
                     checkCtrlvText();
             }
             else if (vtOutCount_ == -1)
@@ -3716,7 +3629,7 @@ bool Vt100::readCharRomFile(wxString romDir, wxString romFile)
 
     if (romFile == "")
     {
-        p_Main->errorMessage("No font filename specified");
+        p_Main->guiErrorMessage("No font filename specified");
         return false;
     }
 
@@ -3735,7 +3648,7 @@ bool Vt100::readCharRomFile(wxString romDir, wxString romFile)
     }
     else
     {
-        p_Main->errorMessage("Error reading " + fileName);
+        p_Main->guiErrorMessage("Error reading " + fileName);
         return false;
     }
 }
@@ -4323,8 +4236,20 @@ bool Vt100::charPressed(wxKeyEvent& event)
                 }
 #endif
                 wxTheClipboard->Close();
-                if (!uart1854_ && !uart16450_)
-                    return true;
+                if (commandText_.Len() == 0)
+                    ctrlvText_ = 0;
+                else if (!currentComputerConfiguration.scn2671Configuration.empty() && p_Computer->ctrlvTextScn2671(commandText_))
+                    ctrlvText_ = 0;   // SCN2671 keyboard paste (12.31): delivered through the KHR, not the receiver
+                else if (ctrlvText_ != 0 && (uart1854_ || uart16450_))
+                {
+                    // UART-attached terminal: the machine reads the paste bytes through the receiver register
+                    // (readReceiverHoldingRegister). Assert DA for the first byte; checkCtrlvTextUart() re-asserts it
+                    // for every following byte. Without this the paste is never read on an SBC1802-style 1854.
+                    uartStatus_[uart_da_bit_] = 1;
+                    p_Computer->dataAvailableUart(1, uartNumber_);
+                }
+                // The chord is consumed here, so no literal 'V' is queued for the machine.
+                return true;
             }
         }
     }
@@ -4334,7 +4259,6 @@ bool Vt100::charPressed(wxKeyEvent& event)
     {
         if (setUpModeB_ && answerBack_)
         {
-            RemoveCursor();
             if (key == answerBackDelimiter_)
             {
                 answerBack_ = false;
@@ -4353,13 +4277,12 @@ bool Vt100::charPressed(wxKeyEvent& event)
                         answerBackMessage_.SetChar(cursorPosition_-3, key);
                     if (key < 32)  key = 1;
                     writeMem(23, cursorPosition_, key);
-                    drawCharacter(cursorPosition_ , 23, key, false);
                     cursorPosition_++;
                     if (cursorPosition_ == 23) 
                         cursorPosition_ = 22;
                 }
             }
-            ShowCursor();
+            reDraw_ = true;
             pressedKey_ = 0;
             return true;
         }
@@ -4705,7 +4628,7 @@ void Vt100::setupSave()
 
 void Vt100::setupLoad()
 {
-    long value = currentComputerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature.to_ulong();
+    long value = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vt100SetUpFeature.to_ulong();
     SetUpFeature_ = p_Main->getConfigItem("Computer/VT100Setup/"+currentComputerConfiguration.xmlFileConfiguration.directory+currentComputerConfiguration.xmlFileConfiguration.fileName, value);
     tabs_ = p_Main->getConfigItem("Computer/VT100Tabs", "        T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T       T");
     answerBackMessage_ = p_Main->getConfigItem("Computer/VT100AnswerBack", "                    ");
@@ -4727,8 +4650,8 @@ void Vt100::bell()
 {
     if (SetUpFeature_[VTBELL])
     {
-        if (currentComputerConfiguration.videoTerminalConfiguration.wavFileName != "")
-            p_Computer->startWavSound(currentComputerConfiguration.videoTerminalConfiguration.wavDirectory + currentComputerConfiguration.videoTerminalConfiguration.wavFileName);
+        if (currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].wavFileName != "")
+            p_Computer->startWavSound(currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].wavDirectory + currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].wavFileName);
         else
         {
             p_Computer->setToneFrequency(0, currentComputerConfiguration.videoTerminalConfiguration.bellFrequency, true);
@@ -4742,9 +4665,11 @@ void Vt100::click()
 {
     if (SetUpFeature_[VTKEYCLICK])
     {
-        p_Computer->setToneFrequency(0, 800, true);
-        p_Computer->setToneFrequency(1, 800, true);
-        cycleClick_ = cycleSizeClick_;
+        // The key handler runs on the GUI thread. Starting the tone here would let the emulation thread
+        // advance the Blip buffers between the two channel updates, so the left and right channel land at
+        // a different buffer offset (run 18: 4 of 12 clicks with up to 6425 samples of L/R difference).
+        // Request the click instead; it is started by the emulation thread in cycleVt().
+        clickPending_ = true;
     }
 }
 

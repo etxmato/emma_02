@@ -1,0 +1,23 @@
+RC/BASIC LEVEL II - ITS LICENCE
+===============================
+
+RCBASIC.PRG on this card is Mike Riley's Rc/Basic Level II (2006), made to
+run under LTOS. It is not under LTOS's licence (the GPL, in LICENSE.TXT):
+it keeps its author's own terms. His notice, as he wrote it:
+
+  *******************************************************************
+  *** This software is copyright 2006 by Michael H Riley          ***
+  *** You have permission to use, modify, copy, and distribute    ***
+  *** this software so long as this copyright notice is retained. ***
+  *** This software may not be used in commercial applications    ***
+  *** without express written permission from the author.         ***
+  *******************************************************************
+
+So you may use it, change it, copy it and pass it on, with this notice
+kept; it may not go into anything sold without Mike Riley's written leave.
+
+Its source, with the changes made for LTOS marked "LTOS:", is
+LTOS/rcbasic.asm in the STELLAR repository: github.com/craigled/STELLAR.
+It was converted from Mike Riley's own rcbasic.asm, kept with his other
+1802 work at bobkuczewski.github.io/Mike-Riley-ElfEmulation.
+Thank you, Mike. HELP RCBASIC tells how to use it.

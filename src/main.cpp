@@ -21,15 +21,12 @@
 
 #define MAIN
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
 
 #include "wx/xrc/xmlres.h"
+#include "xrc_compat.h"
 #include "wx/filesys.h"
 //#include "wx/url.h"
 #include "wxcurl_http.h"
@@ -39,17 +36,246 @@
 #include "wx/stdpaths.h"
 #include "wx/platinfo.h"
 #include "wx/tglbtn.h"
+#include "wx/odcombo.h"
 #include "wx/fileconf.h"
 #include "wx/cmdline.h"
 #include "wx/sstream.h"
-#include "wx/numformatter.h"
 
 #if defined(__linux__)
 #include <X11/Xlib.h>
+#include <stdlib.h>
 #include "app_icon.xpm"
 #endif
 
 #include "main.h"
+EmmaCallDispatcher* gEmmaCallDispatcher = new EmmaCallDispatcher();
+
+#include "wx/html/winpars.h"
+
+#if defined(__WXMSW__)
+#include "wx/msw/wrapwin.h"
+#else
+#include <sys/stat.h>
+#endif
+
+// Clears the read-only and hidden attributes so an existing file can be overwritten.
+// wxCopyFile maps to the Win32 CopyFile API, which fails with ERROR_ACCESS_DENIED
+// when the destination file already exists and is read-only. Re-installing the
+// 1802 / configuration files over a previous installation therefore failed for any
+// file left read-only or hidden; make the destination writable and visible first.
+
+static void makeFileWritable( const wxString& path )
+{
+    if ( !wxFileExists( path ) )
+        return;
+#if defined(__WXMSW__)
+    DWORD attributes = ::GetFileAttributes( EMMA_WCSTR(path) );
+    if ( attributes != INVALID_FILE_ATTRIBUTES && ( attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN) ) )
+        ::SetFileAttributes( EMMA_WCSTR(path), attributes & ~(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN) );
+#else
+    struct stat fileStatus;
+    if (::stat(path.mb_str(), &fileStatus) == 0 && !(fileStatus.st_mode & S_IWUSR))
+        ::chmod(path.mb_str(), fileStatus.st_mode | S_IWUSR);
+#endif
+}
+
+
+// Point size used for the main-window chrome: the Panels tab strip and the
+// frame menu bar.
+//
+// /Main/FontSize holds 11 (Standard) or 14 (Large) on macOS, while the Windows
+// menu items store 9 (Standard) or 12 (Large) instead (see onFontSize11 and
+// onFontSize14). A fresh Windows configuration has no value at all, so the
+// macOS default 11 is read back. Used unmapped that made the tab strip and the
+// menu font noticeably larger than the rest of the Windows UI, most visible
+// with the 8 pt MS Sans Serif UI font on Windows 2000. Map the macOS values so
+// both platforms start at their own standard size.
+static int guiFontPointSize(int fontSize)
+{
+#if defined(__WXMAC__)
+    return fontSize;
+#else
+    switch (fontSize)
+    {
+        case 11: return 9;
+        case 14: return 12;
+        default: return fontSize;
+    }
+#endif
+}
+
+static wxFont* createGuiFont(int fontSize)
+{
+    int pointSize = guiFontPointSize(fontSize);
+#if defined(__WXMAC__)
+    if (pointSize == 11)
+    {
+        wxFont* font = new wxFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
+        font->SetPointSize(pointSize);
+        return font;
+    }
+#elif defined(__linux__)
+    // wxGTK resolves wxFONTFAMILY_DEFAULT to the fontconfig generic "Sans" family,
+    // which need not be the desktop UI font used by the XRC wxSYS_DEFAULT_GUI_FONT
+    // controls: on openSUSE Leap 15.6 (wxGTK2) "Sans" is Roboto while the UI font
+    // is Cantarell, so the Panels tab strip and menu bar looked different from the
+    // rest of the GUI. Use the system UI font at its own size (Standard) so menu,
+    // tabs and controls match; Large adds 3 pt. Windows keeps the family-less
+    // 9/12 pt wxFont: its fonts look correct as they are.
+    wxFont* font = new wxFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
+    if (pointSize == 12)
+        font->SetPointSize(font->GetPointSize() + 3);
+    return font;
+#endif
+    return new wxFont(pointSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+}
+
+
+// Paints the background of an inline <code> span as one single rectangle.
+//
+// A wxHtmlColourCell(wxHTML_CLR_BACKGROUND) only sets the DC text
+// background, which wxDC paints behind each individual glyph run. Every run
+// is rounded on its own by the platform, so two adjacent words end up with
+// an unpainted one pixel gap in between - seen as a thin line in the page
+// background right of every space inside the code text. Filling one
+// rectangle spanning the whole code text avoids those gaps.
+class CodeBackgroundCell : public wxHtmlCell
+{
+public:
+    CodeBackgroundCell(const wxColour& colour, bool endOfCode = false)
+        : m_Colour(colour), m_EndOfCode(endOfCode) {}
+
+    void Draw(wxDC& dc, int x, int y, int, int, wxHtmlRenderingInfo&)
+    {
+        if (m_EndOfCode)
+            return;
+
+        // The geometry is taken from the first word of the code text: this
+        // cell has no size of its own, so it is not positioned on the line in
+        // the same way as the words (the container offsets every cell
+        // vertically by its own height and descent).
+        int left = x + m_PosX;
+        int right = left;
+        int top = 0;
+        int height = 0;
+        int lineY = 0;
+
+        for (wxHtmlCell* cell = GetNext(); cell; cell = cell->GetNext())
+        {
+            const CodeBackgroundCell* marker =
+                dynamic_cast<const CodeBackgroundCell*>(cell);
+            if (marker && marker->m_EndOfCode)
+                break;
+
+            if (cell->GetWidth() <= 0)
+                continue;               // colour and font cells have no size
+
+            if (height == 0)
+            {
+                // first word: it defines the line the code text starts on
+                lineY = cell->GetPosY();
+                top = y + lineY;
+                height = cell->GetHeight();
+                left = x + cell->GetPosX();
+            }
+            else if (cell->GetPosY() != lineY)
+                continue;               // code text wrapped to the next line
+
+            right = wxMax(right, x + cell->GetPosX() + cell->GetWidth());
+        }
+
+        if (right <= left || height <= 0)
+            return;
+
+        const wxBrush oldBrush = dc.GetBrush();
+        const wxPen oldPen = dc.GetPen();
+        dc.SetBrush(wxBrush(m_Colour));
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.DrawRectangle(left, top, right - left, height);
+        dc.SetBrush(oldBrush);
+        dc.SetPen(oldPen);
+    }
+
+private:
+    wxColour m_Colour;
+    bool m_EndOfCode;
+};
+
+#if wxCHECK_VERSION(2, 9, 0) // <code> help styling needs the 2.9+ parser API
+class CodeTagHandler : public wxHtmlWinTagHandler
+{
+public:
+    wxString GetSupportedTags() { return "CODE"; }
+
+    bool HandleTag(const wxHtmlTag& tag)
+    {
+        // Save the full parser state we are going to change. Note that the
+        // background must be saved as well: hardcoding a colour on the way
+        // out leaves the rest of the page painted in that colour, which makes
+        // the text invisible in the dark colour scheme.
+        int oldFixed = m_WParser->GetFontFixed();
+        wxColour oldColour = m_WParser->GetActualColor();
+        wxColour oldBgColour = m_WParser->GetActualBackgroundColor();
+        int oldBgMode = m_WParser->GetActualBackgroundMode();
+
+        m_WParser->SetFontFixed(true);
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlFontCell(m_WParser->CreateCurrentFont()));
+
+        // the code background is painted by CodeBackgroundCell, so keep the
+        // text background transparent inside the code text - otherwise wxDC
+        // paints it per glyph run again and the gaps come back
+        m_WParser->SetActualBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
+        m_WParser->SetActualBackgroundColor(oldBgColour);
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlColourCell(oldBgColour, wxHTML_CLR_TRANSPARENT_BACKGROUND));
+
+        m_WParser->GetContainer()->InsertCell(
+            new CodeBackgroundCell(wxColour(0xf4, 0xf4, 0xf4)));
+
+        m_WParser->SetActualColor(wxColour(0x00, 0x00, 0x00));
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlColourCell(wxColour(0x00, 0x00, 0x00), wxHTML_CLR_FOREGROUND));
+
+        ParseInner(tag);
+
+        m_WParser->GetContainer()->InsertCell(
+            new CodeBackgroundCell(wxColour(0xf4, 0xf4, 0xf4), true));
+
+        m_WParser->SetFontFixed(oldFixed);
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlFontCell(m_WParser->CreateCurrentFont()));
+
+        m_WParser->SetActualColor(oldColour);
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlColourCell(oldColour, wxHTML_CLR_FOREGROUND));
+
+        m_WParser->SetActualBackgroundMode(oldBgMode);
+        m_WParser->SetActualBackgroundColor(oldBgColour);
+        m_WParser->GetContainer()->InsertCell(
+            new wxHtmlColourCell(
+                oldBgColour,
+                oldBgMode == wxBRUSHSTYLE_TRANSPARENT
+                    ? wxHTML_CLR_TRANSPARENT_BACKGROUND
+                    : wxHTML_CLR_BACKGROUND));
+
+        return true;
+    }
+};
+
+class CodeTagModule : public wxHtmlTagsModule
+{
+    DECLARE_DYNAMIC_CLASS(CodeTagModule)
+public:
+    void FillHandlersTable(wxHtmlWinParser *parser)
+    {
+        parser->AddTagHandler(new CodeTagHandler());
+    }
+};
+
+IMPLEMENT_DYNAMIC_CLASS(CodeTagModule, wxHtmlTagsModule)
+#endif
+
 #include "psave.h"
 #include "functionkey.h"
 #include "datadir.h"
@@ -59,13 +285,15 @@
 #include "splash.h"
 #include "definition.h"
 
-#if defined(__WXMSW__) && (_DEBUG) //** only run vld in debug version
-//#include <vld.h>
+#if defined(__WXMSW__) && (_DEBUG) && !defined(_M_ARM64) //** only run vld in debug version
+#include <vld.h>
 #endif
 
 #define VU_RED 60
 #define VU_MAX 100
 #define VU_HI 10
+
+#define CHECKBOX_HIT_WIDTH 20
 
 PopupDialog *popupDialog_;
 
@@ -91,8 +319,10 @@ wxString guiSizers[] =
 {
     "ComputerBottomLeft",
     "ComputerBottomRight",
+    "ComputerTopRight",
     "AssBottomRight",
     "DebugRight",
+    "DebugRight2",
     "MemoryDumpBottomRight",
     "MemoryDumpBottomLeft",
     "MemoryDumpBottom",
@@ -236,20 +466,83 @@ void CheckBoxListCtrl::onMouseRelease(wxMouseEvent& event)
     int flags;
 
     int item = (int)HitTest(event.GetPosition(), flags);
-    if (flags == wxLIST_HITTEST_ONITEMICON)
+
+    bool onCheckBox = (flags == wxLIST_HITTEST_ONITEMICON);
+    if (!onCheckBox && item != wxNOT_FOUND && (flags & wxLIST_HITTEST_ONITEM))
     {
-        if (idReference == "BreakPointWindow")
-            p_Main->switchBreakPoint(item);
+        // Icon hit-test flags are not reported consistently on every backend; use the left edge of the item instead
+        wxRect itemRect;
+        GetItemRect(item, itemRect);
+        onCheckBox = (event.GetPosition().x - itemRect.x) < CHECKBOX_HIT_WIDTH;
+    }
+    if (onCheckBox)
+    {
+        if (idReference == "BreakPointAndTrapWindow")
+            p_Main->switchBreakPointAndTrap(item);
         if (idReference == "Chip8BreakPointWindow")
             p_Main->switchChip8BreakPoint(item);
-        if (idReference == "TrapWindow")
-            p_Main->switchTrap(item);
-        if (idReference == "TregWindow")
-            p_Main->switchTreg(item);
-
     }
     else
         event.Skip();
+}
+
+// The checked/unchecked bitmaps are 13x13. In list mode the generic wxListCtrl
+// draws the icon and the label from the same top edge of the item, so when the
+// text line is taller than the bitmap the checkbox looks top aligned. On GTK
+// pad the bitmaps so the checkbox is centred on the text line; the other
+// backends align the icon themselves.
+static wxBitmap centreDebuggerCheckBoxBitmap(const wxBitmap &bitmap, int height)
+{
+    if (bitmap.GetHeight() >= height)
+        return bitmap;
+
+    wxImage image = bitmap.ConvertToImage();
+    if (!image.IsOk())
+        return bitmap;
+
+    const int width = image.GetWidth();
+    const int offset = (height - image.GetHeight()) / 2;
+
+    wxImage canvas(width, height);
+    unsigned char *canvasData = canvas.GetData();
+    const unsigned char *imageData = image.GetData();
+
+    for (int i = 0; i < width * height * 3; i++)
+        canvasData[i] = 0xFF;
+
+    for (int y = 0; y < image.GetHeight(); y++)
+        for (int x = 0; x < width * 3; x++)
+            canvasData[((y + offset) * width * 3) + x] = imageData[(y * width * 3) + x];
+
+    return wxBitmap(canvas);
+}
+
+wxImageList *createDebuggerCheckBoxImageList(wxListCtrl *listCtrl, const wxString &imagesDir, int &checkedIndex, int &uncheckedIndex)
+{
+    wxBitmap checked(imagesDir + "/checked.png", wxBITMAP_TYPE_PNG);
+    wxBitmap unchecked(imagesDir + "/unchecked.png", wxBITMAP_TYPE_PNG);
+
+    int height = checked.GetHeight();
+
+#if !defined(__linux__)
+    (void)listCtrl;
+#endif
+
+#if defined(__linux__)
+    // Row height is the text height plus 6 and the icon is drawn at the top
+    // edge plus 2; charHeight + 2 centres the icon in that row.
+    if (listCtrl && listCtrl->GetCharHeight() + 2 > height)
+        height = listCtrl->GetCharHeight() + 2;
+#endif
+
+    checked = centreDebuggerCheckBoxBitmap(checked, height);
+    unchecked = centreDebuggerCheckBoxBitmap(unchecked, height);
+
+    wxImageList *imageList = new wxImageList(checked.GetWidth(), height, true, 2);
+    checkedIndex = imageList->Add(checked, wxColour (255, 255, 255));
+    uncheckedIndex = imageList->Add(unchecked, wxColour (255, 255, 255));
+
+    return imageList;
 }
 
 SlotEdit::SlotEdit() 
@@ -475,9 +768,13 @@ void MemEdit::saveNumber(int number)
 }
 
 DEFINE_EVENT_TYPE(OPEN_PRINTER_WINDOW)
-DEFINE_EVENT_TYPE(wxEVT_ERROR_MSG)
-DEFINE_EVENT_TYPE(KILL_COMPUTER)
-//DEFINE_EVENT_TYPE(GUI_MSG) // This is for wx 2.8.12 but doesn't actually work
+#if !wxCHECK_VERSION(2, 9, 0)
+DEFINE_EVENT_TYPE(wxEVT_COMPUTER_MSG)
+#endif
+#if !wxCHECK_VERSION(2, 9, 0)
+// wx 2.8: definition for the DECLARE_EVENT_TYPE(wxEVT_GUI_MSG) in main.h (wxDEFINE_EVENT is 2.9+)
+DEFINE_EVENT_TYPE(wxEVT_GUI_MSG)
+#endif
 
 BEGIN_EVENT_TABLE(Main, DebugWindow)
 
@@ -541,68 +838,30 @@ BEGIN_EVENT_TABLE(Main, DebugWindow)
     EVT_MENU(XRCID("XML"), Main::onXmlRomRamOptionXml)
 
     EVT_NOTEBOOK_PAGE_CHANGED(XRCID("DebuggerChoiceBook"), Main::onDebuggerChoiceBook)
+    EVT_NOTEBOOK_PAGE_CHANGED(XRCID("IoChoiceBook"), Main::onMessageChoiceBook)
+
     EVT_TIMER(902, Main::vuTimeout)
-//    EVT_TIMER(903, Main::cpuTimeout)
+    EVT_TIMER(903, Main::beepTimeout)
     EVT_TIMER(905, Main::updateCheckTimeout)
     EVT_TIMER(906, Main::traceTimeout)
     EVT_TIMER(907, Main::debounceTimeout)
     EVT_TIMER(908, Main::guiSizeTimeout)
     EVT_TIMER(909, Main::guiRedrawBarTimeOut)
     EVT_TIMER(910, Main::directAssTimeout)
+    EVT_TIMER(911, Main::ct2425AutoRunTimeout)
+    EVT_TIMER(912, Main::guiSizeReapplyTimeout)
 
     EVT_KEY_DOWN(Main::onKeyDown)
     EVT_KEY_UP(Main::onKeyUp)
     EVT_MOUSEWHEEL(Main::onWheel)
 
-    EVT_ERROR_MSG(wxID_ANY, Main::errorMessageEvent)
-
-    EVT_GUI_MSG(SET_LOCATION, Main::setLocationEvent)
-    EVT_GUI_MSG(SET_SW_NAME, Main::setSwNameEvent)
-    EVT_GUI_MSG(SET_TAPE_STATE, Main::setTapeStateEvent)
-    EVT_GUI_MSG(SET_TEXT_VALUE, Main::setTextValueEvent)
-    EVT_GUI_MSG(SET_STATIC_TEXT_VALUE, Main::setStaticTextValueEvent)
-    EVT_GUI_MSG(SET_BUTTON_LABEL, Main::setButtonLabelEvent)
-    EVT_GUI_MSG(SET_CHECK_BOX, Main::setCheckBoxEvent)
-    EVT_GUI_MSG(PRINT_DEFAULT, Main::printDefaultEvent)
-    EVT_GUI_MSG(PRINT_PARALLEL, Main::printParallelEvent)
-    EVT_GUI_MSG(PRINT_PARALLEL_FINISHED, Main::printParallelFinishedEvent)
-    EVT_GUI_MSG(PRINT_THERMAL, Main::printThermalEvent)
-    EVT_GUI_MSG(PRINT_THERMAL_FINISHED, Main::printThermalFinishedEvent)
-    EVT_GUI_MSG(PRINT_SERIAL, Main::printSerialEvent)
-    EVT_GUI_MSG(PRINT_SERIAL_FINISHED, Main::printSerialFinishedEvent)
-    EVT_GUI_MSG(PRINT_PECOM, Main::printPecomEvent)
     EVT_GUI_MSG(SHOW_MESSAGE_BOX, Main::ShowMessageBoxEvent)
     EVT_GUI_MSG(SHOW_ADDRESS_POPUP, Main::ShowAddressPopupEvent)
     EVT_GUI_MSG(SHOW_FILE_SELECTOR, Main::showFileSelectorEvent)
-    EVT_GUI_MSG(SET_FM_GUI, Main::setFandMBasicGuiEvent)
-    EVT_GUI_MSG(SET_SAVE_START, Main::setSaveStartEvent)
-    EVT_GUI_MSG(SET_SAVE_END, Main::setSaveEndEvent) 
-    EVT_GUI_MSG(SET_VIDEO_FULLSCREEN, Main::setVideoFullScreenEvent)
-    EVT_GUI_MSG(SET_VT_FULLSCREEN, Main::setVtFullScreenEvent)
-    EVT_GUI_MSG(CHANGE_NOTEBOOK, Main::setChangeNoteBookEvent)
-    EVT_GUI_MSG(DISABLE_CONTROLS, Main::setDisableControlsEvent)
-    EVT_GUI_MSG(UPDATE_TITLE, Main::setUpdateTitle)
-    EVT_GUI_MSG(SHOW_MESSAGE, Main::showMessageEvent)
-    EVT_GUI_MSG(SHOW_TEXT_MESSAGE, Main::showTextMessageEvent)
-    EVT_GUI_MSG(DEBOUNCE_TIMER, Main::setDebounceTimer)
-    EVT_GUI_MSG(ZOOM_CHANGE, Main::setZoomChange)
-    EVT_GUI_MSG(ZOOMVT_CHANGE, Main::setZoomVtChange)
     EVT_GUI_MSG(GET_CLIENT_SIZE, Main::GetClientSizeEvent)
     EVT_GUI_MSG(SET_CLIENT_SIZE, Main::SetClientSizeEvent)
-    EVT_GUI_MSG(REFRESH_VIDEO, Main::refreshVideoEvent)
-    EVT_GUI_MSG(REFRESH_PANEL, Main::refreshPanelEvent)
-    EVT_GUI_MSG(EVENT_ZOOM, Main::SetZoomEvent)
-    EVT_GUI_MSG(SET_CONVERT_STATE, Main::setConvertStateEvent)
-    EVT_GUI_MSG(SET_STATUS_BAR_LED, Main::setUpdateLedStatus)
-    EVT_GUI_MSG(ENABLE_CLOCK, Main::setEnableClockEvent)
-    EVT_GUI_MSG(PAUSE_STATE, Main::setPauseStateEvent)
-    EVT_GUI_MSG(CHANGE_HW_TAPE_STATE, Main::setHwTapeStateEvent)
-    EVT_GUI_MSG(SET_LOCATION_STATE, Main::setLocationStateEvent)
-    EVT_GUI_MSG(SET_VIPIILED, Main::setUpdateVipIILedStatus)
 
     EVT_SYS_COLOUR_CHANGED(Main::sysColourChangeEvent)
-
-    EVT_COMMAND(wxID_ANY, KILL_COMPUTER, Main::killComputer)
 
 END_EVENT_TABLE()
 
@@ -610,15 +869,48 @@ END_EVENT_TABLE()
 IMPLEMENT_APP_NO_MAIN(Emu1802)
 int main(int argc, char *argv[])
 {
+    // GTK3 on Wayland cannot composite the emulation-thread wxClientDC draws the
+    // emulator uses, which leaves the emulated screen black, while the X11
+    // backend paints it correctly. So prefer X11 - on a Wayland desktop that is
+    // XWayland - but only when an X display is really usable, so we never force
+    // a backend that cannot connect. XOpenDisplay resolves DISPLAY, honours
+    // XAUTHORITY and starts socket-activated XWayland on demand. If none is
+    // available we stay on Wayland and videoInitPaintDelivery() (below) puts the
+    // video window on the paint-handler delivery path. Set GDK_BACKEND yourself
+    // to override this choice.
+    if (getenv("GDK_BACKEND") == NULL)
+    {
+        Display *xDisplay = XOpenDisplay(NULL);
+        if (xDisplay != NULL)
+        {
+            XCloseDisplay(xDisplay);
+            setenv("GDK_BACKEND", "x11", 1);
+        }
+    }
+
     if (!XInitThreads())
-        return false;
+        return 1;
 
     wxDISABLE_DEBUG_SUPPORT();
 //    return wxEntry(argc, argv);
 
 //  code as suggested initially by Mark but replaced by two lines above as on Elf2K exit with assert
-    wxEntryStart( argc, argv );
-    wxTheApp->OnInit();
+//  wxEntryStart can fail (e.g. GTK could not be initialised because DISPLAY is
+//  unset or unreachable); in that case wxTheApp is not created, so it must not
+//  be dereferenced - just report the failure and exit instead of crashing.
+    if (!wxEntryStart( argc, argv ))
+        return 1;
+
+    // GTK is initialised now: decide how the video window reaches the screen,
+    // based on the GDK backend that was actually selected.
+    videoInitPaintDelivery();
+
+    if (!wxTheApp->OnInit())
+    {
+        wxEntryCleanup();
+        return 1;
+    }
+
     wxTheApp->OnRun();
     wxTheApp->OnExit();
     wxEntryCleanup();
@@ -642,6 +934,14 @@ bool Emu1802::OnInit()
 {
     if (!wxApp::OnInit())
         return false;
+    
+    // Opt in to native wxMSW dark mode before any window is created. Without
+    // this wxSystemSettings::GetAppearance().IsDark() stays false and the
+    // native control chrome (menu, wxChoice, notebook, scrollbars, panels) is
+    // created in light mode. DarkMode_Auto follows the Windows app mode.
+#if defined (__WXMSW__) && wxCHECK_VERSION(3,3,0)
+    MSWEnableDarkMode(wxApp::DarkMode_Auto);
+#endif
     
     wxSystemOptions::SetOption("msw.window.no-clip-children", 1);
     
@@ -688,7 +988,7 @@ bool Emu1802::OnInit()
     p_PageSetupData->SetMarginTopLeft(wxPoint(9, 9));
     p_PageSetupData->SetMarginBottomRight(wxPoint(9, 9));
 
-    int mainWindowX = (int)configPointer->Read("/Main/Window_Position_X", 30 + offsetX);
+    int mainWindowX = (int)configPointer->Read("/Main/", 30 + offsetX);
     int mainWindowY = (int)configPointer->Read("/Main/Window_Position_Y", 30 + offsetY);
     
     p_Main = new Main("Emma 02", wxPoint(mainWindowX, mainWindowY), wxSize(-1, -1), mode_, dataDir_, iniDirectory_);
@@ -794,7 +1094,7 @@ bool Emu1802::OnCmdLineParsed(wxCmdLineParser& parser)
     if (!mode_.portable)
     {
         if (!wxDir::Exists(iniDirectory_))
-            wxDir::Make(iniDirectory_);
+            EMMA_MKDIR(iniDirectory_);
     }
     else
     {
@@ -809,6 +1109,7 @@ bool Emu1802::OnCmdLineParsed(wxCmdLineParser& parser)
         dataDir_ = regPointer->Read("/DataDir", iniDirectory_);
         if (wxFile::Exists(dataDir_ + "emma_02.ini"))
         {
+            makeFileWritable( iniDirectory_ + "emma_02.ini" );
             if (wxCopyFile(dataDir_ + "emma_02.ini", iniDirectory_ + "emma_02.ini"))
                 wxRemoveFile (dataDir_ + "emma_02.ini");
         }
@@ -823,9 +1124,10 @@ bool Emu1802::OnCmdLineParsed(wxCmdLineParser& parser)
     applicationDirectory_ = applicationFile.GetPath(wxPATH_GET_VOLUME|wxPATH_GET_SEPARATOR, wxPATH_NATIVE);
     if (!wxFile::Exists(applicationDirectory_ + "main_11.xrc"))
     {
-        applicationDirectory_ = wxStandardPaths::Get().GetExecutablePath();
-        applicationDirectory_ = applicationDirectory_.Left(applicationDirectory_.Len()-11);
-        applicationDirectory_ = applicationDirectory_ + "share" + pathSeparator_ + "emma_02" + pathSeparator_;
+        wxFileName exeFile(wxStandardPaths::Get().GetExecutablePath());
+        exeFile.RemoveLastDir();        // <prefix>/bin/emma_02 -> <prefix>/bin
+        applicationDirectory_ = exeFile.GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR, wxPATH_NATIVE)
+                              + "share" + pathSeparator_ + "emma_02" + pathSeparator_;
     }
 #endif
 #if defined (__WXMAC__)
@@ -892,7 +1194,7 @@ bool Emu1802::OnCmdLineParsed(wxCmdLineParser& parser)
 
         computerLower = computer;
         computerLower.MakeLower();
-        bool dirFound = dir->GetFirst(&dirName,  wxEmptyString, wxDIR_DIRS);
+        bool dirFound = dir->IsOpened() && dir->GetFirst(&dirName,  wxEmptyString, wxDIR_DIRS);
         while (dirFound)
         {
             dirNameLower = dirName;
@@ -1270,8 +1572,23 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                     line3=inputFile.GetNextLine(); // border line
                     line3.Trim(false);
 
-                    line4=inputFile.GetNextLine(); // object line
+                    line4=inputFile.GetNextLine(); // object or option line
                     line4.Trim(false);
+
+                    // wxFormBuilder emits <option> (proportion) between <border>
+                    // and <object>. Consume it here so the read-ahead below still
+                    // finds the object line and the _12/_14 outputs keep the
+                    // flag, border and option.
+                    wxString optionLine;
+                    bool hasOption = false;
+
+                    if (line4.Left(8) == "<option>")
+                    {
+                        optionLine = line4;
+                        hasOption = true;
+                        line4=inputFile.GetNextLine(); // object line
+                        line4.Trim(false);
+                    }
 
                     markup2 = getMarkup(line4);
 
@@ -1298,12 +1615,23 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                         //        outputApplicationFile14.AddLine("<flag>wxGROW|"+flagLine);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
 
                                 outputFile12.AddLine(line3);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile12.AddLine(optionLine);
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
 
                                 outputFile12.AddLine(line4);
                                 outputFile14.AddLine(line4);
@@ -1315,11 +1643,18 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile11.AddLine(line2);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
                               
                                 outputFile12.AddLine(line2);
                                 outputFile12.AddLine(line3);
+                                if (hasOption)
+                                    outputFile12.AddLine(optionLine);
                                 outputFile12.AddLine(line4);
                                 
                                 line5=inputFile.GetNextLine(); // orient line
@@ -1358,6 +1693,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile14.AddLine(line2);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
                                 outputFile14.AddLine(line4);
                                 outputApplicationFile14.AddLine(line4);
                                 outputFile14.AddLine(line5);
@@ -1371,6 +1711,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputApplicationFile11.AddLine(line2);
                                 outputFile11.AddLine(line3);
                                 outputApplicationFile11.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile11.AddLine(optionLine);
+                                    outputApplicationFile11.AddLine(optionLine);
+                                }
                                 outputFile11.AddLine(line4);
                                 outputApplicationFile11.AddLine(line4);
 
@@ -1381,6 +1726,12 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                                 outputFile12.AddLine(line3);
                                 outputFile14.AddLine(line3);
                                 outputApplicationFile14.AddLine(line3);
+                                if (hasOption)
+                                {
+                                    outputFile12.AddLine(optionLine);
+                                    outputFile14.AddLine(optionLine);
+                                    outputApplicationFile14.AddLine(optionLine);
+                                }
 
                                 outputFile12.AddLine(line4);
                                 outputFile14.AddLine(line4);
@@ -1394,6 +1745,11 @@ void Emu1802::createXmlFile(wxString xrcDir, wxString xrcFile)
                        outputApplicationFile11.AddLine(line2);
                        outputFile11.AddLine(line3);
                        outputApplicationFile11.AddLine(line3);
+                       if (hasOption)
+                       {
+                           outputFile11.AddLine(optionLine);
+                           outputApplicationFile11.AddLine(optionLine);
+                       }
                        outputFile11.AddLine(line4);
                        outputApplicationFile11.AddLine(line4);
                     }
@@ -1512,10 +1868,21 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
 
     popupDialog_ = NULL;
     emmaClosing_ = false;
+    guiSizeReapplyPointer = NULL;
+    guiSizeReapplyStarted_ = false;
+    guiSizeStartupReapply_ = false;
+    debuggerWidthChecked_ = false;
     
     xmlLoaded_ = false;
     configurationMenuOn_ = false;
     guiInitialized_ = false;
+
+    // First thing in the body, so it still runs before the per-directory install prompts below
+    // and before any code needs the software directories. It cannot move back into the GuiMain
+    // constructor: reInstall() uses Main members that are not constructed yet at that point
+    // (todo 12.6 crash).
+    checkInstallDefaultData();
+
     
 #ifndef __WXMAC__
     SetIcon(wxICON(app_icon));
@@ -1531,6 +1898,34 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     {
         SetMenuBar(wxXmlResource::Get()->LoadMenuBar("Main_Menu"));
         wxXmlResource::Get()->LoadPanel(this, "Main_GUI");
+#if defined(__linux__)
+        // Trim the Debugger 1802 button labels and apply the compact borderless
+        // field heights before measuring the default GUI size, so the default
+        // width/height reflect the compact Linux Debugger and Memory Dump pages
+        // instead of the taller XRC/GTK metrics.
+        setLinuxDebugButtonLabels();
+        setLinuxDebugChoiceSizes();
+        setLinuxDebugEditSizes();
+#endif
+#if defined(__linux__) && defined(__WXGTK3__)
+        // GTK3 default button padding leaves only a few pixels for the 16x16
+        // cassette icons inside the 12,12d bitmap buttons, so the icons render
+        // as thin bars. Use the same tight padding as the Debugger 1802 buttons.
+        const char* casButtons[] =
+        {
+            "CasStopXml", "CasSaveXml", "CasRewindXml", "CasLoadXml",
+            "CasPauseXml", "CasForwardXml", "RealCasLoadXml",
+            "CasStop1Xml", "CasSave1Xml", "CasLoad1Xml",
+            "EjectCasXml", "EjectCas1Xml"
+        };
+        for (size_t i = 0; i < sizeof(casButtons) / sizeof(casButtons[0]); i++)
+        {
+            wxWindow* casButton = FindWindow(XRCID(casButtons[i]));
+            if (casButton != NULL)
+                wxWindowGtkCssAccess::ApplyCssStyle(casButton,
+                    "button { padding-left: 2px; padding-right: 2px; }");
+        }
+#endif
         
         defaultGuiSize_ = getDefaultGuiSize();
         
@@ -1545,8 +1940,15 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
             windowInfo.mainwX = (int)configPointer->Read("/Main/Window_Size_X_133", defaultGuiSize_.x);
             windowInfo.mainwY = (int)configPointer->Read("/Main/Window_Size_Y_133", defaultGuiSize_.y);
         }
-        
+
         this->SetSize(wxSize(windowInfo.mainwX, windowInfo.mainwY));
+#if defined(__linux__)
+        // wxGTK X11 adds the WM title bar height to the frame size after the
+        // first show (_NET_FRAME_EXTENTS). Writing GetSize() back then grows
+        // the saved Window_Size_Y_133 by the title bar height on every start.
+        // Re-apply the configured size once the decorations are known.
+        guiSizeStartupReapply_ = true;
+#endif
     }
 
     updateMemory_ = false;
@@ -1558,11 +1960,16 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         rowChanged_[y] = false;
 
     xmlLoaded_ = true;
+    traceTimeStart_ = 0;
 
     eventNumber_ = 0;
 
     wxString helpFile = applicationDirectory_ + "emma_02.htb";
 
+#if wxCHECK_VERSION(2, 9, 0)
+    codeTagModule_ = new CodeTagModule();
+    wxHtmlWinParser::AddModule(codeTagModule_);
+#endif
     help_ = new MyHtmlHelpController(wxHF_TOOLBAR | wxHF_CONTENTS | wxHF_INDEX | wxHF_SEARCH | wxHF_BOOKMARKS | wxHF_PRINT | wxHF_BOOKMARKS);
         
     if (!help_->AddBook(helpFile))
@@ -1573,19 +1980,8 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     if (mode_.gui)
     {
         this->Connect(XRCID(GUICOMPUTERNOTEBOOK), wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, wxNotebookEventHandler(Main::onComputer) );
-        wxFont smallFont(6, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-        XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetFont(smallFont);
-        
-        wxFont* defaultFont;
 
-        if (fontSize_ == 11)
-        {
-            defaultFont = new wxFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
-            defaultFont->SetPointSize(fontSize_);
-        }
-        else
-            defaultFont = new wxFont(fontSize_, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-
+        wxFont* defaultFont = createGuiFont(fontSize_);
         XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetFont(*defaultFont);
         delete defaultFont;
 
@@ -1623,15 +2019,16 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         bTextPointer = XRCCTRL(*this,"B", wxTextCtrl);
 
         traceWindowPointer = XRCCTRL(*this,"TraceWindow", wxTextCtrl);
+        videoTraceWindowPointer = XRCCTRL(*this,"VideoTraceWindow", wxTextCtrl);
+        otherTraceWindowPointer = XRCCTRL(*this,"OtherTraceWindow", wxTextCtrl);
         assInputWindowPointer = XRCCTRL(*this,"AssInputWindow", wxTextCtrl);
         assErrorWindowPointer = XRCCTRL(*this,"AssErrorMultiLine", wxTextCtrl);
-        breakPointWindowPointer = XRCCTRL(*this,"BreakPointWindow", wxListCtrl);
+        breakPointAndTrapWindowPointer = XRCCTRL(*this,"BreakPointAndTrapWindow", wxListCtrl);
         chip8BreakPointWindowPointer = XRCCTRL(*this,"Chip8BreakPointWindow", wxListCtrl);
-        tregWindowPointer = XRCCTRL(*this,"TregWindow", wxListCtrl);
-        trapWindowPointer = XRCCTRL(*this,"TrapWindow", wxListCtrl);
     }
 
     initConfig();
+    
     if (windowInfo.errorMessage != "")
         message(windowInfo.errorMessage);
 
@@ -1647,22 +2044,24 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         int answer = wxMessageBox("New release detected: \n\nRe-install of XML files recommended\n\nThis will overwrite files in the XML directory:\n"+dataDir_+"Xml"+pathSeparator_+"\n\nContinue to install default XML files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
         if (answer == wxYES)
         {
-           reInstall(applicationDirectory_ + "data" + pathSeparator_ + "Xml" + pathSeparator_, dataDir_ + "Xml" + pathSeparator_, pathSeparator_);
+           if (!reInstall(applicationDirectory_ + "data" + pathSeparator_ + "Xml" + pathSeparator_, dataDir_ + "Xml" + pathSeparator_, pathSeparator_))
+               reportReInstallFailure();
+
+           if (wxFile::Exists(dataDir_ + "CosmacElf"  + pathSeparator_+ "cosmac-elf,bare.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "FRED1" + pathSeparator_+ "21 I.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "FRED1_5" + pathSeparator_+ "bare.xml"))
+           {
+              answer = wxMessageBox("Old XML files detected: \n\nCleanup of Xml folder recommended\n\nThis will remove older .xml files:\n\nContinue cleanup of Xml folder?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
+              if (answer == wxYES)
+              {
+                 removeOldXml(dataDir_ + "Xml" + pathSeparator_, pathSeparator_);
+              }
+           }
         }
 
         answer = wxMessageBox("New release detected: \n\nRe-install of 1802 software files recommended\n\nThis will overwrite files in the 1802 software directory:\n"+dataDir_+"\n\nContinue to install default 1802 software files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
         if (answer == wxYES)
         {
-            reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_, "Xml");
-           
-            if (wxFile::Exists(dataDir_ + "CosmacElf"  + pathSeparator_+ "cosmac-elf,bare.xml"))
-            {
-               answer = wxMessageBox("Old XML files detected: \n\nCleanup of Xml folder recommended\n\nThis will remove older .xml files:\n"+dataDir_+"\n\nContinue cleanup of Xml folder?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
-               if (answer == wxYES)
-               {
-                  removeOldXml(dataDir_ + "Xml" + pathSeparator_, pathSeparator_);
-               }
-            }
+            if (!reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_, "Xml"))
+                reportReInstallFailure();
         }
     }
 
@@ -1671,8 +2070,8 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     wxDir *dir;
     wxString dirName;
     dir = new wxDir (applicationDirectory_ + "data" + pathSeparator_);
-   
-    bool dirFound = dir->GetFirst(&dirName, wxEmptyString, wxDIR_DIRS);
+
+    bool dirFound = dir->IsOpened() && dir->GetFirst(&dirName, wxEmptyString, wxDIR_DIRS);
     while (dirFound)
     {
         configPointer->Read(dirName + "/SoftwareDirInstalled", &softwareDirInstalled, false);
@@ -1685,18 +2084,20 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
                 int answer = wxMessageBox("1802 Software directory " + dirName + " does not exist, install default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
                 if (answer == wxYES)
                 {
-                    wxDir::Make(dataDir + dirName);
-                    p_Main->reInstall(applicationDirectory_ + "data" + pathSeparator_ + dirName + pathSeparator_,  dataDir + dirName + pathSeparator_, pathSeparator_);
+                    EMMA_MKDIR(dataDir + dirName);
+                    if (!reInstall(applicationDirectory_ + "data" + pathSeparator_ + dirName + pathSeparator_,  dataDir + dirName + pathSeparator_, pathSeparator_))
+                        reportReInstallFailure();
                 }
                 configPointer->Write(dirName + "/SoftwareDirInstalled", true);
             }
             wxDir compDir(dataDir + dirName);
-            if (!compDir.HasFiles())
+            if (!compDir.HasFiles() && !compDir.HasSubDirs())
             {
                 int answer = wxMessageBox("1802 Software directory " + dirName + " is empty, install default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
                 if (answer == wxYES)
                 {
-                    p_Main->reInstall(applicationDirectory_ + "data" + pathSeparator_ + dirName + pathSeparator_,  dataDir + dirName + pathSeparator_, pathSeparator_);
+                    if (!reInstall(applicationDirectory_ + "data" + pathSeparator_ + dirName + pathSeparator_,  dataDir + dirName + pathSeparator_, pathSeparator_))
+                        reportReInstallFailure();
                 }
                 configPointer->Write(dirName + "/SoftwareDirInstalled", true);
             }
@@ -1704,12 +2105,12 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
         dirFound = dir->GetNext(&dirName);
     }
     delete dir;
-    bool redundantFilesRemoveCheck;
-    configPointer->Read("/Main/RedundantFilesRemoveCheck", &redundantFilesRemoveCheck, false);
-    if (!redundantFilesRemoveCheck)
+    bool redundantFilesRemoveCheck2;
+    configPointer->Read("/Main/RedundantFilesRemoveCheck2", &redundantFilesRemoveCheck2, false);
+    if (!redundantFilesRemoveCheck2)
     {
         removeRedundantFiles();
-        configPointer->Write("/Main/RedundantFilesRemoveCheck", true);
+        configPointer->Write("/Main/RedundantFilesRemoveCheck2", true);
     }
  
     if (forceGuiSizeReset && mode_.window_position_fixed)
@@ -1719,54 +2120,78 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     
     oldGauge_ = 1;
     vuPointer = new wxTimer(this, 902);
- //   cpuPointer = new wxTimer(this, 903);
+    beepTimerPointer = new wxTimer(this, 903);
     updateCheckPointer = new wxTimer(this, 905);
     traceTimeoutPointer = new wxTimer(this, 906);
     keyDebounceTimeoutPointer = new wxTimer(this, 907);
     guiSizeTimeoutPointer = new wxTimer(this, 908);
     guiRedrawBarTimeOutPointer = new wxTimer(this, 909);
     directAssPointer = new wxTimer(this, 910);
+    ct2425AutoRunPointer = new wxTimer(this, 911);
+    guiSizeReapplyPointer = new wxTimer(this, 912);
     guiSizeTimerStarted_ = false;
+    guiSizeReapplyStarted_ = false;
     
     this->connectKeyEvent(this);
 
     wxSystemOptions::SetOption("msw.window.no-clip-children", 0);
     
     updateCheckStarted_ = false;
+    updateCheckHasUpdate_ = false;
     if (mode_.update_check) 
         updateCheckPointer->Start(10000, wxTIMER_ONE_SHOT);
 
     guiInitialized_ = true;
-    panelRefreshOngoing_ = false;
-    videoRefreshOngoing_ = false;
     emuClosing_ = false;
 }
 
 Main::~Main()
 {
+    // The update check runs on a detached thread. Stop it before anything is
+    // torn down, and on every exit path (the saveOnExit_ early return below
+    // used to skip the wait entirely), otherwise the thread can still touch
+    // this half-destructed frame (todo 7.9).
+    emmaClosing_ = true;
+    stopUpdateCheckThread();
+
     delete vuPointer;
     delete directAssPointer;
+    delete ct2425AutoRunPointer;
 //    delete cpuPointer;
     delete updateCheckPointer;
     delete traceTimeoutPointer;
+    delete beepTimerPointer;
     delete keyDebounceTimeoutPointer;
     delete guiSizeTimeoutPointer;
     delete guiRedrawBarTimeOutPointer;
+    delete guiSizeReapplyPointer;
     delete help_;
+#if wxCHECK_VERSION(2, 9, 0)
+    if (codeTagModule_)
+    {
+        wxHtmlWinParser::RemoveModule(codeTagModule_);
+        delete codeTagModule_;
+        codeTagModule_ = NULL;
+    }
+#endif
     if (configPointer == NULL || !saveOnExit_)
         return;
 
     this->GetPosition(&mainWindowX_, &mainWindowY_);
     writeConfig();
-    
+}
+
+void Main::stopUpdateCheckThread()
+{
+    updateCheckPointer->Stop();
+
     if (updateCheckStarted_)
     {
+        updateCheckStarted_ = false;
         {
             wxCriticalSectionLocker enter(m_pUpdateCheckThreadCS);
             if (m_pUpdateCheckThread)         // does the thread still exist?
-            {
                 m_pUpdateCheckThread->Delete();
-            }
         }
         // exit from the critical section to give the thread
         // the possibility to enter its destructor
@@ -1778,9 +2203,13 @@ Main::~Main()
                 if (!m_pUpdateCheckThread) break;
             }
             // wait for thread completion
-            wxThread::This()->Sleep(1);
+            wxThread::Sleep(1);
         }
     }
+
+    // The thread is gone, so no new result can be queued; drop one that was
+    // queued but not yet dispatched, it must not run against a dying frame.
+    gEmmaCallDispatcher->DropPending();
 }
 
 wxSize Main::getPosition(wxString control, wxSize size)
@@ -1806,18 +2235,8 @@ wxSize Main::getDefaultGuiSize()
         number++;
     }
     
-#if defined (__WXMAC__)
-    size.x += 40;
-    size.y += 86;
-#endif
-#if defined (__linux__)
-    size.x += 24;
-    size.y += 126;
-#endif
-#if defined (__WXMSW__)
-    size.x += 44;
-    size.y += 110;
-#endif
+    size.x += windowInfo.windowSizeX;
+    size.y += windowInfo.windowSizeY;
 
     return size;
 }
@@ -2045,14 +2464,18 @@ void Main::initConfig()
     borderX[VIDEOXML1864] = 8;
     borderY[VIDEOXML1864] = 32;  //1864
     borderX[VIDEOXMLSN76430N] = 0;
-    borderY[VIDEOXMLSN76430N] = 0;  //1864
+    borderY[VIDEOXMLSN76430N] = 0;  //Cybervision
     borderX[VIDEOVIP2K] = 0;
     borderY[VIDEOVIP2K] = 0;  //VIP2K
     borderX[VIDEOFRED] = 0;
     borderY[VIDEOFRED] = 0;  //FRED
     borderX[VIDEOCOIN] = 11;
     borderY[VIDEOCOIN] = 33;  //Coin
-
+    borderX[VIDEOSTUDIOIV] = 33;
+    borderY[VIDEOSTUDIOIV] = 20;  //Studio IV
+    borderX[VIDEOSCN2672] = 4;
+    borderY[VIDEOSCN2672] = 4;  //SCN2672
+   
     colour[COL_PIXIE_FORE] = "#ffffff";    // foreground pixie
     colour[COL_PIXIE_BACK] = "#000000";    // background pixie
     colour[COL_CDP1862_BLACK] = "#141414";
@@ -2130,8 +2553,10 @@ void Main::initConfig()
     colour[COL_ST4_BACK_YELLOW] = "#d0d000";
     colour[COL_ST4_BACK_CYAN] = "#00d0d0";
     colour[COL_ST4_BACK_WHITE] = "#fbfbfb";
+    colour[COL_SCN2672_FORE] = "#00ff00";    // foreground SCN2672
+    colour[COL_SCN2672_BACK] = "#004000";    // background SCN2672
 
-    setScreenInfo(0, COL_MAX, colour, VIDEOXMLMAX, borderX, borderY);
+    setScreenInfo(0, COL_MAX, colour, borderX, borderY);
     setComputerInfo("Xml", "");
         
     if (mode_.gui)
@@ -2149,10 +2574,11 @@ void Main::readConfig()
 
     wxString RomRamOptionString = configPointer->Read("/Main/XmlRomRamOption", "GUI");
     if (mode_.gui)
-       menubarPointer->Check(XRCID(RomRamOptionString), true);
+       menubarPointer->Check(wxXmlResource::GetXRCID(RomRamOptionString), true);
     XmlRomRamOptionGui_ = (RomRamOptionString == "GUI");
 
     readDebugConfig();
+    readGuiDebuggerConfig();
     readSbConfig();
     readXmlConfig();
 
@@ -2184,7 +2610,7 @@ void Main::readConfig()
 #ifdef __WXMAC__
     functionKey_[13] = (int)configPointer->Read("/Main/Ctrlv_Key", (long)86);
 #else
-    functionKey_[13] = (int)configPointer->Read("/Main/Ctrlv_Key", (long)WXK_CONTROL_V);
+    functionKey_[13] = (int)configPointer->Read("/Main/Ctrlv_Key", (long)EMMA_KEY_CTRL_V);
 #endif
     
     wxString cpuTypeString = configPointer->Read("/Main/Cpu_Type", "CDP1805");
@@ -2196,14 +2622,7 @@ void Main::readConfig()
 
     if (mode_.gui)
     {
-        wxFont* defaultFont;
-        if (fontSize_ == 11)
-        {
-            defaultFont = new wxFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
-            defaultFont->SetPointSize(fontSize_);
-        }
-        else
-            defaultFont = new wxFont(fontSize_, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+        wxFont* defaultFont = createGuiFont(fontSize_);
 
         XRCCTRL(*this, "LapTimeTrigger", wxChoice)->SetSelection(lapTimeTrigger_);
         XRCCTRL(*this, "AssSaveDebugFile", wxCheckBox)->SetValue(saveDebugFile_);
@@ -2212,21 +2631,17 @@ void Main::readConfig()
         menubarPointer->Check(XRCID("MI_FullScreenFloat"), fullScreenFloat_);
         menubarPointer->Check(XRCID("MI_FixedWindowPosition"), mode_.window_position_fixed);
         menubarPointer->Check(XRCID("MI_NumPad"), useNumPad_);
-#if defined(__WXMAC__)
-        if (fontSize_ == 11)
-#else
-        if (fontSize_ == 9)
-#endif
+        if (guiFontPointSize(fontSize_) == guiFontPointSize(11))
             menubarPointer->Check(XRCID("MI_FontSize11"), true);
         else
             menubarPointer->Check(XRCID("MI_FontSize14"), true);
 
-        menubarPointer->Check(XRCID(equalizationString), true);
-        menubarPointer->Check(XRCID(cpuTypeString), true);
-        menubarPointer->Check(XRCID(cpuStartupRegistersString), true);
-        menubarPointer->Check(XRCID(cpuStartupRamString), true);
-        menubarPointer->Check(XRCID(cpuStartupVideoRamString), true);
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(equalizationString), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(cpuTypeString), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(cpuStartupRegistersString), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(cpuStartupRamString), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(cpuStartupVideoRamString), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         menubarPointer->SetFont(*defaultFont);
         delete defaultFont;
     }
@@ -2314,10 +2729,10 @@ void Main::readConfig()
         XRCCTRL(*this, "DebuggerChoiceBook", wxNotebook)->SetSelection(selected_tab);
 
         selected_tab = configPointer->Read("/Main/Selected_Tab", 0l);
-        if (selected_tab > DEBUGGERTAB)
+        if (selected_tab > MESSAGETAB)
             selected_tab = 0;
         XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSelection(selected_tab);
-        eventChangeNoteBook();
+        guiChangeNoteBook();
 
         int offset = 24;
         wxSize mainWindowSize = this->GetClientSize();
@@ -2327,7 +2742,7 @@ void Main::readConfig()
         if (windowInfo.operatingSystem == OS_WINDOWS_XP )
         {
             XRCCTRL(*this, "Computer", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
-            XRCCTRL(*this, "Configuration", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
+            XRCCTRL(*this, "Startup", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
             XRCCTRL(*this, "DirectAssembler", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
             XRCCTRL(*this, "Profiler", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
             XRCCTRL(*this, "PanelTrace", wxPanel)->SetBackgroundColour(wxColour(255,255,255));
@@ -2337,7 +2752,7 @@ void Main::readConfig()
 #endif
     }
    
-    psaveData_[0] = (int)configPointer->Read("/Main/Psave_Volume", 15l);
+    psaveData_[0] = (int)configPointer->Read("/Main/Psave_Volume", 6l);
     psaveData_[1] = (int)configPointer->Read("/Main/Psave_Bit_Rate", 1l);
     psaveData_[2] = (int)configPointer->Read("/Main/Psave_Bits_Per_Sample", 1l);
     psaveData_[3] = (int)configPointer->Read("/Main/Wav_Conversion_Type", 0l);
@@ -2364,6 +2779,31 @@ void Main::windowSizeChanged(wxSizeEvent& WXUNUSED(event))
     }
 
 }
+#elif defined(__linux__)
+void Main::windowSizeChanged(wxSizeEvent& event)
+{
+    if (guiSizeStartupReapply_)
+    {
+        wxSize current = GetSize();
+        if (current.x != windowInfo.mainwX || current.y != windowInfo.mainwY)
+        {
+            guiSizeStartupReapply_ = false;
+            SetSize(wxSize(windowInfo.mainwX, windowInfo.mainwY));
+            event.Skip();
+            return;
+        }
+    }
+    // wxGTK runs the sizer layout during the size event; a synchronous
+    // adjustGuiSize() is then overwritten by the sizer (seen on Leap 15.6
+    // with wxGTK2, where the Startup Message_Window stayed at its 329x274
+    // best size). Defer it like the Windows path so the explicit sizes win.
+    if (xmlLoaded_ && !guiSizeTimerStarted_)
+    {
+        guiSizeTimeoutPointer->Start(20, wxTIMER_ONE_SHOT);
+        guiSizeTimerStarted_ = true;
+    }
+    event.Skip();
+}
 #else
 void Main::windowSizeChanged(wxSizeEvent& event)
 {
@@ -2376,7 +2816,14 @@ void Main::windowSizeChanged(wxSizeEvent& event)
 void Main::adjustGuiSize()
 {
     wxSize mainWindowSize = this->GetClientSize();
-    
+
+    // GTK can emit a size event with a zero/tiny client size while windows are
+    // being shown, hidden or destroyed. Do not push those sizes into the
+    // controls: negative widths/heights make wxBitmap::Create() assert (and
+    // abort in release builds) in the debugger bitmaps.
+    if (mainWindowSize.x < 100 || mainWindowSize.y < 100)
+        return;
+
     if (mainWindowSize.x > 2000)
         mainWindowSize.x = 2000;
     if (mainWindowSize.y > 2000)
@@ -2384,10 +2831,14 @@ void Main::adjustGuiSize()
 #if defined(__linux__)
 #define BORDER_COR_X 8
 #define BORDER_COR_Y 8
-#define BORDER_COR_MESSAGE_X 6
-#define BORDER_COR_MESSAGE_Y 35
+#define BORDER_COR_MESSAGE_X 21
+#define BORDER_COR_MESSAGE_Y 67
+#define BORDER_COR_CONFIG_X 20
+#define BORDER_COR_CONFIG_Y 65
 #define BORDER_COR_1802TRACE_X 8
 #define BORDER_COR_1802TRACE_Y 45
+#define BORDER_COR_VIDEO_TRACE_X 17
+#define BORDER_COR_VIDEO_TRACE_Y 45
 #define BORDER_COR_BREAK_X 6
 #define BORDER_COR_BREAK_Y 35
 #define BORDER_COR_PSEUDOTRACE_X 8
@@ -2399,11 +2850,15 @@ void Main::adjustGuiSize()
 #if defined (__WXMSW__)
 #define BORDER_COR_X 10
 #define BORDER_COR_Y 10
-#define BORDER_COR_MESSAGE_X 6
-#define BORDER_COR_MESSAGE_Y 25
+#define BORDER_COR_MESSAGE_X 21
+#define BORDER_COR_MESSAGE_Y 57
+#define BORDER_COR_CONFIG_X 20
+#define BORDER_COR_CONFIG_Y 55
 #define BORDER_COR_1802TRACE_X 8
 #define BORDER_COR_1802TRACE_Y 48
-#define BORDER_COR_BREAK_X 6
+#define BORDER_COR_VIDEO_TRACE_X 17
+#define BORDER_COR_VIDEO_TRACE_Y 48
+#define BORDER_COR_BREAK_X 2
 #define BORDER_COR_BREAK_Y 49
 #define BORDER_COR_PSEUDOTRACE_X 18
 #define BORDER_COR_PSEUDOTRACE_Y 49
@@ -2414,64 +2869,87 @@ void Main::adjustGuiSize()
 #if defined(__WXMAC__)
 #define BORDER_COR_X 21
 #define BORDER_COR_Y 8
-#define BORDER_COR_MESSAGE_X 6
-#define BORDER_COR_MESSAGE_Y 30
+#define BORDER_COR_MESSAGE_X 21
+#define BORDER_COR_MESSAGE_Y 62
+#define BORDER_COR_CONFIG_X 20
+#define BORDER_COR_CONFIG_Y 60
 #define BORDER_COR_1802TRACE_X 11
 #define BORDER_COR_1802TRACE_Y 62
-#define BORDER_COR_BREAK_X 6
+#define BORDER_COR_VIDEO_TRACE_X 20
+#define BORDER_COR_VIDEO_TRACE_Y 62
+#define BORDER_COR_BREAK_X 0
 #define BORDER_COR_BREAK_Y 62
 #define BORDER_COR_PSEUDOTRACE_X 21
 #define BORDER_COR_PSEUDOTRACE_Y 62
 #define BORDER_COR_PSEUDOBREAK_X 2
 #define BORDER_COR_PSEUDOBREAK_Y 62
-#define BORDER_COR_DEBUGGER_Y 35
+#define BORDER_COR_DEBUGGER_Y 20
 #endif
     
     if (xmlLoaded_)
     {
         int fontFactorX = 0, fontFactorY = 0, debugTraceWindowX = 10;
         
-#if defined(__WXMAC__)
-        if (fontSize_ != 11)
-#else
-        if (fontSize_ != 9)
-#endif
+        if (guiFontPointSize(fontSize_) != guiFontPointSize(11))
         {
             fontFactorX = 8;
             fontFactorY = 6;
             debugTraceWindowX = 0;
         }
         XRCCTRL(*this, "DebuggerChoiceBook", wxNotebook)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
+        XRCCTRL(*this, "IoChoiceBook", wxNotebook)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
+#if defined(__linux__)
+        // wxGTK2 (openSUSE Leap 15.6): the outer Panels notebook is not resized with the
+        // frame (the Main_GUI sizer item is wxALIGN_LEFT without proportion), so size
+        // it explicitly like the inner notebooks.
+        XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSize(mainWindowSize);
+#endif
         XRCCTRL(*this, "PanelDirectAssembler", wxPanel)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
         XRCCTRL(*this, "PanelProfiler", wxPanel)->SetClientSize(mainWindowSize.x-BORDER_COR_X, mainWindowSize.y-BORDER_COR_Y);
 
-        wxPoint position, positionBreakPointWindow, positionBreakPointWindowText;
+        wxPoint position, positionBreakPointWindow;
         
         position = XRCCTRL(*this, "Message_Window", wxTextCtrl)->GetPosition();
         XRCCTRL(*this, "Message_Window", wxTextCtrl)->SetSize(mainWindowSize.x-position.x-BORDER_COR_MESSAGE_X-fontFactorX, mainWindowSize.y-position.y-BORDER_COR_MESSAGE_Y-fontFactorY);
-        
+       
+        position = XRCCTRL(*this, "VideoTraceWindow", wxTextCtrl)->GetPosition();
+        XRCCTRL(*this, "VideoTraceWindow", wxTextCtrl)->SetSize(mainWindowSize.x-position.x-BORDER_COR_VIDEO_TRACE_X-fontFactorX, mainWindowSize.y-position.y-BORDER_COR_VIDEO_TRACE_Y-fontFactorY);
+
+        position = XRCCTRL(*this, "OtherTraceWindow", wxTextCtrl)->GetPosition();
+        XRCCTRL(*this, "OtherTraceWindow", wxTextCtrl)->SetSize(mainWindowSize.x-position.x-BORDER_COR_VIDEO_TRACE_X-fontFactorX, mainWindowSize.y-position.y-BORDER_COR_VIDEO_TRACE_Y-fontFactorY);
+
         position = XRCCTRL(*this, "TraceWindow", wxTextCtrl)->GetPosition();
         XRCCTRL(*this, "TraceWindow", wxTextCtrl)->SetSize(mainWindowSize.x-position.x-BORDER_COR_1802TRACE_X-fontFactorX-debugTraceWindowX, mainWindowSize.y-position.y-BORDER_COR_1802TRACE_Y-fontFactorY);
-        positionBreakPointWindow = XRCCTRL(*this, "BreakPointWindow", wxListCtrl)->GetPosition();
-        positionBreakPointWindowText = XRCCTRL(*this, "BreakPointWindowText", wxStaticText)->GetPosition();
-        XRCCTRL(*this, "BreakPointWindow", wxListCtrl)->SetSize((position.x-BORDER_COR_BREAK_X)/3, mainWindowSize.y-positionBreakPointWindow.y-BORDER_COR_BREAK_Y-fontFactorY);
-        positionBreakPointWindow.x += (position.x/3);
-        positionBreakPointWindowText.x = positionBreakPointWindow.x;
-        XRCCTRL(*this, "TregWindowText", wxStaticText)->SetPosition(positionBreakPointWindowText);
-        XRCCTRL(*this, "TregWindow", wxListCtrl)->SetPosition(positionBreakPointWindow);
-        XRCCTRL(*this, "TregWindow", wxListCtrl)->SetSize((position.x-BORDER_COR_BREAK_X)/3, mainWindowSize.y-positionBreakPointWindow.y-BORDER_COR_BREAK_Y-fontFactorY);
-        positionBreakPointWindow.x += (position.x/3);
-        positionBreakPointWindowText.x = positionBreakPointWindow.x;
-        XRCCTRL(*this, "TrapWindowText", wxStaticText)->SetPosition(positionBreakPointWindowText);
-        XRCCTRL(*this, "TrapWindow", wxListCtrl)->SetPosition(positionBreakPointWindow);
-        XRCCTRL(*this, "TrapWindow", wxListCtrl)->SetSize((position.x-BORDER_COR_BREAK_X)/3, mainWindowSize.y-positionBreakPointWindow.y-BORDER_COR_BREAK_Y-fontFactorY);
-        
+       
+        positionBreakPointWindow = breakPointAndTrapWindowPointer->GetPosition();
+        breakPointAndTrapWindowPointer->SetSize((position.x-BORDER_COR_BREAK_X), mainWindowSize.y-positionBreakPointWindow.y-BORDER_COR_BREAK_Y-fontFactorY);
+       
         position = XRCCTRL(*this, "Chip8TraceWindow", wxTextCtrl)->GetPosition();
         positionBreakPointWindow = XRCCTRL(*this, "Chip8BreakPointWindow", wxListCtrl)->GetPosition();
             XRCCTRL(*this, "Chip8TraceWindow", wxTextCtrl)->SetSize(mainWindowSize.x-position.x-BORDER_COR_PSEUDOTRACE_X-fontFactorX, mainWindowSize.y-position.y-BORDER_COR_PSEUDOTRACE_Y-fontFactorY);
             XRCCTRL(*this, "Chip8BreakPointWindow", wxListCtrl)->SetSize(position.x-BORDER_COR_PSEUDOBREAK_X, mainWindowSize.y-positionBreakPointWindow.y-BORDER_COR_PSEUDOBREAK_Y-fontFactorY);
-        
+
+        XRCCTRL(*this,"TregRegister",wxChoice)->SetSelection(0);
+        XRCCTRL(*this,"TrapCommand",wxChoice)->SetSelection(0);
+        XRCCTRL(*this,"TrapRegister",wxChoice)->SetSelection(0);
+        XRCCTRL(*this,"TrapRegister",wxChoice)->SetSelection(0);
+        XRCCTRL(*this,"TrapRegister",wxChoice)->Enable(false);
+        XRCCTRL(*this,"TrapValue",wxTextCtrl)->Enable(false);
+        XRCCTRL(*this,"TmemType",wxChoice)->SetSelection(0);
+        XRCCTRL(*this,"DmaButton",wxToggleButton)->SetLabel("DMA");
+
         changeNumberOfDebugLines(mainWindowSize.y - BORDER_COR_DEBUGGER_Y);
+#if defined(__linux__)
+        // wxGTK2: the page sizers run after the notebook resize has been allocated
+        // (asynchronously) and clamp the text controls back to their XRC best size.
+        // Run a second sizing pass once GTK has allocated, so the explicit sizes win.
+        // macOS and wxGTK3 allocate synchronously within the calls above.
+        if (guiSizeReapplyPointer != NULL && !guiSizeReapplyStarted_)
+        {
+            guiSizeReapplyStarted_ = true;
+            guiSizeReapplyPointer->Start(50, wxTIMER_ONE_SHOT);
+        }
+#endif
     }
 }
 
@@ -2508,54 +2986,122 @@ wxString Main::downloadString(wxString urlString)
 
     wxCurlHTTP http(urlString);
 
-    http.Get(html_stream);
+    // The update check runs unattended and has no dialog to cancel it, so bound
+    // a transfer that stalls after the connection was made (a server that
+    // accepts and then stops sending). Deliberately not set in the curl
+    // defaults: the wave file downloads are pausable, and a pause longer than
+    // the low-speed window would abort them on resume.
+    http.SetOpt(CURLOPT_LOW_SPEED_LIMIT, 1L);
+    http.SetOpt(CURLOPT_LOW_SPEED_TIME, 30L);
+
+    // Get() only returns true for a 2xx response. Without this check an error
+    // page (404/500) was returned as if it were the requested document, and the
+    // version check then compared against the error page text (todo 7.10).
+    if (!http.Get(html_stream))
+        returnString = "";
+
     return returnString;
 }
 
 bool Main::checkUpdateEmma()
 {
+    wxString latestVersion;
+    bool hasUpdate = checkUpdateEmmaRemote(latestVersion);
+
+    if (latestVersion != "")
+        latestVersion_ = latestVersion;
+
+    return hasUpdate;
+}
+
+// Network only. Called on the update check thread, so it must not touch the
+// GUI or any member the GUI thread reads (todo 7.9).
+bool Main::checkUpdateEmmaRemote(wxString& latestVersion)
+{
 //    wxString version = configPointer->Read("/Main/Version", EMMA_VERSION);
     wxString version;
     version.Printf("%1.2f", EMMA_VERSION);
 
-    latestVersion_ = downloadString("https://www.emma02.hobby-site.com/Emma_02_version.txt");
+    latestVersion = downloadString("https://www.emma02.hobby-site.com/Emma_02_version.txt");
 
-    if (latestVersion_ == "")
+    if (latestVersion == "")
         return false;
 
-    int urlStart=latestVersion_.Find("HREF=");
+    int urlStart=latestVersion.Find("HREF=");
     if (urlStart != wxNOT_FOUND)
     {    
         urlStart+=6;
-        latestVersion_ = latestVersion_.Mid(urlStart);
-        int urlEnd=latestVersion_.Find((char)34);
-        latestVersion_ = latestVersion_.Mid(0, urlEnd);
-        latestVersion_ = downloadString(latestVersion_);
+        latestVersion = latestVersion.Mid(urlStart);
+        int urlEnd=latestVersion.Find((char)34);
+        latestVersion = latestVersion.Mid(0, urlEnd);
+        latestVersion = downloadString(latestVersion);
     }
 
-    double latestVersionDouble;
-    double versionDouble;
-    
-    if (version.ToDouble(&versionDouble))
+    // The published file ends with a newline. wxString::ToDouble() returns
+    // false for "2.00\n" but still assigns the parsed value, so trim first and
+    // require the conversion to succeed instead of relying on that side effect.
+    latestVersion.Trim();
+
+    double latestVersionDouble = 0.0;
+    double versionDouble = 0.0;
+
+    if (!version.ToDouble(&versionDouble) || !latestVersion.ToDouble(&latestVersionDouble))
     {
-        latestVersion_.ToDouble(&latestVersionDouble);
-    }
-    else
-    {
-        latestVersion_.Replace(".",",");
+        // Some locales use a comma as decimal separator.
+        latestVersion.Replace(".",",");
         version.Replace(".",",");
-        latestVersion_.ToDouble(&latestVersionDouble);
-        version.ToDouble(&versionDouble);
+        if (!version.ToDouble(&versionDouble) || !latestVersion.ToDouble(&latestVersionDouble))
+            return false;
     }
 
     latestVersionDouble = (int)(ceil(latestVersionDouble*100));
     versionDouble = (int)(ceil(versionDouble*100));
 
 
-    if (versionDouble >= latestVersionDouble || latestVersion_ == "")
+    if (versionDouble >= latestVersionDouble || latestVersion == "")
         return false;
     else
         return true;
+}
+
+void Main::postUpdateCheckResult(bool hasUpdate, const wxString& latestVersion)
+{
+    {
+        wxCriticalSectionLocker lock(updateCheckResultCS_);
+        updateCheckHasUpdate_ = hasUpdate;
+        updateCheckVersion_ = latestVersion;
+    }
+    // Show the dialog on the GUI thread. stopUpdateCheckThread() drops the
+    // call if the application is closing before it is dispatched.
+    EmmaCallAfter(this, &Main::updateCheckResultHelper);
+}
+
+void Main::updateCheckResultHelper()
+{
+    bool hasUpdate;
+    wxString latestVersion;
+
+    {
+        wxCriticalSectionLocker lock(updateCheckResultCS_);
+        hasUpdate = updateCheckHasUpdate_;
+        latestVersion = updateCheckVersion_;
+    }
+
+    updateCheckStarted_ = false;
+
+    if (!hasUpdate || latestVersion == "" || emmaClosing_)
+        return;
+
+    latestVersion_ = latestVersion;
+    if (updateEmma())
+    {
+        // Same teardown as onQuit(): a running machine has to be stopped before
+        // the frame goes away, the kill path then does the Destroy().
+        emmaClosing_ = true;
+        stopComputer();
+        if (!computerRunning_)
+            Destroy();
+    }
 }
 
 bool Main::updateEmma()
@@ -2563,31 +3109,56 @@ bool Main::updateEmma()
     p_Main->eventShowMessageBox( "Emma 02 V" + latestVersion_ + " is available, download now?\n",
                                "Emma 02", wxICON_QUESTION  | wxYES_DEFAULT | wxYES_NO);
 
+    // IDs follow the "Runtime updateEmma() -> V2.01 ID mapping" in the
+    // emma02_ccount skill. Standard packages use the old IDs, which are
+    // repointed at every release; variant packages use their own IDs.
     if (messageBoxAnswer_ == wxYES)
     {
 #if defined(__linux__)
         if (windowInfo.packageDeb)
         {
-           if (windowInfo.arm)
-              ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=20"); // arm deb
-           else
-              ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=11"); // x86 deb
+            // Standard deb is built with wx 3.2, the legacy deb with wx 3.0.
+            if (wxCHECK_VERSION(3, 2, 0))
+            {
+               if (windowInfo.arm)
+                  ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=20"); // arm64 deb
+               else
+                  ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=11"); // amd64 deb
+            }
+            else
+            {
+               if (windowInfo.arm)
+                  ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=40"); // arm64 legacy deb
+               else
+                  ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=39"); // amd64 legacy deb
+            }
         }
         else
         {
            if (windowInfo.suse)
            {
-              if (windowInfo.arm)
-                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=23"); // arm rpm
+              // Leap 16 is built with wx 3.2, Leap 15.6 with wx 3.1.
+              if (!wxCHECK_VERSION(3, 2, 0))
+              {
+                 if (windowInfo.arm)
+                    ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=46"); // arm64 Leap 15.6 rpm
+                 else
+                    ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=45"); // amd64 Leap 15.6 rpm
+              }
               else
-                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=22"); // x86 rpm
+              {
+                 if (windowInfo.arm)
+                    ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=23"); // arm64 Leap 16 rpm
+                 else
+                    ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=22"); // amd64 Leap 16 rpm
+              }
            }
            else
            {
               if (windowInfo.arm)
-                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=21"); // arm rpm
+                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=21"); // arm64 Fedora rpm
               else
-                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=13"); // x86 rpm
+                 ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=13"); // amd64 Fedora rpm
            }
         }
         return true;
@@ -2595,19 +3166,25 @@ bool Main::updateEmma()
        if (windowInfo.operatingSystem == OS_MAC_PRE_10_10)
            ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=15"); // 32 bit & pre 10_10
        else
-           ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=19"); // arm & x86
+           ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=19"); // universal DMG (arm64 & x64)
        return true;
 #else
        if (windowInfo.arm)
-          ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=25"); // arm
-       else
+          ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=25"); // arm64 windows
+       else if (windowInfo.operatingSystem == OS_WINDOWS_2000)
+          ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=35"); // windows x86 2000
+       else if (windowInfo.operatingSystem == OS_WINDOWS_XP)
        {
           if (wxIsPlatform64Bit())
-             ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=17"); // windows 64
+             ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=47"); // windows x64 xp
           else
-             ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=16"); // windows 32
-          return true;
+             ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=34"); // windows x86 xp
        }
+       else if (wxIsPlatform64Bit())
+          ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=17"); // windows x64
+       else
+          ::wxLaunchDefaultBrowser("https://www.emma02.hobby-site.com/ccount/click.php?id=16"); // windows x86
+       return true;
 #endif
     }
     return false;
@@ -2615,6 +3192,9 @@ bool Main::updateEmma()
 
 void Main::onQuit(wxCommandEvent&WXUNUSED(event))
 {
+    // Set before stopComputer(): a deferred update check result must not show
+    // its dialog while the application is going away (todo 7.9).
+    emmaClosing_ = true;
     stopComputer();
     if (!computerRunning_)
         Destroy();
@@ -2630,6 +3210,7 @@ void Main::onSaveOnExit(wxCommandEvent&event)
 
 void Main::onClose(wxCloseEvent&event)
 {
+    emmaClosing_ = true;
     stopComputer();
     if (!computerRunning_)
         Destroy();
@@ -2657,7 +3238,10 @@ void Main::onReInstallXml(wxCommandEvent&WXUNUSED(event))
     int answer = wxMessageBox("This will overwrite files in the XML directory:\n"+dataDir_+"Xml"+pathSeparator_+"\n\nContinue to install default XML files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
     if (answer == wxYES)
     {
-       reInstall(applicationDirectory_ + "data" + pathSeparator_ + "Xml" + pathSeparator_, dataDir_ + "Xml" + pathSeparator_, pathSeparator_);
+       if (reInstall(applicationDirectory_ + "data" + pathSeparator_ + "Xml" + pathSeparator_, dataDir_ + "Xml" + pathSeparator_, pathSeparator_))
+           completedSplashScreen_ = new CompletedSplashScreen(this, "Re-install XML files completed!");
+       else
+           reportReInstallFailure();
     }
 }
 
@@ -2666,9 +3250,13 @@ void Main::onReInstallData(wxCommandEvent&WXUNUSED(event))
    int answer = wxMessageBox("This will overwrite files in the 1802 software directory:\n"+dataDir_+"\n\nContinue to install default 1802 software files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
    if (answer == wxYES)
    {
-      reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_, "Xml");
+      if (!reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_, "Xml"))
+      {
+          reportReInstallFailure();
+          return;
+      }
 
-      if (wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "CosmacElf" + pathSeparator_+ "cosmac-elf,bare.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "Cosmac Elf" + pathSeparator_+ "cosmac-elf,bare.xml") )
+      if (wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "CosmacElf" + pathSeparator_+ "cosmac-elf,bare.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "Cosmac Elf" + pathSeparator_+ "cosmac-elf,bare.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "FRED1" + pathSeparator_+ "21 I.xml") || wxFile::Exists(dataDir_ + "Xml" + pathSeparator_+ "FRED1_5" + pathSeparator_+ "bare.xml") )
       {
          answer = wxMessageBox("Old XML files detected: \n\nCleanup of Xml folder recommended\n\nThis will remove older .xml files in:\n"+dataDir_+"Xml\n\nContinue cleanup of Xml folder?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
          if (answer == wxYES)
@@ -2676,7 +3264,7 @@ void Main::onReInstallData(wxCommandEvent&WXUNUSED(event))
             removeOldXml(dataDir_ + "Xml" + pathSeparator_, pathSeparator_);
          }
       }
-      completedSplashScreen_ = new CompletedSplashScreen(this);
+      completedSplashScreen_ = new CompletedSplashScreen(this, "Re-install 1802 Software completed!");
    }
 }
 
@@ -2688,8 +3276,11 @@ void Main::removeRedundantFiles()
     bool cpd18s600conf = wxDir::Exists(iniDir_ + "Configurations" + pathSeparator_ + "CDP18S600");
     bool cpd18s601conf = wxDir::Exists(iniDir_ + "Configurations" + pathSeparator_ + "CDP18S601");
     bool cpd18s603conf = wxDir::Exists(iniDir_ + "Configurations" + pathSeparator_ + "CDP18S603A");
+    bool fred1 = wxDir::Exists(dataDir_ + "FRED1");
+    bool fred1_5 = wxDir::Exists(dataDir_ + "FRED1_5");
+    bool fred3 = wxDir::Exists(dataDir_ + "FRED3");
 
-    if (cpd18s600 || cpd18s601 || cpd18s603 || cpd18s600conf || cpd18s601conf || cpd18s603conf)
+    if (cpd18s600 || cpd18s601 || cpd18s603 || cpd18s600conf || cpd18s601conf || cpd18s603conf || fred1 || fred1_5 || fred3)
     {
         wxString message = "Redundant files and directories found:\n";
         if (cpd18s600)
@@ -2704,6 +3295,12 @@ void Main::removeRedundantFiles()
             message = message + iniDir_ + "Configurations" + pathSeparator_ + "CDP18S601\n";
         if (cpd18s603conf)
             message = message + iniDir_ + "Configurations" + pathSeparator_ + "CDP18S603A\n";
+        if (fred1)
+            message = message + dataDir_ + "FRED1\n";
+        if (fred1_5)
+            message = message + dataDir_ + "FRED1_5\n";
+        if (fred3)
+            message = message + dataDir_ + "FRED3\n";
 
         int answer = wxMessageBox(message+"\nDelete files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
         
@@ -2721,6 +3318,12 @@ void Main::removeRedundantFiles()
                 deleteDir (iniDir_ + "Configurations" + pathSeparator_ + "CDP18S601");
             if (cpd18s603conf)
                 deleteDir (iniDir_ + "Configurations" + pathSeparator_ + "CDP18S603A");
+            if (fred1)
+                deleteDir (dataDir_ + "FRED1");
+            if (fred1_5)
+                deleteDir (dataDir_ + "FRED1_5");
+            if (fred3)
+                deleteDir (dataDir_ + "FRED3");
         }
     }
 }
@@ -2733,6 +3336,11 @@ void Main::deleteDir(wxString directory)
     wxDir *dir;
     
     dir = new wxDir (directory);
+    if (!dir->IsOpened())
+    {
+        delete dir;
+        return;
+    }
     fileFound = dir->GetFirst(&fileName);
     
     while (fileFound)
@@ -2745,28 +3353,121 @@ void Main::deleteDir(wxString directory)
     delete dir;
 }
 
-void Main::reInstall(wxString sourceDir, wxString destinationDir, wxString pathSep, wxString doNotCopy)
+// macOS metadata that must never be copied into, or left in, a data directory (todo 12.6).
+static bool isMacMetadataName(const wxString& name)
+{
+    return name.StartsWith("._") || name == ".DS_Store" || name == ".AppleDouble" || name == ".LSOverride";
+}
+
+// Deletes macOS metadata under dirName (stale copies from earlier installs). With wholeTree,
+// everything under dirName is deleted (used for metadata directories such as .AppleDouble).
+void Main::removeMacMetadata(wxString dirName, bool wholeTree)
+{
+    wxDir dir(dirName);
+    if (!dir.IsOpened())
+        return;
+
+    wxString filename;
+    bool cont = dir.GetFirst(&filename);
+    while (cont)
+    {
+        wxString path = dirName + filename;
+        bool metadata = isMacMetadataName(filename);
+        if (wxDir::Exists(path))
+        {
+            if (wholeTree || metadata)
+            {
+                removeMacMetadata(path + pathSeparator_, true);
+                wxRmdir(path);
+            }
+            else
+                removeMacMetadata(path + pathSeparator_, false);
+        }
+        else if (wholeTree || metadata)
+            wxRemoveFile(path);
+
+        cont = dir.GetNext(&filename);
+    }
+}
+
+void Main::reportReInstallFailure()
+{
+    wxMessageBox("Re-install incomplete. The first file that could not be copied is:\n" + reInstallFailedPath_ +
+                 "\n\nThe remaining files were still copied. Check that the destination is writable and run the re-install again.",
+                 "Emma 02", wxICON_ERROR | wxOK);
+}
+
+// Offers to install the default 1802 software when the data directory is empty. Called at the
+// start of the Main constructor body: it must run before the per-directory install prompts, and
+// it cannot run in the GuiMain constructor because reInstall() uses Main members that are not
+// constructed yet at that point (both were null-this crashes, todo 12.6).
+void Main::checkInstallDefaultData()
+{
+   wxDir checkDirForFiles;
+   bool dataDirEmpty = true;
+   if (wxDir::Exists(dataDir_))
+   {
+       checkDirForFiles.Open(dataDir_);
+       if (checkDirForFiles.HasFiles() || checkDirForFiles.HasSubDirs())
+           dataDirEmpty = false;
+   }
+
+   if (dataDirEmpty)
+   {
+       if (!wxDir::Exists(dataDir_))
+           EMMA_MKDIR(dataDir_);
+
+       int answer = wxMessageBox("1802 Software directory is empty, install default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
+       if (answer == wxYES)
+           reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_);
+   }
+}
+
+bool Main::reInstall(wxString sourceDir, wxString destinationDir, wxString pathSep, wxString doNotCopy)
 {
    wxString filename;
 
+   reInstallFailedPath_ = "";
    wxFileName destination(destinationDir);
    wxDir dir (sourceDir);
+   if (!dir.IsOpened())
+   {
+       reInstallFailedPath_ = sourceDir;
+       return false;
+   }
+
+   // Every entry is attempted; a failure is recorded (first one only) and the rest still copied (todo 12.6).
+   bool allCopied = true;
    bool cont = dir.GetFirst(&filename);
 
    while ( cont )
    {
      if (filename == doNotCopy)
+     {
          cont = dir.GetNext(&filename);
-     if (!cont)
-         return;
-     if (wxDir::Exists(sourceDir + filename))
+         if (!cont)
+             break;
+     }
+     if (isMacMetadataName(filename))
+     {
+         cont = dir.GetNext(&filename);
+         continue;
+     }
+
+     bool isDir = wxDir::Exists(sourceDir + filename);
+     if (isDir)
          filename += pathSep;
      
      wxFileName source(sourceDir + filename);
      
-     copyTree(&source, &destination, pathSep);
+     if (!copyTree(&source, &destination, pathSep))
+         allCopied = false;
+     // Remove stale metadata from the destination copy of this directory (todo 12.6).
+     if (isDir)
+         removeMacMetadata(destinationDir + filename, false);
      cont = dir.GetNext(&filename);
    }
+   return allCopied;
 }
 
 void Main::removeOldXml(wxString dirName, wxString pathSep)
@@ -3006,6 +3707,9 @@ void Main::removeOldXml(wxString dirName, wxString pathSep)
       "Microtutor II",
       "Netronics Elf II",
       "TMC-600",
+      "FRED1",
+      "FRED1_5",
+      "FRED3",
       "",
       "",
    };
@@ -3017,27 +3721,29 @@ void Main::removeOldXml(wxString dirName, wxString pathSep)
 
    while (dirList[number] != "")
    {
-      dir.Open(dirName + dirList[number]);
-      cont = dir.GetFirst(&filename);
-      
-      while ( cont )
+      if (dir.Open(dirName + dirList[number]))
       {
-         if (filename.Left(dirList[number+1].Len()) == dirList[number+1])
+         cont = dir.GetFirst(&filename);
+         
+         while ( cont )
          {
-            wxString folder = dirName + dirList[number] + pathSeparator_;
-            wxString newFileName = filename.Right(filename.Len() - dirList[number+1].Len() - 1);
-            wxString newFileName2 = filename.Right(filename.Len() - dirList[number+1].Len() - 3);
-            newFileName2.Replace(" + ", "+");
-
-            if (newFileName == "xml")
-               newFileName = dirList[number+1] + ".xml";
-
-            if (wxFile::Exists(folder + newFileName))
-               wxRemoveFile(folder + filename);
-            if (wxFile::Exists(folder + newFileName2))
-               wxRemoveFile(folder + filename);
+            if (filename.Left(dirList[number+1].Len()) == dirList[number+1])
+            {
+               wxString folder = dirName + dirList[number] + pathSep;
+               wxString newFileName = filename.Right(filename.Len() - dirList[number+1].Len() - 1);
+               wxString newFileName2 = filename.Right(filename.Len() - dirList[number+1].Len() - 3);
+               newFileName2.Replace(" + ", "+");
+               
+               if (newFileName == "xml")
+                  newFileName = dirList[number+1] + ".xml";
+               
+               if (wxFile::Exists(folder + newFileName))
+                  wxRemoveFile(folder + filename);
+               if (wxFile::Exists(folder + newFileName2))
+                  wxRemoveFile(folder + filename);
+            }
+            cont = dir.GetNext(&filename);
          }
-         cont = dir.GetNext(&filename);
       }
       number += 2;
    }
@@ -3045,19 +3751,43 @@ void Main::removeOldXml(wxString dirName, wxString pathSep)
    number=0;
    while (fileDeleteList[number] != "")
    {
-      if (wxFile::Exists(dirName + fileDeleteList[number] + pathSeparator_ + fileDeleteList[number+1]))
-         wxRemoveFile(dirName + fileDeleteList[number] + pathSeparator_ + fileDeleteList[number+1]);
+      if (wxFile::Exists(dirName + fileDeleteList[number] + pathSep + fileDeleteList[number+1]))
+         wxRemoveFile(dirName + fileDeleteList[number] + pathSep + fileDeleteList[number+1]);
       number += 2;
    }
 
+   wxString dirDeleteAllFilesList[]=
+   {
+      "FRED1",
+      "FRED1_5",
+      "FRED3",
+      "",
+   };
+
    number=0;
-   wxString dummyFile;
+   while (dirDeleteAllFilesList[number] != "")
+   {
+      wxString fullDirPath = dirName + dirDeleteAllFilesList[number];
+      if (wxDir::Exists(fullDirPath))
+      {
+         dir.Open(fullDirPath);
+         cont = dir.GetFirst(&filename);
+         while (cont)
+         {
+            wxRemoveFile(fullDirPath + pathSep + filename);
+            cont = dir.GetNext(&filename);
+         }
+      }
+      number++;
+   }
+
+   number=0;
    while (dirDeleteList[number] != "")
    {
       dir.Open(dirName + dirDeleteList[number]);
 
       if (wxDir::Exists(dirName + dirDeleteList[number]) && !dir.HasFiles() && !dir.HasSubDirs())
-          wxDir::Remove(dirName + dirDeleteList[number]);
+          EMMA_RMDIR(dirName + dirDeleteList[number]);
       number ++;
    }
 }
@@ -3067,8 +3797,22 @@ void Main::reInstallOnNotFound(wxString fileTypeString)
     int answer = wxMessageBox(fileTypeString + " file for the " + computerInfo.name + " is missing,\nre-install all " + computerInfo.name + " default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
     if (answer == wxYES)
     {
-        
-        p_Main->reInstall(applicationDirectory_ + "data" + pathSeparator_ + xmlDirComboString + pathSeparator_,  dataDir_ + xmlDirComboString + pathSeparator_, pathSeparator_);
+        wxString destDir, sourceDir;
+        if (computerConfiguration.mainComputerFolder_ == "")
+        {
+           sourceDir = applicationDirectory_ + "data" + pathSeparator_ + xmlDirComboString + pathSeparator_;
+           destDir = dataDir_ + xmlDirComboString + pathSeparator_;
+        }
+        else
+        {
+           sourceDir = applicationDirectory_ + "data" + pathSeparator_ + computerConfiguration.mainComputerFolder_ + pathSeparator_;
+           destDir = dataDir_ + computerConfiguration.mainComputerFolder_ + pathSeparator_;
+        }
+           
+        if (!wxDir::Exists(sourceDir))
+            wxMessageBox("Default " + fileTypeString + " files were not found in:\n" + sourceDir + "\n\nInstall the Emma 02 data files or set the data directory to a location containing them.", "Emma 02", wxICON_EXCLAMATION | wxOK);
+        else if (!p_Main->reInstall(sourceDir,  destDir, pathSeparator_))
+            p_Main->reportReInstallFailure();
     }
 }
 
@@ -3086,8 +3830,14 @@ bool Main::copyTree( wxFileName* source, wxFileName* destination, wxString pathS
     // Copy file if it isn't a directory.
     if ( ! wxDir::Exists(source->GetFullPath()) )
     {
-        if ( ! wxCopyFile(source->GetFullPath(), destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetFullName() ))
+        wxString destinationFile = destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetFullName();
+        makeFileWritable( destinationFile );
+        if ( ! wxCopyFile(source->GetFullPath(), destinationFile ) )
+        {
+            if (reInstallFailedPath_.IsEmpty())
+                reInstallFailedPath_ = destinationFile;
             return false;
+        }
         
         wxYield ();
         return true;
@@ -3095,23 +3845,42 @@ bool Main::copyTree( wxFileName* source, wxFileName* destination, wxString pathS
     else
     {
 #if defined (__WXMAC__)
-        if( ! wxFileName::Mkdir(destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetDirs()[source->GetDirCount() - 1], 0777, wxPATH_MKDIR_FULL) )
-            return false;
+        wxString newDirectory = destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetDirs()[source->GetDirCount() - 1];
 #else
-        if( ! wxFileName::Mkdir(destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetDirs()[source->GetDirCount() - 1] + pathSep, 0777, wxPATH_MKDIR_FULL) )
-            return false;
+        wxString newDirectory = destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetDirs()[source->GetDirCount() - 1] + pathSep;
 #endif
+        // wxPATH_MKDIR_FULL: an existing directory is not an error.
+        if( ! wxFileName::Mkdir(newDirectory, 0777, wxPATH_MKDIR_FULL) )
+        {
+            if (reInstallFailedPath_.IsEmpty())
+                reInstallFailedPath_ = newDirectory;
+            return false;
+        }
     }
     
     // Deal sequentially with each child file & subdir.
     wxDir dir( source->GetPath() );
-    if ( !dir.IsOpened() )        return false;
+    if ( !dir.IsOpened() )
+    {
+        if (reInstallFailedPath_.IsEmpty())
+            reInstallFailedPath_ = source->GetPath();
+        return false;
+    }
     
-    // Go thru the dir, cloning 1 child @ a time.
+    // Go thru the dir, cloning 1 child @ a time. A child that fails is recorded and
+    // skipped; the remaining children are still copied (todo 12.6).
+    bool allCopied = true;
     wxString filename;
     bool cont = dir.GetFirst( &filename );
     while ( cont )
     {
+        // macOS metadata is never copied (todo 12.6).
+        if ( isMacMetadataName(filename) )
+        {
+            cont = dir.GetNext(&filename);
+            continue;
+        }
+
         wxString childPath = source->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + filename;
         wxString newDestinationPath = destination->GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR) + source->GetDirs()[source->GetDirCount() - 1] + pathSep;
 
@@ -3131,12 +3900,11 @@ bool Main::copyTree( wxFileName* source, wxFileName* destination, wxString pathS
         
         // Clone it by recursion, whether it's a dir or file.
         if ( ! copyTree( &child, &newDestination, pathSep ) )
-            // If this fails, bug out.
-            return false;
+            allCopied = false;
         
         cont = dir.GetNext(&filename);
     } 
-    return true;
+    return allCopied;
 } 
 
 void Main::onFunctionKeys(wxCommandEvent&WXUNUSED(event))
@@ -3307,7 +4075,7 @@ void Main::setDefaultSettings()
         configPointer->Write(aliasStr, alias[i]);
         configPointer->Write(aliasEmailStr, aliasEmail[i]);
     }
-    configPointer->Write("/Comx/AliasNumberOf", (unsigned int)numberOfAlias_); 
+    configPointer->Write("/Comx/AliasNumberOf", EMMA_CONFIG_UINT(numberOfAlias_)); 
     oldXmlFileName_ = "";
 
     clearDebugMemory();
@@ -3394,7 +4162,7 @@ void Main::onKeyboardDutch(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3409,7 +4177,7 @@ void Main::onKeyboardGerman(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3424,7 +4192,7 @@ void Main::onKeyboardFrench(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3439,7 +4207,7 @@ void Main::onKeyboardSwedish(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3454,7 +4222,7 @@ void Main::onKeyboardUs(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3469,7 +4237,7 @@ void Main::onKeyboardUserDefined(wxCommandEvent&WXUNUSED(event))
     else
     {
         wxMenuBar *menubarPointer = GetMenuBar();
-        menubarPointer->Check(XRCID(keyboardTypeMenuItem_), true);
+        menubarPointer->Check(wxXmlResource::GetXRCID(keyboardTypeMenuItem_), true);
         wxMessageBox( "Key definition file not found", "Emma 02", wxICON_ERROR | wxOK );
     }
 }
@@ -3561,7 +4329,7 @@ void Main::onKeyDown(wxKeyEvent& event)
     {
         if (computerRunning_ && (selectedTab_ == PROFILERTAB || selectedTab_ == DIRECTASSTAB))
         {
-            if (event.GetModifiers() == wxMOD_SHIFT)
+            if (EMMA_MODS_SHIFT(event))
                 onAssSpinPageUp();
             else
             {
@@ -3576,7 +4344,7 @@ void Main::onKeyDown(wxKeyEvent& event)
     {
         if (computerRunning_ && (selectedTab_ == PROFILERTAB || selectedTab_ == DIRECTASSTAB))
         {
-            if (event.GetModifiers() == wxMOD_SHIFT)
+            if (EMMA_MODS_SHIFT(event))
                 onAssSpinPageDown();
             else
             {
@@ -3596,31 +4364,55 @@ void Main::onWheel(wxMouseEvent& event)
     int rot = event.GetWheelRotation ();
     if (rot > 0)
     {
-        if (computerRunning_ && (selectedTab_ == PROFILERTAB || selectedTab_ == DIRECTASSTAB))
+        if (computerRunning_)
         {
-            if (event.GetModifiers() == wxMOD_SHIFT)
-                onAssSpinPageUp();
-            else
-            {
-                assSpinUpScroll();
-                directAss();
-            }
-            return;
+           switch (selectedTab_)
+           {
+              case PROFILERTAB:
+              case DIRECTASSTAB:
+                  if (EMMA_MODS_SHIFT(event))
+                      onAssSpinPageUp();
+                  else
+                  {
+                      assSpinUpScroll();
+                      directAss();
+                  }
+              return;
+
+              case MEMORYTAB:
+                 if (EMMA_MODS_SHIFT(event))
+                    debugDisplayPageSpinUp(0x100);
+                 else
+                    debugDisplayPageSpinUp(0x10);
+              return;
+           }
         }
     }
 
     if (rot < 0)
     {
-        if (computerRunning_ && (selectedTab_ == PROFILERTAB || selectedTab_ == DIRECTASSTAB))
+        if (computerRunning_)
         {
-            if (event.GetModifiers() == wxMOD_SHIFT)
-                onAssSpinPageDown();
-            else
-            {
-                assSpinDownScroll();
-                directAss();
-            }
-            return;
+           switch (selectedTab_)
+           {
+              case PROFILERTAB:
+              case DIRECTASSTAB:
+                  if (EMMA_MODS_SHIFT(event))
+                      onAssSpinPageDown();
+                  else
+                  {
+                      assSpinDownScroll();
+                      directAss();
+                  }
+              return;
+
+              case MEMORYTAB:
+                 if (EMMA_MODS_SHIFT(event))
+                    onDebugDisplayPageSpinDown(0x100);
+                 else
+                    onDebugDisplayPageSpinDown(0x10);
+              return;
+           }
         }
     }
 
@@ -3629,7 +4421,8 @@ void Main::onWheel(wxMouseEvent& event)
 
 bool Main::checkFunctionKey(wxKeyEvent& event)
 {
-    if (event.GetModifiers() == wxMOD_SHIFT)
+   int modifier = event.GetModifiers();
+    if (modifier == wxMOD_SHIFT || modifier == wxMOD_CONTROL)
         return false;
 
     int key = event.GetKeyCode();
@@ -3709,6 +4502,11 @@ bool Main::checkFunctionKey(wxKeyEvent& event)
         if (key == p_Computer->getInKey1() || key == p_Computer->getInKey2())
         {
             p_Computer->onInButtonPress(computerConfiguration.mainFrontPanelConfiguration.dataSwitchButtons);
+            return true;
+        }
+        if (key == computerConfiguration.mainFrontPanelConfiguration.amKey)
+        {
+            p_Computer->onAmButtonPress();
             return true;
         }
     }
@@ -3816,6 +4614,11 @@ void Main::onKeyUp(wxKeyEvent& event)
             p_Computer->onInButtonRelease();
             return;
         }
+        if (key == computerConfiguration.mainFrontPanelConfiguration.amKey)
+        {
+            p_Computer->onAmButtonRelease();
+            return;
+        }
     }
     if (key == functionKey_[12])
     {
@@ -3855,13 +4658,9 @@ void Main::connectKeyEvent(wxWindow* pclComponent)
                           (wxObject*) NULL,
                           this);
 
-    wxWindowListNode* pclNode = pclComponent->GetChildren().GetFirst();
-    while(pclNode)
+    for (wxWindowList::compatibility_iterator node = pclComponent->GetChildren().GetFirst(); node; node = node->GetNext())
     {
-      wxWindow* pclChild = pclNode->GetData();
-      this->connectKeyEvent(pclChild);
-     
-      pclNode = pclNode->GetNext();
+      this->connectKeyEvent((wxWindow*)node->GetData());
     }
   }
 }
@@ -3899,6 +4698,8 @@ void Main::nonFixedWindowPosition()
     computerConfiguration.cdp1861Configuration.y = -1;
     computerConfiguration.tmsConfiguration.x = -1;
     computerConfiguration.tmsConfiguration.y = -1;
+    computerConfiguration.scn2672Configuration.x = -1;
+    computerConfiguration.scn2672Configuration.y = -1;
     computerConfiguration.mc6845Configuration.x = -1;
     computerConfiguration.mc6845Configuration.y = -1;
     computerConfiguration.mc6847Configuration.x = -1;
@@ -3948,10 +4749,14 @@ void Main::fixedWindowPosition()
     computerConfiguration.cdp1861Configuration.y = computerConfiguration.cdp1861Configuration.defaultY;
     computerConfiguration.tmsConfiguration.x = computerConfiguration.tmsConfiguration.defaultX;
     computerConfiguration.tmsConfiguration.y = computerConfiguration.tmsConfiguration.defaultY;
+    computerConfiguration.scn2672Configuration.x = computerConfiguration.scn2672Configuration.defaultX;
+    computerConfiguration.scn2672Configuration.y = computerConfiguration.scn2672Configuration.defaultY;
     computerConfiguration.mc6845Configuration.x = computerConfiguration.mc6845Configuration.defaultX;
     computerConfiguration.mc6845Configuration.y = computerConfiguration.mc6845Configuration.defaultY;
     computerConfiguration.mc6847Configuration.x = computerConfiguration.mc6847Configuration.defaultX;
     computerConfiguration.mc6847Configuration.y = computerConfiguration.mc6847Configuration.defaultY;
+    computerConfiguration.hd44780Configuration.x = computerConfiguration.hd44780Configuration.defaultX;
+    computerConfiguration.hd44780Configuration.y = computerConfiguration.hd44780Configuration.defaultY;
     computerConfiguration.i8275Configuration.x = computerConfiguration.i8275Configuration.defaultX;
     computerConfiguration.i8275Configuration.y = computerConfiguration.i8275Configuration.defaultY;
     computerConfiguration.videoTerminalConfiguration.x = computerConfiguration.videoTerminalConfiguration.defaultX;
@@ -4015,7 +4820,12 @@ void Main::onStart()
     slotLedUpdate_ = false;
     chip8Steps_ = -1;
     performChip8Step_ = false;
+    chip8HideReturnStack_ = -1;
+    chip8StepOver_ = false;
     additionalChip8Details_ = false;
+    additionalChip8StackDetails_ = false;
+    additionalChip8ForceDsDetails_ = false;
+   additionalChip8ForceRsDetails_ = false;
 
     for (int video=0; video<VIDEOXMLMAX; video++)
       p_Video[video] = NULL;
@@ -4075,6 +4885,7 @@ void Main::onStart()
 
    p_Computer->initSound(percentageClock_, bass_, treble_, toneChannels, noiseChannels, stereo, computerConfiguration);
    
+    p_Computer->createFrontPanels();
     p_Computer->initComputer();
     AssInitConfig();
 
@@ -4094,9 +4905,9 @@ void Main::onStart()
     if (!mode_.gui)
     {
       if (computerConfiguration.videoTerminalConfiguration.type == VTNONE)
-          p_Main->eventVideoSetFullScreen(mode_.full_screen, 0);
+          p_Main->guiVideoSetFullScreen(mode_.full_screen, 0);
       else
-          p_Main->eventVtSetFullScreen(mode_.full_screen, UART1);
+          p_Main->guiVtSetFullScreen(mode_.full_screen, UART1);
     }
 }
 
@@ -4118,6 +4929,13 @@ void Main::stopComputer()
     {
         directAssPointer->Stop();
         vuPointer->Stop();
+        traceTimeoutPointer->Stop();
+        beepTimerPointer->Stop();
+        keyDebounceTimeoutPointer->Stop();
+        guiSizeTimeoutPointer->Stop();
+        guiSizeReapplyPointer->Stop();
+        guiSizeReapplyStarted_ = false;
+        guiRedrawBarTimeOutPointer->Stop();
 //        cpuPointer->Stop();
        
         if (!computerRunning_)
@@ -4138,10 +4956,32 @@ void Main::stopComputer()
     }
 }
 
-void Main::killComputer(wxCommandEvent&WXUNUSED(event))
+bool Main::computerAlive()
+{
+    return computerRunning_ && p_Computer != NULL;
+}
+
+void Main::killComputer()
 {
     if (saveDebugFile_)
         saveAll();
+
+    // The emulation thread has stopped, but its deferred calls and any armed
+    // one-shot timers can still be delivered afterwards and would then run
+    // against the deleted computer. Disarm everything before the delete
+    // (todo 7.8). Stop() is idempotent, and ct2425AutoRunPointer is not
+    // stopped by stopComputer() at all.
+    ct2425AutoRunPointer->Stop();
+    beepTimerPointer->Stop();
+    keyDebounceTimeoutPointer->Stop();
+    guiRedrawBarTimeOutPointer->Stop();
+    gEmmaCallDispatcher->DropPending();
+    // A queued guiRefreshPanelHelper dropped above would never clear panelRefreshOngoing_,
+    // and every later guiRefreshPanel() would then return early. Nothing is queued now.
+    {
+        wxCriticalSectionLocker lock(panelRefreshCriticalSection_);
+        panelRefreshOngoing_ = false;
+    }
 
     delete p_Computer;
     p_Computer = NULL;
@@ -4183,9 +5023,26 @@ void Main::onComputer(wxNotebookEvent&event)
             memoryDisplay();
         break;
 
-       case MESSAGETAB:
+        case MESSAGETAB:
+
+            switch(XRCCTRL(*this, "IoChoiceBook", wxNotebook)->GetSelection())
+            {
+               case MAINTAB:
+                   messageChoice_ = MAINTAB;
+               break;
+
+               case VIDEOTAB:
+                   messageChoice_ = VIDEOTAB;
+                   p_Main->updateVideoPanel();
+               break;
+
+               case OTHERTAB:
+                   messageChoice_ = OTHERTAB;
+                   p_Main->updateOtherPanel();
+               break;
+            }
             selectedTab_ = MESSAGETAB;
-       break;
+        break;
 
         case DEBUGGERTAB:
             switch(XRCCTRL(*this, "DebuggerChoiceBook", wxNotebook)->GetSelection())
@@ -4215,6 +5072,26 @@ void Main::onDebuggerChoiceBook(wxNotebookEvent&event)
             debuggerChoice_ = CHIP8TAB;
             if (computerRunning_ && pseudoLoaded_)
                 updateChip8Window();
+        break;
+    }
+}
+
+void Main::onMessageChoiceBook(wxNotebookEvent&event)
+{
+    switch(event.GetSelection())
+    {
+        case MAINTAB:
+            messageChoice_ = MAINTAB;
+        break;
+
+        case VIDEOTAB:
+            messageChoice_ = VIDEOTAB;
+            p_Main->updateVideoPanel();
+        break;
+          
+        case OTHERTAB:
+            messageChoice_ = OTHERTAB;
+            p_Main->updateOtherPanel();
         break;
     }
 }
@@ -4262,7 +5139,7 @@ void Main::enableGui(bool status)
      setRealCas2();
      
      XRCCTRL(*this, "BatchConvertButtonXml", wxButton)->Enable(computerConfiguration.useBatchWav_ && !status);
-     XRCCTRL(*this,"MainDirXml", wxChoice)->Enable(status);
+     XRCCTRL(*this,"MainDirXml", wxOwnerDrawnComboBox)->Enable(status);
      XRCCTRL(*this,"MainXmlXml", wxComboBox)->Enable(status);
      XRCCTRL(*this,"XmlButtonXml", wxButton)->Enable(status);
     
@@ -4281,7 +5158,7 @@ void Main::enableGui(bool status)
      XRCCTRL(*this,"VTTypeXml",wxChoice)->Enable(status);
      if (XRCCTRL(*this,"VTTypeXml",wxChoice)->GetSelection() != VTNONE)
      {
-         if (computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined)
+         if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined)
          {
              XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(status);
              XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(status);
@@ -4292,12 +5169,16 @@ void Main::enableGui(bool status)
      }
      if (!computerConfiguration.videoTerminalConfiguration.external)
      {
-        XRCCTRL(*this,"FullScreenF3Xml", wxButton)->Enable(!status&(computerConfiguration.cdp1861Configuration.defined||computerConfiguration.cdp1864Configuration.defined||computerConfiguration.coinConfiguration.defined||computerConfiguration.vip2KVideoConfiguration.defined||computerConfiguration.fredVideoConfiguration.defined||computerConfiguration.studio4VideoConfiguration.defined||computerConfiguration.tmsConfiguration.defined||computerConfiguration.i8275Configuration.defined||computerConfiguration.sn76430NConfiguration.defined||computerConfiguration.mc6845Configuration.defined||computerConfiguration.mc6847Configuration.defined||computerConfiguration.vis1870Configuration.defined||(computerConfiguration.videoTerminalConfiguration.type != VTNONE)));
-        XRCCTRL(*this,"ScreenDumpF5Xml", wxButton)->Enable(!status&(computerConfiguration.cdp1861Configuration.defined||computerConfiguration.cdp1864Configuration.defined||computerConfiguration.coinConfiguration.defined||computerConfiguration.vip2KVideoConfiguration.defined||computerConfiguration.fredVideoConfiguration.defined||computerConfiguration.studio4VideoConfiguration.defined||computerConfiguration.tmsConfiguration.defined||computerConfiguration.i8275Configuration.defined||computerConfiguration.sn76430NConfiguration.defined||computerConfiguration.mc6845Configuration.defined||computerConfiguration.mc6847Configuration.defined||computerConfiguration.vis1870Configuration.defined||(computerConfiguration.videoTerminalConfiguration.type != VTNONE)));
+        XRCCTRL(*this,"FullScreenF3Xml", wxButton)->Enable(!status&(computerConfiguration.cdp1861Configuration.defined||computerConfiguration.cdp1864Configuration.defined||computerConfiguration.coinConfiguration.defined||computerConfiguration.vip2KVideoConfiguration.defined||computerConfiguration.fredVideoConfiguration.defined||computerConfiguration.studio4VideoConfiguration.defined||computerConfiguration.tmsConfiguration.defined||computerConfiguration.i8275Configuration.defined||computerConfiguration.sn76430NConfiguration.defined||computerConfiguration.scn2672Configuration.defined||computerConfiguration.mc6845Configuration.defined||computerConfiguration.mc6847Configuration.defined||computerConfiguration.hd44780Configuration.defined||computerConfiguration.vis1870Configuration.defined||(computerConfiguration.videoTerminalConfiguration.type != VTNONE)));
+        XRCCTRL(*this,"ScreenDumpF5Xml", wxButton)->Enable(!status&(computerConfiguration.cdp1861Configuration.defined||computerConfiguration.cdp1864Configuration.defined||computerConfiguration.coinConfiguration.defined||computerConfiguration.vip2KVideoConfiguration.defined||computerConfiguration.fredVideoConfiguration.defined||computerConfiguration.studio4VideoConfiguration.defined||computerConfiguration.tmsConfiguration.defined||computerConfiguration.i8275Configuration.defined||computerConfiguration.sn76430NConfiguration.defined||computerConfiguration.scn2672Configuration.defined||computerConfiguration.mc6845Configuration.defined||computerConfiguration.mc6847Configuration.defined||computerConfiguration.hd44780Configuration.defined||computerConfiguration.vis1870Configuration.defined||(computerConfiguration.videoTerminalConfiguration.type != VTNONE)));
     }
      
     enableMemAccessGui(!status);
     enableDebugGui(!status);
+    // The pseudo debugger has its own pause/step controls; enable/disable them
+    // with the computer too, otherwise the pause button keeps the pause bitmap
+    // and stays clickable after killComputer() deleted p_Computer (todo 12.21).
+    enableChip8DebugGui(!status);
 
     if (status)
     {
@@ -4355,6 +5236,22 @@ wxString Main::getGroupMessage(vector<int>* ioGroup)
     return ioGroupString;
 }
 
+wxString Main::getGroupMessageXml(vector<int>* ioGroup)
+{
+    if (ioGroup->size() == 0)
+       return "";
+   
+    wxString ioGroupString = "I/O group ", tempIoGroup = "%d";
+    for (std::vector<int>::iterator ioGroupIterator = ioGroup->begin (); ioGroupIterator != ioGroup->end (); ++ioGroupIterator)
+    {
+        tempIoGroup.Printf(tempIoGroup, *ioGroupIterator);
+        ioGroupString += tempIoGroup;
+        tempIoGroup = ", %d";
+    }
+
+    return ioGroupString;
+}
+
 void Main::message(wxString buffer)
 {
     if (!mode_.gui)
@@ -4402,9 +5299,9 @@ void Main::messageHex(int value)
 void Main::eventMessageHex(int value)
 {
     wxString buffer;
-    
+
     buffer.Printf("%04X ", value);
-    eventShowTextMessage(buffer);
+    guiShowTextMessage(buffer);
 }
 /*
 wxString Main::getApplicationDir()
@@ -4469,8 +5366,11 @@ void Main::zoomEvent(double zoom, int videoNumber)
 //    zoomStr.Printf("%2.2f", zoom);
 //    XRCCTRL(*this, "ZoomValueXml", wxTextCtrl)->ChangeValue(zoomStr);
 
+    // changeScreenSize() already applied this zoom to the video surface. Update
+    // only the GUI value here; applying it again calls setZoom(), which snaps
+    // the user's manually dragged window back to an integer-size multiple.
     computerConfiguration.zoom_[videoNumber].Printf("%2.2f", zoom);
-    correctZoomAndValue(SET_SPIN, videoNumber);
+    correctZoomAndValue(SET_SPIN, videoNumber, false);
 }
 
 void Main::zoomEventVt(double zoom)
@@ -4486,7 +5386,8 @@ void Main::zoomEventVt(double zoom)
 //    XRCCTRL(*this, "ZoomValueVtXml", wxTextCtrl)->ChangeValue(zoomStr);
 
     computerConfiguration.videoTerminalConfiguration.zoom.Printf("%2.2f", zoom);
-    correctZoomVtAndValue(SET_SPIN);
+    // The terminal resize already applied this zoom; update its controls only.
+    correctZoomVtAndValue(SET_SPIN, false);
 }
 
 void Main::traceTimeout(wxTimerEvent&WXUNUSED(event))
@@ -4513,10 +5414,39 @@ void Main::traceTimeout(wxTimerEvent&WXUNUSED(event))
             chip8TraceWindowPointer->WriteText(buffer);
         }
     }
+   if (selectedTab_ == MESSAGETAB && messageChoice_ == VIDEOTAB)
+   {
+       wxString buffer;
+       if (videoTraceString_ != "")
+       {
+           buffer = videoTraceString_;
+           videoTraceString_ = "";
+           videoTraceWindowPointer->SetInsertionPointEnd();
+           videoTraceWindowPointer->WriteText(buffer);
+       }
+   }
+   if (selectedTab_ == MESSAGETAB && messageChoice_ == OTHERTAB)
+   {
+       wxString buffer;
+       if (otherTraceString_ != "")
+       {
+           buffer = otherTraceString_;
+           otherTraceString_ = "";
+           otherTraceWindowPointer->SetInsertionPointEnd();
+           otherTraceWindowPointer->WriteText(buffer);
+       }
+   }
 }
 
 void Main::directAssTimeout(wxTimerEvent&WXUNUSED(event))
 {
+    // A pending timer event can still be delivered after stopComputer() /
+    // killComputer() deleted p_Computer. The Memory Dump branch below reads
+    // p_Computer through updateSlotinfo_/updateMemory_, even though
+    // memoryDisplay() already guards on computerRunning_.
+    if (!computerRunning_ || p_Computer == NULL)
+        return;
+
     switch (selectedTab_)
     {
        case DIRECTASSTAB:
@@ -4563,7 +5493,7 @@ void Main::directAssTimeout(wxTimerEvent&WXUNUSED(event))
            if (updateMemory_ && memoryDisplay_ != CPU_TYPE && memoryDisplay_ != CPU_PROFILER)
            {
                updateMemory_ = false;
-               wxString idReference, valueStr;
+               wxString idReference;
                for (int y=0; y<16; y++)
                {
                    if (rowChanged_[y])
@@ -4622,6 +5552,19 @@ void Main::directAssTimeout(wxTimerEvent&WXUNUSED(event))
             break;
         }
     }
+   if (selectedTab_ == MESSAGETAB)
+   {
+       switch (messageChoice_)
+       {
+           case VIDEOTAB:
+              updateVideoPanel();
+           break;
+
+           case OTHERTAB:
+              updateOtherPanel();
+           break;
+       }
+   }
 }
 
 void Main::vuTimeout(wxTimerEvent&WXUNUSED(event))
@@ -4657,7 +5600,21 @@ void Main::updateCheckTimeout(wxTimerEvent&WXUNUSED(event))
         updateCheckStarted_ = true;
 
         m_pUpdateCheckThread = new UpdateCheckThread(this);
+#if wxCHECK_VERSION(2, 9, 0)
+        // wx 3.x: Run() creates the thread as well
         m_pUpdateCheckThread->Run();
+#else
+        // wx 2.8: Run() only resumes a thread created with Create(),
+        // without Create() this fails with 'Can not resume thread 0'
+        if (m_pUpdateCheckThread->Create() != wxTHREAD_NO_ERROR)
+        {
+            delete m_pUpdateCheckThread;
+            m_pUpdateCheckThread = NULL;
+            updateCheckStarted_ = false;
+            return;
+        }
+        m_pUpdateCheckThread->Run();
+#endif
         
 /*        if (p_Main->checkUpdateEmma())
         {
@@ -4671,7 +5628,7 @@ void Main::startTime()
 {
     startTime_ = wxGetLocalTime();
     lapTime_ = 0;
-    lapTimeStart_ = 0;
+    lapTimeStart_.Assign(0);
     lastNumberOfCpuCycles_ = 0;
     lastInstructionCounter_= 0;
     cpuCyclesOverflow_ = false;
@@ -4680,7 +5637,7 @@ void Main::startTime()
 void Main::showTime()
 {
     wxString print_buffer;
-    int h,m,s;
+    int h,m,s, millis;
     double f1,f2;
     float videoFreq;
     time_t endTime;
@@ -4700,7 +5657,7 @@ void Main::showTime()
         if (instructionCounterOverflow_)
             print_buffer = "---";
         else
-            print_buffer.Printf(wxNumberFormatter::ToString((double)instructionCounter, 0));
+            print_buffer.Printf(EMMA_NUMBER_STRING((double)instructionCounter, 0));
 
 #if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "InstructionCounter", wxStaticText)->SetLabelText(print_buffer);
@@ -4711,7 +5668,7 @@ void Main::showTime()
         if (instructionCounterOverflow_)
             print_buffer = "---";
         else
-            print_buffer.Printf(wxNumberFormatter::ToString((double)instructionCounter/s, 0));
+            print_buffer.Printf(EMMA_NUMBER_STRING((double)instructionCounter/s, 0));
 
 #if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "InstructionsPerSecond", wxStaticText)->SetLabelText(print_buffer);
@@ -4738,7 +5695,7 @@ void Main::showTime()
         if (cpuCyclesOverflow_)
             print_buffer = "---";
         else
-            print_buffer.Printf(wxNumberFormatter::ToString((double)cpuCycles, 0));
+            print_buffer.Printf(EMMA_NUMBER_STRING((double)cpuCycles, 0));
 
 #if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "CpuCycles", wxStaticText)->SetLabelText(print_buffer);
@@ -4753,18 +5710,23 @@ void Main::showTime()
         XRCCTRL(*this, "RunTime", wxStaticText)->SetLabel(print_buffer);
 #endif
 
+        wxLongLong endTimeMillis;
         if (lapTimeStart_ != 0)
         {
-            endTime = wxGetLocalTime();
-            lapTime_ = (int)(endTime - lapTimeStart_);
+            endTimeMillis = wxGetLocalTimeMillis();
+            lapTime_ = endTimeMillis - lapTimeStart_;
         }
-        s = (int)(lapTime_);
+        millis = lapTime_.GetLo();
+        s = (int)(millis/1000);
         h = s / 3600;
         s -= (h * 3600);
         m = s / 60;
         s -= (m * 60);
+        millis -= (h * 3600000);
+        millis -= (m * 60000);
+        millis -= (s * 1000);
 
-        print_buffer.Printf("%02d:%02d:%02d",h,m,s);
+        print_buffer.Printf("%02d:%02d:%02d:%03d",h,m,s,millis);
 #if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "LapTime", wxStaticText)->SetLabelText(print_buffer);
 #else
@@ -4804,21 +5766,34 @@ void Main::showTime()
 void Main::lapTime()
 {
     if (lapTimeStart_ == 0)
-        lapTimeStart_ = wxGetLocalTime();
+        lapTimeStart_ = wxGetLocalTimeMillis();
     else
     {
-        time_t endTime;
+        wxLongLong endTime;
 
-        endTime = wxGetLocalTime();
-        lapTime_ = (int)(endTime - lapTimeStart_);
+        endTime = wxGetLocalTimeMillis();
+        lapTime_ = endTime - lapTimeStart_;
 
-        lapTimeStart_ = 0;
+        lapTimeStart_.Assign(0);
     }
+}
+
+wxLongLong Main::traceTime(bool reset)
+{
+    wxLongLong endTime;
+    if (reset)
+    {
+        traceTimeStart_ = wxGetLocalTimeMillis();
+        endTime = traceTimeStart_;
+    }
+    else
+        endTime = wxGetLocalTimeMillis();
+   
+    return endTime - traceTimeStart_;
 }
 
 void Main::vuSet(wxString item, int gaugeValue)
 {
-#ifndef __linux__
     if (gaugeValue == oldGauge_)
         return;
 
@@ -4858,54 +5833,129 @@ void Main::vuSet(wxString item, int gaugeValue)
     }
     dcVu.SelectObject(wxNullBitmap);
     XRCCTRL(*this, item, wxStaticBitmap)->SetBitmap(vu);
-#endif
 }
 
 void Main::sysColourChangeEvent(wxSysColourChangedEvent& event)
 {
     setSysColours();
-    
+    refreshSysColourDependents();
+
+#if defined (__WXMSW__)
+    // wxChoice::MSWSetDarkOrLightMode() re-themes the native comboboxes after
+    // this handler returns, so normalise their colours/selection afterwards.
+#if wxCHECK_VERSION(2, 9, 0)
+    CallAfter(&Main::refreshComboColours);
+#else
+    refreshComboColours();
+#endif
+#endif
+
+    event.Skip();
+}
+
+void Main::refreshSysColourDependents()
+{
     if (mode_.gui)
         paintDebugBackground();
 
     if (computerRunning_)
     {
-       switch (selectedTab_)
-       {
-          case DIRECTASSTAB:
-          case PROFILERTAB:
-             directAss();
-          break;
+        p_Computer->refreshPanel();
 
-          case MEMORYTAB:
-            memoryDisplay();
-          break;
-       }
+        switch (selectedTab_)
+        {
+            case DIRECTASSTAB:
+            case PROFILERTAB:
+                directAss();
+            break;
+
+            case MEMORYTAB:
+                memoryDisplay();
+            break;
+        }
     }
+}
 
-    event.Skip();
+#if defined (__WXMSW__)
+// A system light/dark theme switch makes the native editable combobox repaint
+// its edit field with the system accent (highlight) colour, and the whole edit
+// text is re-selected. The accent colour persists in the disabled state, where
+// Windows draws the text greyed out on top of it, making it unreadable. The
+// native control offers no way to reset this, so re-assert the combo colours
+// explicitly and collapse the selection after each theme change.
+// wxChoice::MSWSetDarkOrLightMode() runs *after* Main::sysColourChangeEvent(),
+// hence this must be deferred (see the CallAfter() call in that handler).
+static void RefreshComboColoursRecursive(wxWindow* parent, bool dark)
+{
+    wxWindowList& children = parent->GetChildren();
+    for (wxWindowList::compatibility_iterator node = children.GetFirst();
+         node; node = node->GetNext())
+    {
+        wxWindow* child = node->GetData();
+
+        if (wxComboBox* combo = wxDynamicCast(child, wxComboBox))
+        {
+            combo->SetBackgroundColour(dark ? *wxBLACK : *wxWHITE);
+            combo->SetForegroundColour(dark ? *wxWHITE : *wxBLACK);
+
+            if (!(combo->GetWindowStyle() & wxCB_READONLY))
+                combo->SetSelection(0, 0);
+        }
+
+        RefreshComboColoursRecursive(child, dark);
+    }
+}
+#endif
+
+void Main::refreshComboColours()
+{
+#if defined (__WXMSW__)
+    // Walk every open top-level window (main window, VtSetup dialog, printer
+    // frame, panel/video frames, ...) so their comboboxes are normalised too.
+    for (wxWindowList::compatibility_iterator node = wxTopLevelWindows.GetFirst();
+         node; node = node->GetNext())
+    {
+        RefreshComboColoursRecursive(node->GetData(), darkMode_);
+    }
+#endif
 }
 
 void Main::setSysColours()
 {
-#if defined (__WXMAC__) || (__linux__)
+    wxColourDatabase colour;
+#if defined (__WXMAC__) || defined (__linux__)
+#if wxCHECK_VERSION(3, 1, 0)
     wxSystemAppearance system = wxSystemSettings::GetAppearance();
-    
+
+    darkMode_ = system.IsDark();
+#else
+    // wx 3.0 has no wxSystemAppearance / GetAppearance(); GTK builds are light.
+    darkMode_ = false;
+#endif
+    guiBackGround_ = wxSystemSettings::GetColour(wxSYS_COLOUR_FRAMEBK);
+    guiTextColour[GUI_COL_BLACK] = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+    guiTextColour[GUI_COL_WHITE] = wxSystemSettings::GetColour(wxSYS_COLOUR_APPWORKSPACE);
+#else
+#if wxMAJOR_VERSION == 3 && wxMINOR_VERSION == 3
+    wxSystemAppearance system = wxSystemSettings::GetAppearance();
+
     darkMode_ = system.IsDark();
     guiBackGround_ = wxSystemSettings::GetColour(wxSYS_COLOUR_FRAMEBK);
     guiTextColour[GUI_COL_BLACK] = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
     guiTextColour[GUI_COL_WHITE] = wxSystemSettings::GetColour(wxSYS_COLOUR_APPWORKSPACE);
-   
 #else
     darkMode_ = false;
     guiBackGround_ = wxColour(windowInfo.red, windowInfo.green, windowInfo.blue);
-    wxColourDatabase colour;
     guiTextColour[GUI_COL_BLACK] = wxColour(colour.Find("BLACK"));
     guiTextColour[GUI_COL_WHITE] = wxColour(colour.Find("WHITE"));
+#endif
 #endif
     
     if (darkMode_)
     {
+#if defined (__linux__)
+       guiTextColour[GUI_COL_WHITE] = guiBackGround_;
+#endif
         guiTextColour[GUI_COL_BLUE] = wxColour(0xdc, 0xcc, 0x8b);
         guiTextColour[GUI_COL_PINK] = wxColour(0xfe, 0x8a, 0xb6);
         guiTextColour[GUI_COL_RED] = wxColour(0xc6, 0x28, 0x28);
@@ -4926,7 +5976,48 @@ void Main::setSysColours()
         guiTextColour[GUI_COL_GREY] = wxColour(0x9e, 0xa5, 0xad);
         guiTextColour[GUI_COL_GREEN] = wxColour(0, 0x89, 0x7B);
     }
+    guiTextColour[GUI_COL_BLACK_FIXED] = wxColour(colour.Find("BLACK"));
+    guiTextColour[GUI_COL_BLUE_FIXED] = wxColour(0x2e, 0x41, 0xd5);
+    guiTextColour[GUI_COL_PINK_FIXED] = wxColour(0xb2, 0x51, 0xA7);
+    guiTextColour[GUI_COL_RED_FIXED] = wxColour(0xc6, 0x28, 0x28);
+    guiTextColour[GUI_COL_STEEL_FIXED] = wxColour(0x43, 0x95, 0x96);
+    guiTextColour[GUI_COL_ORANGE_FIXED] = wxColour(0xfc, 0x59, 0x00);
+    guiTextColour[GUI_COL_PURPLE_FIXED] = wxColour(0x67, 0x3a, 0xb7);
+    guiTextColour[GUI_COL_GREY_FIXED] = wxColour(0x9e, 0xa5, 0xad);
+    guiTextColour[GUI_COL_GREEN_FIXED] = wxColour(0, 0x89, 0x7B);
+    guiTextColour[GUI_COL_WHITE_FIXED] = wxColour(colour.Find("WHITE"));
     setMemDumpColours();
+    setDebugListColours();
+}
+
+void Main::setDebugListColours()
+{
+    if (!mode_.gui)
+        return;
+
+#if defined (__linux__)
+    // Linux dark mode: the breakpoint lists (1802 and Pseudo tabs) keep the
+    // light system window colour as background while the GTK theme supplies
+    // light text, so the rows are unreadable. Paint them from the GUI palette
+    // in dark mode and hand the colours back to the system in light mode.
+    // The dark background is 0x30 (48,48,48), not the GTK frame colour
+    // (0x33, 51,51,51).
+    const wxColour background = darkMode_ ? wxColour(0x30, 0x30, 0x30) : wxNullColour;
+    const wxColour foreground = darkMode_ ? wxColour(0xdc, 0xdc, 0xdc) : wxNullColour;
+
+    if (breakPointAndTrapWindowPointer != NULL)
+    {
+        breakPointAndTrapWindowPointer->SetBackgroundColour(background);
+        breakPointAndTrapWindowPointer->SetForegroundColour(foreground);
+        breakPointAndTrapWindowPointer->Refresh();
+    }
+    if (chip8BreakPointWindowPointer != NULL)
+    {
+        chip8BreakPointWindowPointer->SetBackgroundColour(background);
+        chip8BreakPointWindowPointer->SetForegroundColour(foreground);
+        chip8BreakPointWindowPointer->Refresh();
+    }
+#endif
 }
 
 void Main::setMemDumpColours()
@@ -4948,423 +6039,6 @@ void Main::setMemDumpColours()
    XRCCTRL(*this, "DebugPager", HexEdit)->SetForegroundColour(guiTextColour[GUI_COL_PURPLE]);
 }
 
-void Main::errorMessageEvent(wxErrorMsgEvent&event)
-{
-    wxString message = event.GetMsg();
-    (void)wxMessageBox( message,
-                        "Emma 02", wxICON_ERROR | wxOK );
-}
-
-void Main::errorMessage(wxString msg)
-{
-    wxErrorMsgEvent event( wxEVT_ERROR_MSG, GetId() );
-    event.SetEventObject( p_Main );
-    event.SetMsg( msg );
-    GetEventHandler()->AddPendingEvent( event );
-}
-
-wxErrorMsgEvent::wxErrorMsgEvent( wxEventType commandType, int id )
-: wxNotifyEvent( commandType, id )
-{
-    message = "";
-}
-
-void Main::setLocationEvent(guiEvent&WXUNUSED(event))
-{
-    wxString printBuffer;
-
-    if (popupDialog_ != NULL)
-        popupDialog_->setLocation(computerConfiguration.memAccessConfiguration.useLocation, computerConfiguration.memAccessConfiguration.saveStartString, computerConfiguration.memAccessConfiguration.saveEndString, computerConfiguration.memAccessConfiguration.saveExecString);
-   
-    if (!mode_.gui)
-        return;
-
-    if (computerConfiguration.memAccessConfiguration.useLocation)
-    {
-        XRCCTRL(*this,"SaveStartXml", wxTextCtrl)->ChangeValue(computerConfiguration.memAccessConfiguration.saveStartString);
-        XRCCTRL(*this,"SaveEndXml", wxTextCtrl)->ChangeValue(computerConfiguration.memAccessConfiguration.saveEndString);
-        XRCCTRL(*this,"SaveExecXml", wxTextCtrl)->ChangeValue(computerConfiguration.memAccessConfiguration.saveExecString);
-    }
-    else
-    {
-        XRCCTRL(*this,"SaveStartXml", wxTextCtrl)->ChangeValue("");
-        XRCCTRL(*this,"SaveEndXml", wxTextCtrl)->ChangeValue("");
-        XRCCTRL(*this,"SaveExecXml", wxTextCtrl)->ChangeValue("");
-    }
-    XRCCTRL(*this, "UseLocationXml", wxCheckBox)->SetValue(computerConfiguration.memAccessConfiguration.useLocation);
-    enableLocationGui();
-}
-
-void Main::eventSetLocation(bool state, Word saveStart, Word saveEnd, Word saveExec)
-{
-     wxString printBuffer;
-    guiEvent event(GUI_MSG, SET_LOCATION);
-    event.SetEventObject( p_Main );
-
-     computerConfiguration.memAccessConfiguration.useLocation = state;
-    computerConfiguration.memAccessConfiguration.saveStart = saveStart;
-    computerConfiguration.memAccessConfiguration.saveEnd = saveEnd;
-    computerConfiguration.memAccessConfiguration.saveExec = saveExec;
-
-    printBuffer.Printf("%04X",saveStart);
-     computerConfiguration.memAccessConfiguration.saveStartString = printBuffer;
-    printBuffer.Printf("%04X",saveEnd);
-     computerConfiguration.memAccessConfiguration.saveEndString = printBuffer;
-    printBuffer.Printf("%04X",saveExec);
-     computerConfiguration.memAccessConfiguration.saveExecString = printBuffer;
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setLocationStateEvent(guiEvent&WXUNUSED(event))
-{
-    wxString printBuffer;
-
-    if (popupDialog_ != NULL)
-        popupDialog_->setLocation(computerConfiguration.memAccessConfiguration.useLocation);
-   
-    if (!mode_.gui)
-        return;
-
-    XRCCTRL(*this, "UseLocationXml", wxCheckBox)->SetValue(computerConfiguration.memAccessConfiguration.useLocation);
-   
-    enableLocationGui();
-}
-
-void Main::eventSetLocation(bool state)
-{
-    guiEvent event(GUI_MSG, SET_LOCATION_STATE);
-    event.SetEventObject( p_Main );
-
-    computerConfiguration.memAccessConfiguration.useLocation = state;
-//    computerConfiguration.memAccessConfiguration.saveExec = 0;
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setEnableClockEvent(guiEvent& event)
-{
-   XRCCTRL(*this, "clockTextCtrl", wxTextCtrl)->Enable(event.GetBoolValue());
-}
-
-void Main::eventEnableClock(bool state)
-{
-   guiEvent event(GUI_MSG, ENABLE_CLOCK);
-   event.SetEventObject( p_Main );
-
-   event.SetBoolValue(state);
-
-   GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setHwTapeStateEvent(guiEvent&WXUNUSED(event))
-{
-   if (!mode_.gui)
-      return;
-   
-   switch (hwTapeState_)
-   {
-      case HW_TAPE_STATE_PLAY:
-         XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playDarkGreenBitmap);
-         XRCCTRL(*this, "CasForwardXml", wxBitmapButton)->SetBitmapLabel(forwardBlackBitmap);
-         XRCCTRL(*this, "CasRewindXml", wxBitmapButton)->SetBitmapLabel(rewindBlackBitmap);
-         XRCCTRL(*this, "CasSaveXml", wxBitmapButton)->SetBitmapLabel(recOffBitmap);
-      break;
-        
-      case HW_TAPE_STATE_FF:
-         XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playBlackBitmap);
-         XRCCTRL(*this, "CasForwardXml", wxBitmapButton)->SetBitmapLabel(forwardDarkGreenBitmap);
-         XRCCTRL(*this, "CasRewindXml", wxBitmapButton)->SetBitmapLabel(rewindBlackBitmap);
-         XRCCTRL(*this, "CasSaveXml", wxBitmapButton)->SetBitmapLabel(recOffBitmap);
-      break;
-        
-      case HW_TAPE_STATE_RW:
-         XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playBlackBitmap);
-         XRCCTRL(*this, "CasForwardXml", wxBitmapButton)->SetBitmapLabel(forwardBlackBitmap);
-         XRCCTRL(*this, "CasRewindXml", wxBitmapButton)->SetBitmapLabel(rewindDarkGreenBitmap);
-         XRCCTRL(*this, "CasSaveXml", wxBitmapButton)->SetBitmapLabel(recOffBitmap);
-      break;
-
-      case HW_TAPE_STATE_REC:
-         XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playBlackBitmap);
-         XRCCTRL(*this, "CasForwardXml", wxBitmapButton)->SetBitmapLabel(forwardBlackBitmap);
-         XRCCTRL(*this, "CasRewindXml", wxBitmapButton)->SetBitmapLabel(rewindBlackBitmap);
-         XRCCTRL(*this, "CasSaveXml", wxBitmapButton)->SetBitmapLabel(recOnBitmap);
-      break;
-        
-      default:
-         hwTapeState_ = HW_TAPE_STATE_OFF;
-         XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playBlackBitmap);
-         XRCCTRL(*this, "CasForwardXml", wxBitmapButton)->SetBitmapLabel(forwardBlackBitmap);
-         XRCCTRL(*this, "CasRewindXml", wxBitmapButton)->SetBitmapLabel(rewindBlackBitmap);
-         XRCCTRL(*this, "CasSaveXml", wxBitmapButton)->SetBitmapLabel(recOffBitmap);
-      break;
-   }
-}
-
-void Main::eventHwTapeStateChange(int status)
-{
-   hwTapeState_ = status;
-   
-   guiEvent event(GUI_MSG, CHANGE_HW_TAPE_STATE);
-   event.SetEventObject( p_Main );
-   
-   event.SetInt(status);
-
-   GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setSaveStartEvent(guiEvent&WXUNUSED(event))
-{
-    if (popupDialog_ != NULL)
-        popupDialog_->setStartLocation(computerConfiguration.memAccessConfiguration.saveStartString);
-    if (!mode_.gui)
-        return;
-
-    XRCCTRL(*this,"SaveStartXml", wxTextCtrl)->SetValue(computerConfiguration.memAccessConfiguration.saveStartString);
-}
-
-void Main::eventSaveStart(Word saveStart)
-{
-    guiEvent event(GUI_MSG, SET_SAVE_START);
-    event.SetEventObject( p_Main );
-
-    computerConfiguration.memAccessConfiguration.saveStart = saveStart;
-    computerConfiguration.memAccessConfiguration.saveStartString.Printf("%04X",saveStart);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setSaveEndEvent(guiEvent&WXUNUSED(event))
-{
-    if (popupDialog_ != NULL)
-        popupDialog_->setEndLocation(computerConfiguration.memAccessConfiguration.saveEndString);
-    if (!mode_.gui)
-        return;
-
-    XRCCTRL(*this,"SaveEndXml", wxTextCtrl)->SetValue(computerConfiguration.memAccessConfiguration.saveEndString);
-}
-
-void Main::eventSaveEnd(Word saveEnd)
-{
-    guiEvent event(GUI_MSG, SET_SAVE_END);
-    event.SetEventObject( p_Main );
-
-    computerConfiguration.memAccessConfiguration.saveEnd = saveEnd;
-    computerConfiguration.memAccessConfiguration.saveEndString.Printf("%04X",saveEnd);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setSwNameEvent(guiEvent&event)
-{
-    wxString name = event.GetString();
-
-    setSwName(name);
-    updateTitle();
-}
-
-void Main::eventSetSwName(wxString swName)
-{
-    guiEvent event(GUI_MSG, SET_SW_NAME);
-    event.SetEventObject( p_Main );
-
-    event.SetString(swName);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setTapeStateEvent(guiEvent&event)
-{
-    int tapeState = event.GetInt();
-    wxString tapeNumber = event.GetString();
-
-    setTapeState(tapeState, tapeNumber);
-}
-
-void Main::eventSetTapeState(int tapeState, wxString tapeNumber)
-{
-    guiEvent event(GUI_MSG, SET_TAPE_STATE);
-    event.SetEventObject( p_Main );
-    
-    event.SetInt(tapeState);
-    event.SetString(tapeNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setConvertStateEvent(guiEvent&event)
-{
-    bool convertState = event.GetBoolValue();
-
-    XRCCTRL(*this,"BatchConvertButtonXml", wxButton)->Enable(convertState);
-    XRCCTRL(*this,"BatchButtonXml", wxButton)->Enable(convertState);
-}
-
-void Main::eventSetConvertState(bool convertState)
-{
-    guiEvent event(GUI_MSG, SET_CONVERT_STATE);
-    event.SetEventObject( p_Main );
-    
-    event.SetBoolValue(convertState);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setTextValueEvent(guiEvent&event)
-{
-    wxString info = event.GetString();
-    wxString value = event.GetStringValue2();
-
-    XRCCTRL(*this, info, wxTextCtrl)->SetValue(value); 
-}
-
-void Main::eventSetTextValue(wxString info, wxString value)
-{
-    if (!mode_.gui)
-        return;
-
-    guiEvent event(GUI_MSG, SET_TEXT_VALUE);
-    event.SetEventObject( p_Main );
-
-    event.SetString(info);
-    event.SetStringValue2(value);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setStaticTextValueEvent(guiEvent&event)
-{
-    wxString info = event.GetString();
-    wxString value = event.GetStringValue2();
-    
-    XRCCTRL(*this, info, wxStaticText)->SetLabel(value);
-}
-
-void Main::eventSetStaticTextValue(wxString info, wxString value)
-{
-    if (!mode_.gui)
-        return;
-    
-    guiEvent event(GUI_MSG, SET_STATIC_TEXT_VALUE);
-    event.SetEventObject( p_Main );
-    
-    event.SetString(info);
-    event.SetStringValue2(value);
-    
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setButtonLabelEvent(guiEvent&event)
-{
-    wxString info = event.GetString();
-    wxString value = event.GetStringValue2();
-    
-    XRCCTRL(*this, info, wxButton)->SetLabel(value);
-}
-
-void Main::eventSetButtonLabel(wxString info, wxString value)
-{
-    if (!mode_.gui)
-        return;
-    
-    guiEvent event(GUI_MSG, SET_BUTTON_LABEL);
-    event.SetEventObject( p_Main );
-    
-    event.SetString(info);
-    event.SetStringValue2(value);
-    
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setCheckBoxEvent(guiEvent&event)
-{
-    wxString info = event.GetString();
-    bool status = event.GetBoolValue();
-
-    setCheckBox(info, status);
-}
- 
-void Main::eventSetCheckBox(wxString info, bool state)
-{
-    if (!mode_.gui)
-        return;
-    guiEvent event(GUI_MSG, SET_CHECK_BOX);
-    event.SetEventObject( p_Main );
-
-    event.SetString(info);
-    event.SetBoolValue(state);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::showMessageEvent(guiEvent&event)
-{
-    Word value = event.GetInt();
-    
-    wxString buffer;
-    
-    buffer.Printf("%04X", value);
-    message(buffer);
-}
-
-void Main::eventShowMessage(Word message)
-{
-    guiEvent event(GUI_MSG, SHOW_MESSAGE);
-    event.SetEventObject( p_Main );
-    
-    event.SetInt(message);
-    
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::showTextMessageEvent(guiEvent&event)
-{
-    wxString messageText = event.GetString();
-    message(messageText);
-}
-
-void Main::eventShowTextMessage(wxString messageText)
-{
-    guiEvent event(GUI_MSG, SHOW_TEXT_MESSAGE);
-    event.SetEventObject(p_Main);
-
-    event.SetString(messageText);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setZoomChange(guiEvent&event)
-{
-    double zoom = event.GetDoubleValue();
-    int videoNumber  = event.GetInt();
-
-    if (p_Video[videoNumber] == NULL)
-       return;
-   
-    p_Video[videoNumber]->setZoom(zoom);
-    if (computerRunning_)
-    {
-#if defined(__linux__)
-       guiRedrawBarTimeOutPointer->Start(200, wxTIMER_ONE_SHOT);
-#else
-       p_Video[videoNumber]->reDrawBar();
-#endif
-    }
-    zoomEventFinished();
-}
-
-void Main::eventZoomChange(double zoom, int videoNumber)
-{
-    guiEvent event(GUI_MSG, ZOOM_CHANGE);
-    event.SetEventObject(p_Main);
-
-    event.SetDoubleValue(zoom);
-    event.SetInt(videoNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
 bool Main::isZoomEventOngoing()
 {
     return zoomEventOngoing_;
@@ -5374,7 +6048,7 @@ bool Main::isZoomEventOngoingButNotFullScreen()
 {
    if (fullScreenEventOngoing_)
       return false;
-   
+
    return zoomEventOngoing_;
 }
 
@@ -5384,243 +6058,10 @@ void Main::zoomEventFinished()
     fullScreenEventOngoing_ = false;
 }
 
-void Main::setZoomVtChange(guiEvent&event)
-{
-    double zoom = event.GetDoubleValue();
-    int uartNumber  = event.GetInt();
-
-    p_Vt100[uartNumber]->setZoom(zoom);
-//    if (runningComputer_ != ELF2K && runningComputer_ != MEMBER)
-//        p_Vt100[UART1]->copyScreen();
-    zoomVtEventFinished();
-}
-
-void Main::eventZoomVtChange(double zoom, int uartNumber)
-{
-    guiEvent event(GUI_MSG, ZOOMVT_CHANGE);
-    event.SetEventObject(p_Main);
-
-    event.SetDoubleValue(zoom);
-    event.SetInt(uartNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::SetZoomEvent(guiEvent& event)
-{
-    bool isVt = event.GetBoolValue1();
-    double zoom = event.GetDoubleValue();
-    int videoNumber  = event.GetInt();
-
-    if (isVt)
-        p_Main->zoomEventVt(zoom);
-    else
-        p_Main->zoomEvent(zoom, videoNumber);
-
-}
-
-void Main::eventZoom(double zoom, int videoNumber, bool isVt)
-{
-    guiEvent event(GUI_MSG, EVENT_ZOOM);
-    event.SetEventObject(p_Main);
-
-    event.SetBoolValue1(isVt);
-    event.SetDoubleValue(zoom);
-    event.SetInt(videoNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
 void Main::zoomVtEventFinished()
 {
     zoomEventOngoing_ = false;
     fullScreenEventOngoing_ = false;
-}
-
-void Main::printDefaultEvent(guiEvent&event)
-{
-    Byte value = event.GetByteValue1();
-
-    p_Printer->printerOut(value);
-}
-
-void Main::eventPrintDefault(Byte value)
-{
-    guiEvent event(GUI_MSG, PRINT_DEFAULT);
-    event.SetEventObject( p_Main );
-
-    event.SetByteValue1(value);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printParallelEvent(guiEvent&event)
-{
-    Byte value = event.GetByteValue1();
-
-    p_PrinterParallel->outParallel(value);
-    if (statusLedUpdate_)
-        p_Main->statusLedOffDirect();
-}
-
-void Main::eventPrintParallel(Byte value)
-{
-    if (statusLedUpdate_)
-        p_Main->statusLedOnEvent();
-    guiEvent event(GUI_MSG, PRINT_PARALLEL);
-    event.SetEventObject( p_Main );
-
-    event.SetByteValue1(value);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printParallelFinishedEvent(guiEvent&WXUNUSED(event))
-{
-    p_PrinterParallel->printFinished();
-}
-
-void Main::eventPrintParallelFinished()
-{
-    guiEvent event(GUI_MSG, PRINT_PARALLEL_FINISHED);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printThermalEvent(guiEvent&event)
-{
-    Byte value = event.GetByteValue1();
-    Byte Qflag = event.GetByteValue2();
-
-    p_PrinterThermal->outThermal(value, Qflag);
-    thermalEf_ = false;
-    if (statusLedUpdate_)
-        p_Main->statusLedOffDirect();
-}
-
-void Main::eventPrintThermal(Byte value, Byte Qflag)
-{
-    if (statusLedUpdate_)
-        p_Main->statusLedOnEvent();
-    guiEvent event(GUI_MSG, PRINT_THERMAL);
-    event.SetEventObject( p_Main );
-
-    event.SetByteValue1(value);
-    event.SetByteValue2(Qflag);
-
-    thermalEf_ = true;
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printThermalFinishedEvent(guiEvent&WXUNUSED(event))
-{
-    p_PrinterThermal->printFinished();
-    thermalEf_ = false;
-}
-
-void Main::eventPrintThermalFinished()
-{
-    guiEvent event(GUI_MSG, PRINT_THERMAL_FINISHED);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printSerialEvent(guiEvent&event)
-{
-    Byte value = event.GetByteValue1();
-    
-    p_PrinterSerial->outSerial(value);
-    if (statusLedUpdate_)
-        p_Main->statusLedOffDirect();
-}
-
-void Main::eventPrintSerial(Byte value)
-{
-    if (statusLedUpdate_)
-        p_Main->statusLedOnEvent();
-    guiEvent event(GUI_MSG, PRINT_SERIAL);
-    event.SetEventObject( p_Main );
-    
-    event.SetByteValue1(value);
-    
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printSerialFinishedEvent(guiEvent&WXUNUSED(event))
-{
-    p_PrinterSerial->printFinished();
-}
-
-void Main::eventPrintSerialFinished()
-{
-    guiEvent event(GUI_MSG, PRINT_SERIAL_FINISHED);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::printPecomEvent(guiEvent&event)
-{
-    Byte value = event.GetByteValue1();
-
-    p_Printer->printerOut(value);
-}
-
-void Main::eventPrintPecom(Byte value)
-{
-    guiEvent event(GUI_MSG, PRINT_PECOM);
-    event.SetEventObject( p_Main );
-
-    event.SetByteValue1(value);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::refreshVideoEvent(guiEvent&event)
-{
-    bool isVt = event.GetBoolValue1();
-    int uart_video_Number = event.GetInt();
-
-    if (isVt)
-        p_Vt100[uart_video_Number]->refreshVideo();
-    else
-        p_Video[uart_video_Number]->refreshVideo();
-    videoRefreshOngoing_ = false;
-}
-
-void Main::eventRefreshVideo(bool isVt, int uart_video_Number)
-{
-    if (videoRefreshOngoing_)
-        return;
-    
-    videoRefreshOngoing_ = true;
-    guiEvent event(GUI_MSG, REFRESH_VIDEO);
-    event.SetEventObject( p_Main );
-
-    event.SetBoolValue1(isVt);
-    event.SetInt(uart_video_Number);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::refreshPanelEvent(guiEvent&WXUNUSED(event))
-{
-    p_Computer->refreshPanel();
-    panelRefreshOngoing_ = false;
-}
-
-void Main::eventRefreshPanel()
-{
-    if (panelRefreshOngoing_)
-        return;
-    
-    panelRefreshOngoing_ = true;
-    guiEvent event(GUI_MSG, REFRESH_PANEL);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
 }
 
 void Main::ShowMessageBoxEvent(guiEvent&event)
@@ -5711,19 +6152,24 @@ void Main::SetClientSizeEvent(guiEvent&event)
     bool isVt = event.GetBoolValue1();
     int uart_video_Number = event.GetInt();
 
-    if (isVt)
-    {
-        p_Vt100[uart_video_Number]->setClientSize(size);
-        if (changeScreenSize)
-            p_Vt100[uart_video_Number]->changeScreenSize();
-    }
-    else
-    {
-        p_Video[uart_video_Number]->setClientSize(size);
-        if (changeScreenSize)
-            p_Video[uart_video_Number]->changeScreenSize();
-    }
-    sizeChanged_ = true;
+    setClientSizeEvent(size, changeScreenSize, isVt, uart_video_Number);
+}
+
+void Main::setClientSizeEvent(wxSize size, bool changeScreenSize, bool isVt, int uart_video_Number)
+{
+   if (isVt)
+   {
+       p_Vt100[uart_video_Number]->setClientSize(size);
+       if (changeScreenSize)
+           p_Vt100[uart_video_Number]->changeScreenSize();
+   }
+   else
+   {
+       p_Video[uart_video_Number]->setClientSize(size);
+       if (changeScreenSize)
+           p_Video[uart_video_Number]->changeScreenSize();
+   }
+   sizeChanged_ = true;
 }
 
 void Main::eventSetClientSize(wxSize size, bool changeScreenSize, bool isVt, int uart_video_Number)
@@ -5748,20 +6194,24 @@ void Main::eventSetClientSize(wxSize size, bool changeScreenSize, bool isVt, int
     }
 }
 
-void Main::eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool isVt, int uartNumber)
+void Main::eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool isVt, int uart_video_Number)
 {
+   wxSize size;
+   size.x = sizex;
+   size.y = sizey;
+
+   if (wxIsMainThread())
+   {
+      setClientSizeEvent(size, changeScreenSize, isVt, uart_video_Number);
+      return;
+   }
     sizeChanged_ = false;
     guiEvent event(GUI_MSG, SET_CLIENT_SIZE);
     event.SetEventObject( p_Main );
    
     event.SetBoolValue(changeScreenSize);
     event.SetBoolValue1(isVt);
-    event.SetInt(uartNumber);
-
-    wxSize size;
-    size.x = sizex;
-    size.y = sizey;
-
+    event.SetInt(uart_video_Number);
     event.SetSizeValue(size);
 
     GetEventHandler()->AddPendingEvent(event);
@@ -5775,13 +6225,32 @@ void Main::eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool 
     }
 }
 
+#if !wxCHECK_VERSION(2, 9, 0)
+// wx 2.8: wxMessageDialog has no SetYesNoLabels. Two-button dialog with the same
+// labels (Yes = "0000", No = address) and the same return values as wxMessageDialog.
+static int ShowAddressPopup28(wxWindow* parent, const wxString& address)
+{
+    wxDialog dlg(parent, wxID_ANY, wxT("Binary load"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE);
+    wxBoxSizer* top = new wxBoxSizer(wxVERTICAL);
+    top->Add(new wxStaticText(&dlg, wxID_ANY, wxT("Select start address")), 0, wxALL, 12);
+    wxBoxSizer* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxButton(&dlg, wxID_YES, wxT("0000")), 0, wxALL, 6);
+    row->Add(new wxButton(&dlg, wxID_NO, address), 0, wxALL, 6);
+    row->Add(new wxButton(&dlg, wxID_CANCEL, wxT("Cancel")), 0, wxALL, 6);
+    top->Add(row, 0, (int)wxALIGN_CENTER|wxALL, 6);
+    dlg.SetSizer(top);
+    top->Fit(&dlg);
+    dlg.Centre();
+    return dlg.ShowModal();
+}
+#endif
 
 void Main::ShowAddressPopupEvent(guiEvent&event)
 {
-    wxMessageDialog showAddressPopupDialog(this, "Select start address", "Binary load", wxCANCEL | wxYES_NO);
-
     wxString address;
     address.Printf("%04X", event.GetInt());
+#if wxCHECK_VERSION(2, 9, 0)
+    wxMessageDialog showAddressPopupDialog(this, "Select start address", "Binary load", wxCANCEL | wxYES_NO);
 #if defined (__WXMAC__)
     showAddressPopupDialog.SetYesNoLabels(address, "0000");
 #else
@@ -5789,22 +6258,28 @@ void Main::ShowAddressPopupEvent(guiEvent&event)
 #endif
 
     p_Main->setAddressPopupAnswer(showAddressPopupDialog.ShowModal());
+#else
+    p_Main->setAddressPopupAnswer(ShowAddressPopup28(this, address));
+#endif
 }
 
 int Main::eventShowAddressPopup(Word specifiedStartAddress)
 {
     if (wxIsMainThread())
     {
-        wxMessageDialog showAddressPopupDialog(this, "Select start address", "Binary load", wxCANCEL | wxYES_NO);
-
         wxString address;
         address.Printf("%04X", specifiedStartAddress);
+#if wxCHECK_VERSION(2, 9, 0)
+        wxMessageDialog showAddressPopupDialog(this, "Select start address", "Binary load", wxCANCEL | wxYES_NO);
 #if defined (__WXMAC__)
         showAddressPopupDialog.SetYesNoLabels(address, "0000");
 #else
         showAddressPopupDialog.SetYesNoLabels("0000", address);
 #endif
         messageAddressPopupAnswer_ = showAddressPopupDialog.ShowModal();
+#else
+        messageAddressPopupAnswer_ = ShowAddressPopup28(this, address);
+#endif
     }
     else
     {
@@ -5913,222 +6388,51 @@ void Main::showChip8Register(int variable, int value, bool chip8register12bit)
     else
         valueStr.Printf("%02X", value);
 
-    eventSetTextValue(idReference, valueStr);
+    guiSetTextValue(idReference, valueStr);
 //    XRCCTRL(*this, idReference, wxTextCtrl)->ChangeValue(valueStr);
-}
-
-void Main::setFandMBasicGuiEvent(guiEvent&WXUNUSED(event))
-{
-    setFandMBasicGui();
-}
-
-void Main::eventSetFandMBasicGui()
-{
-     if (!mode_.gui)
-        return;
-    guiEvent event(GUI_MSG, SET_FM_GUI);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setVideoFullScreenEvent(guiEvent&event)
-{
-    fullScreenEventOngoing_ = true;
-    bool status = event.GetBoolValue();
-    int videoNumber  = event.GetInt();
-    if (p_Video[videoNumber] != NULL)
-        p_Video[videoNumber]->setFullScreen(status);
-}
-
-void Main::eventVideoSetFullScreen(bool state, int videoNumber)
-{
-    guiEvent event(GUI_MSG, SET_VIDEO_FULLSCREEN);
-    event.SetEventObject( p_Main );
-
-    event.SetBoolValue(state);
-    event.SetInt(videoNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setVtFullScreenEvent(guiEvent&event)
-{
-    bool status = event.GetBoolValue();
-    int uartNumber  = event.GetInt();
-    if (p_Vt100[uartNumber] != NULL)
-        p_Vt100[uartNumber]->setFullScreen(status);
-}
-
-void Main::eventVtSetFullScreen(bool state, int uartNumber)
-{
-    guiEvent event(GUI_MSG, SET_VT_FULLSCREEN);
-    event.SetEventObject( p_Main );
-
-    event.SetBoolValue(state);
-    event.SetInt(uartNumber);
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setChangeNoteBookEvent(guiEvent& WXUNUSED(event))
-{
-    XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSelection(XMLTAB);
-    XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSelection(DEBUGGERTAB);
-    long selected_tab = configPointer->Read("/Main/Selected_Tab", 0l);
-    if (selected_tab > DEBUGGERTAB)
-        selected_tab = 0;
-    XRCCTRL(*this, GUICOMPUTERNOTEBOOK, wxNotebook)->SetSelection(selected_tab);
-}
-
-void Main::eventChangeNoteBook()
-{
-    guiEvent event(GUI_MSG, CHANGE_NOTEBOOK);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setDisableControlsEvent(guiEvent& WXUNUSED(event))
-{
-    XRCCTRL(*this, "TextStartElf2K", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartElf2K", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndElf2K", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndElf2K", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartVip", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartVip", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndVip", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndVip", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartCosmicos", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartCosmicos", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndCosmicos", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndCosmicos", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartElf", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndElf", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextExecElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextExecElf", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartElfII", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartElfII", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndElfII", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndElfII", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextExecElfII", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextExecElfII", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartSuperElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartSuperElf", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndSuperElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndSuperElf", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextExecSuperElf", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextExecSuperElf", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartMembership", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartMembership", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndMembership", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndMembership", wxStaticText)->Enable(false);
-
-    XRCCTRL(*this, "TextStartEti", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextStartEti", wxStaticText)->Enable(false);
-    XRCCTRL(*this, "TextEndEti", wxStaticText)->Enable(true);
-    XRCCTRL(*this, "TextEndEti", wxStaticText)->Enable(false);
-}
-
-void Main::eventDisableControls()
-{
-    guiEvent event(GUI_MSG, DISABLE_CONTROLS);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setUpdateTitle(guiEvent& WXUNUSED(event))
-{
-    updateTitle();
-}
-
-void Main::eventUpdateTitle()
-{
-    guiEvent event(GUI_MSG, UPDATE_TITLE);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setPauseStateEvent(guiEvent& WXUNUSED(event))
-{
-   setPauseState();
-}
-
-void Main::eventPauseState()
-{
-    guiEvent event(GUI_MSG, PAUSE_STATE);
-    event.SetEventObject( p_Main );
-
-    GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setUpdateLedStatus(guiEvent& event)
-{
-   bool status = event.GetBoolValue();
-   int card = event.GetByteValue1();
-   int i = event.GetByteValue2();
-   
-   if (computerRunning_)
-      p_Video[computerConfiguration.vis1870Configuration.videoNumber]->updateStatusLed(status, card, i);
-}
-
-void Main::eventUpdateLedStatus(bool status, int card, int i)
-{
-   guiEvent event(GUI_MSG, SET_STATUS_BAR_LED);
-   event.SetEventObject( p_Main );
-
-   event.SetBoolValue(status);
-   event.SetByteValue1(card);
-   event.SetByteValue2(i);
-
-   GetEventHandler()->AddPendingEvent(event);
-}
-
-void Main::setUpdateVipIILedStatus(guiEvent& event)
-{
-   int led = event.GetByteValue1();
-   bool status = event.GetBoolValue();
-   
-   p_Computer->updateStatusBarLedStatus(status, led);
-}
-
-void Main::eventUpdateVipIILedStatus(int led, bool status)
-{
-   guiEvent event(GUI_MSG, SET_VIPIILED);
-   event.SetEventObject( p_Main );
-
-   event.SetBoolValue(status);
-   event.SetByteValue1(led);
-
-   GetEventHandler()->AddPendingEvent(event);
 }
 
 void Main::debounceTimeout(wxTimerEvent&WXUNUSED(event))
 {
+    if (!computerAlive())
+        return;
     p_Computer->keyClear();
 }
 
-void Main::setDebounceTimer(guiEvent&WXUNUSED(event))
+void Main::ct2425AutoRun()
 {
-    keyDebounceTimeoutPointer->Start(80, wxTIMER_ONE_SHOT);
+    EmmaCallAfter(this, &Main::ct2425AutoRunHelper);
 }
 
-void Main::eventDebounceTimer()
+void Main::ct2425AutoRunHelper()
 {
-    guiEvent event(GUI_MSG, DEBOUNCE_TIMER);
-    event.SetEventObject(p_Main);
-    
-    GetEventHandler()->AddPendingEvent(event);
+    if (!computerAlive())
+        return;
+    ct2425AutoRunPointer->Start(1000, wxTIMER_ONE_SHOT);
+}
+
+void Main::ct2425AutoRunTimeout(wxTimerEvent&WXUNUSED(event))
+{
+    if (!computerAlive())
+        return;
+    p_Computer->consumeCt2425ResetOnRun();
+    p_Computer->resetCpu();
+    p_Computer->resetComputer();
+    p_Computer->setSteps(-1);
+    setPauseState();
+}
+
+void Main::beepTimeout(wxTimerEvent& WXUNUSED(event))
+{
+    if (!computerAlive())
+        return;
+    // The tone-off must run on the emulation thread: from the GUI thread the emulation thread could
+    // advance the Blip buffers between the channel updates, which put the left and the right tone-off
+    // at different positions (audible L/R difference after the tone-off).
+    if (computerRunning_)
+        p_Computer->requestToneBeepOff();
+    else
+        p_Computer->toneBeep(-1, false);
 }
 
 void Main::guiSizeTimeout(wxTimerEvent&WXUNUSED(event))
@@ -6137,8 +6441,54 @@ void Main::guiSizeTimeout(wxTimerEvent&WXUNUSED(event))
     guiSizeTimerStarted_ = false;
 }
 
+void Main::guiSizeReapplyTimeout(wxTimerEvent&WXUNUSED(event))
+{
+    // Keep the flag set during this pass so adjustGuiSize() does not re-arm the timer.
+    adjustGuiSize();
+    guiSizeReapplyStarted_ = false;
+#if defined(__linux__)
+    checkLinuxDebuggerWidth();
+#endif
+}
+
+#if defined(__linux__)
+void Main::checkLinuxDebuggerWidth()
+{
+    if (debuggerWidthChecked_)
+        return;
+    debuggerWidthChecked_ = true;
+
+    // The marker based defaultGuiSize() measures the markers relative to their
+    // page panels. wxGTK adds frame and notebook page borders between the frame
+    // and the page (about 18 px on wxGTK2/openSUSE) which the 4 px SizeX margin
+    // does not cover, leaving the Debugger 1802 page slightly too narrow and
+    // squeezing the Clear button. Once the page has been allocated, grow the
+    // frame by the shortfall so the whole page fits. Runs once at startup so a
+    // stale saved window size is corrected as well.
+    wxPanel* panelTrace = XRCCTRL(*this, "PanelTrace", wxPanel);
+    if (panelTrace == NULL)
+        return;
+    wxSizer* sizer = panelTrace->GetSizer();
+    if (sizer == NULL)
+        return;
+    int required = sizer->CalcMin().x;
+    int actual = panelTrace->GetSize().x;
+    if (required > actual && actual > 0)
+    {
+        wxSize frameSize = GetSize();
+        int newWidth = frameSize.x + (required - actual);
+        windowInfo.mainwX = newWidth;
+        if (defaultGuiSize_.x < newWidth)
+            defaultGuiSize_.x = newWidth;
+        SetSize(newWidth, frameSize.y);
+    }
+}
+#endif
+
 void Main::guiRedrawBarTimeOut(wxTimerEvent&WXUNUSED(event))
 {
+    if (p_Video[VIDEOMAIN] == NULL)
+        return;
     p_Video[VIDEOMAIN]->reDrawBar();
 }
 
@@ -6827,11 +7177,14 @@ void Main::storeDefaultCoinArcadeKeys(int keysA[], int keysB[], int coin)
 
 wxThread::ExitCode UpdateCheckThread::Entry()
 {
-    if (p_Main->checkUpdateEmma())
-    {
-        if (p_Main->updateEmma())
-            p_Main->Destroy();
-    }
+    // Network only, and never any GUI work (todo 7.9). A modal dialog or
+    // Destroy() from here would run on the worker thread and can deadlock
+    // against Main::~Main()'s Delete() wait.
+    wxString latestVersion;
+    bool hasUpdate = p_Main->checkUpdateEmmaRemote(latestVersion);
+
+    if (!TestDestroy())
+        p_Main->postUpdateCheckResult(hasUpdate, latestVersion);
 
     return (wxThread::ExitCode)0;     // success
 }

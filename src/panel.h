@@ -11,12 +11,25 @@
 #define BUTTON_LEFT false
 #define BASICADDR_MAX 4
 
+#if wxCHECK_VERSION(2, 9, 0)
 wxDEFINE_EVENT(COMPUTER_MSG, guiEvent);
+#else
+// wx 2.8: wxDEFINE_EVENT is 2.9+; the definition lives in main.cpp (DEFINE_EVENT_TYPE)
+DECLARE_EVENT_TYPE(wxEVT_COMPUTER_MSG, -1)
+#define COMPUTER_MSG wxEVT_COMPUTER_MSG
+#endif
 
 #define guiEventHandler(func) (&func)
 
+#if wxCHECK_VERSION(2, 9, 0)
 #define EVT_COMPUTER_MSG(id, func) \
 wx__DECLARE_EVT1(COMPUTER_MSG, id, (&func))
+#else
+#define EVT_COMPUTER_MSG(id, func) \
+    DECLARE_EVENT_TABLE_ENTRY( COMPUTER_MSG, id, -1, \
+    (wxObjectEventFunction) (wxEventFunction) (wxCommandEventFunction) (wxEventFunction) \
+    wxStaticCastEvent( guiEventFunction, & func ), (wxObject *) NULL )
+#endif
 
 class HexButtonCdp1851 : public HexButton
 {
@@ -55,7 +68,7 @@ public:
     Panel(wxWindow *parent, const wxSize& size);
     virtual ~Panel();
 
-    void init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber);
+    void init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber, int backgroundColorCode = -1);
     virtual void init();
     virtual void init(int computerType);
     void connectKeyEvent(wxWindow* pclComponent);
@@ -74,7 +87,13 @@ public:
     void executeMouseLeftFunction(std::vector<GuiItemConfiguration>::iterator button);
     void executeMouseRightReleaseFunction(std::vector<GuiItemConfiguration>::iterator button);
     void ledTimeout();
+    void ledTimeoutGui();
     void rePaintLeds(wxDC& dc);
+    void refreshItem(void (Panel::*update)(wxDC&));
+    void refreshItem(void (Panel::*update)(wxDC&, int), int i);
+    void refreshItem(void (Panel::*update)(wxDC&, int, int), int output, int i);
+    void refreshSwitchItem(SwitchButton* button, bool state);
+    void refreshSwitchEnableItem(SwitchButton* button, bool enabled);
     void setLedMs(long ms);
 
     void setReadyLed(int status);
@@ -87,10 +106,15 @@ public:
     void updateErrorLed(wxDC& dc);
     void setQLed(int status);
     void updateQLed(wxDC& dc);
+    void setMnLed(int status);
+    void updateMnLed(wxDC& dc);
+    void setNbLed(int status);
+    void updateNbLed(wxDC& dc);
     void setLed(int i, int status);
     void updateLed(wxDC& dc, int i);
     void refreshLed(wxDC& dc, int i);
     void setOutLeds(int output, Byte value);
+    void setOutText(int output, Byte value);
     void updateOutLed(wxDC& dc, int output, int i);
     void refreshOutLed(wxDC& dc, int output, int i);
     void setNibbleLed(int i, int status);
@@ -108,13 +132,14 @@ public:
     void updateDp313Italic(wxDC& dc);
     void showSeg(int number, Byte value);
     void updateSeg(wxDC& dc, int number);
-    void showMulti(int number, Byte value);
+    void showMulti(int number, Word value);
     void updateMulti(wxDC& dc, int number);
     void showAddress(Word address);
     void updateAddress(wxDC& dc);
     virtual void inUp();
     virtual void inDown();
     void inSetState(bool state);
+    void amSetState(bool state);
     void clearSetState(bool state);
     void clearResetSetState(bool state);
 //    virtual void resetSetState(bool state);
@@ -150,6 +175,8 @@ protected:
     bool powerButtonDefined;
     std::vector<GuiItemConfiguration>::iterator inButton;
     bool inButtonDefined;
+    std::vector<GuiItemConfiguration>::iterator amButton;
+    bool amButtonDefined;
     std::vector<GuiItemConfiguration>::iterator waitButton;
     bool waitButtonDefined;
     std::vector<GuiItemConfiguration>::iterator clearButton;
@@ -159,67 +186,10 @@ protected:
     std::vector<GuiItemConfiguration>::iterator clearRunButton;
     bool clearRunButtonDefined;
 
-#if wxCHECK_VERSION(2, 9, 0)
-    wxButton *inButtonPointer;
-    wxButton *resetButtonPointer;
-    wxButton *runButtonPointer;
-    wxButton *mpButtonPointer;
-    wxButton *powerButtonPointer;
-    wxButton *loadButtonPointer;
-    wxButton *ramButtonPointer;
-    wxButton *dataSwitchPointer[8];
-    wxButton *efSwitchPointer[4];
-#else
-    wxBitmapButton *inButtonPointer;
-    wxBitmapButton *resetButtonPointer;
-    wxBitmapButton *runButtonPointer;
-    wxBitmapButton *mpButtonPointer;
-    wxBitmapButton *powerButtonPointer;
-    wxBitmapButton *loadButtonPointer;
-    wxBitmapButton *ramButtonPointer;
-    wxBitmapButton *dataSwitchPointer[8];
-    wxBitmapButton *efSwitchPointer[4];
-#endif
-    wxButton *buttonPointer[16];
-    wxButton *pauseButtonPointer;
-    wxButton *stepButtonPointer;
-    wxButton *monitorButtonPointer;
-    wxButton *clearButtonPointer;
-    wxButton *enterButtonPointer;
-    wxButton *reqButtonPointer;
-    wxButton *seqButtonPointer;
-    wxButton *decButtonPointer;
-    wxButton *retButtonPointer;
-    wxButton *push_inButtonPointer;
-    wxButton *text_readButtonPointer;
-    wxButton *text_resetButtonPointer;
-    wxButton *text_loadButtonPointer;
-    wxButton *text_runButtonPointer;
-    wxButton *text_runPButtonPointer;
-    wxButton *text_mpButtonPointer;
-    wxButton *text_dataSwitchPointer[8];
     wxButton *text_stbButtonPointer;
     wxButton *text_ardyButtonPointer;
     wxButton *text_brdyButtonPointer;
 
-    HexButton *osx_pauseButtonPointer;
-    HexButton *osx_monitorButtonPointer;
-    HexButton *osx_stepButtonPointer;
-    HexButton *osx_push_inButtonPointer;
-    HexButton *osx_text_readButtonPointer;
-    HexButton *osx_text_resetButtonPointer;
-    HexButton *osx_text_loadButtonPointer;
-    HexButton *osx_text_runButtonPointer;
-    HexButton *osx_text_runPButtonPointer;
-    HexButton *osx_text_mpButtonPointer;
-    HexButton *osx_text_dataSwitchPointer[8];
-    HexButton *osx_buttonPointer[16];
-    HexButton *osx_clearButtonPointer;
-    HexButton *osx_enterButtonPointer;
-    HexButton *osx_reqButtonPointer;
-    HexButton *osx_seqButtonPointer;
-    HexButton *osx_decButtonPointer;
-    HexButton *osx_retButtonPointer;
     HexButton *osx_stbButtonPointer;
     HexButton *osx_ardyButtonPointer;
     HexButton *osx_brdyButtonPointer;
@@ -255,7 +225,9 @@ protected:
     bool tilAddressPointerDefined[MAX_ADDRESS_TIL];
     Til *addressPointer[MAX_ADDRESS_TIL];
     bool tilMultiPointerDefined[MAX_MULTI_TIL];
-    Tilfull *multiPointer[MAX_MULTI_TIL];
+    TilMultiDisplay *multiPointer[MAX_MULTI_TIL];
+    bool lcdColonPointerDefined[MAX_MULTI_TIL];
+    TilLcdColon *lcdColonPointer[MAX_MULTI_TIL];
     Tilfull *segPointer[MAX_MULTI_TIL];
     bool tilOutPointerDefined[8][2];
     Til *tilOutPointer[8][2];
@@ -265,9 +237,8 @@ protected:
     Word addressStatus;
     Byte dataStatus;
     Byte tilOutStatus[8];
-    Byte multiStatus[MAX_MULTI_TIL];
-    Byte segStatus[MAX_MULTI_TIL];
-    bool dpStatus[MAX_DATA_TIL];
+    Word multiStatus[MAX_MULTI_TIL];
+    Byte segStatus[MAX_MULTI_TIL];    bool dpStatus[MAX_DATA_TIL];
 
     Led *readyLedPointer;
     bool readyLedPointerDefined;
@@ -279,6 +250,10 @@ protected:
     bool errorLedPointerDefined;
     Led *qLedPointer;
     bool qLedPointerDefined;
+    Led *mnLedPointer;
+    bool mnLedPointerDefined;
+    Led *nbLedPointer;
+    bool nbLedPointerDefined;
     Led *nibbleLedPointer[2];
     bool nibbleLedPointerDefined[2];
     Led *mathLedPointer[2];
@@ -290,11 +265,15 @@ protected:
     Led *stateLedPointer[MAX_CPU_STATE_LEDS];
     bool stateLedPointerDefined[MAX_CPU_STATE_LEDS];
 
+    bool bitTextStatus[8][8];
+
     int readyLedStatus;
     int stopLedStatus;
     int powerLedStatus;
     int errorLedStatus;
     int qLedStatus;
+    int mnLedStatus;
+    int nbLedStatus;
     int nibbleLedStatus[2];
     int mathLedStatus[2];
     int ledStatus[MAX_BIT_LEDS];
@@ -306,6 +285,8 @@ protected:
     bool updatePowerLed_;
     bool updateErrorLed_;
     bool updateQLed_;
+    bool updateMnLed_;
+    bool updateNbLed_;
     bool updateNibbleLed_[2];
     bool updateMathLed_[2];
     bool updateLed_[MAX_BIT_LEDS];
@@ -348,12 +329,13 @@ protected:
     
     bool fastClock_;
     double sliderValue_;
-
+    
 private:
     bool functionKeyReleaseTwo_;\
     
     vector<GuiItemConfiguration> guiItemConfiguration;
     wxSize panelSize_;
+    int backgroundColorCode_;       // GUI_COL_xxx, -1 = follow light/dark mode
     
     DECLARE_EVENT_TABLE()
 };
@@ -366,7 +348,7 @@ public:
   
     void onClose(wxCloseEvent& event);
 
-    void init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber) {panelPointer->init(buttonConfig, panelSize, picInterruptNumber);};
+    void init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber, int backgroundColorCode = -1) {panelPointer->init(buttonConfig, panelSize, picInterruptNumber, backgroundColorCode);};
     void ledTimeout() {panelPointer->ledTimeout();};
     void setLedMs(long ms) {panelPointer->setLedMs(ms);};
     Byte getKey(Byte vtOut) {return panelPointer->getKey(vtOut);};
@@ -375,6 +357,7 @@ public:
     
     void setLed(int i, int status) {panelPointer->setLed(i, status);};
     void setOutLeds(int output, Byte value) {panelPointer->setOutLeds(output, value);};
+    void setOutText(int output, Byte value) {panelPointer->setOutText(output, value);};
     void setNibbleLed(int i, int status) {panelPointer->setNibbleLed(i, status);};
     void setMathLed(int i, int status) {panelPointer->setMathLed(i, status);};
     void setPowerLed(int status) {panelPointer->setPowerLed(status);};
@@ -382,16 +365,19 @@ public:
     void setReadyLed(int status) {panelPointer->setReadyLed(status);};
     void setStopLed(int status) {panelPointer->setStopLed(status);};
     void setQLed(int status) {panelPointer->setQLed(status);};
-    void setErrorLed(int status) {panelPointer->setQLed(status);};
+    void setErrorLed(int status) {panelPointer->setErrorLed(status);};
+    void setMnLed(int status) {panelPointer->setMnLed(status);};
+    void setNbLed(int status) {panelPointer->setNbLed(status);};
 
     void setTilOut(int output, Byte value) {panelPointer->setTilOut(output, value);};
     void showData(Byte value) {panelPointer->showData(value);};
     void showAddress(Word address) {panelPointer->showAddress(address);};
-    void showMulti(int number, Byte value) {panelPointer->showMulti(number, value);};
+    void showMulti(int number, Word value) {panelPointer->showMulti(number, value);};
     void showDp313Italic(bool status, int i) {panelPointer->showDp313Italic(status, i);};
     void turnOff313Italic(bool status) {panelPointer->turnOff313Italic(status);};
 
     void inSetState(bool state) {panelPointer->inSetState(state);};
+    void amSetState(bool state) {panelPointer->amSetState(state);};
     void clearSetState(bool state) {panelPointer->clearSetState(state);};
     void waitSetState(bool state) {panelPointer->waitSetState(state);};
     void runSetState(bool state) {panelPointer->runSetState(state);};

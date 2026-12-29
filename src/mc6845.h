@@ -3,14 +3,6 @@
 
 #include "video.h"
 
-class CharacterList6845
-{
-public:
-    wxCoord x;
-    wxCoord y;
-    CharacterList6845 *nextCharacter;    
-};
-
 class MC6845 : public Video
 {
 public:
@@ -18,7 +10,7 @@ public:
     ~MC6845();
 
     void configure6845();
-    void configureSuperVideo();
+    bool ioGroup6845(int ioGroup);
     void init6845();
     Byte ef6845();
     void cycle6845();
@@ -26,16 +18,16 @@ public:
 
     void setClock(double clock);
     void setCycle();
-    void writeRegister6845(Word addr, Byte value);
-    void writeRegister6845(Byte value);
+    void writeAddressRegister6845(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
     Byte readData6845(Word addr);
     Byte readDataDirect6845(Word addr);
-    void writeData6845(Byte value);
+    void writeData6845(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    void writeRegister6845(Byte regNumber, Byte value, int showTrace = SHOW_ADDRESS_TRACE);
     Byte read6845(Word addr);
     void write6845(Word addr, Byte value);
     Byte read6845CharRom(Word addr);
     void write6845CharRom(Word addr, Byte value);
-    void copyScreen();
+    int copyScreenHeight();
     void drawScreen();
     void draw6845(Word addr, Byte value);
     void drawCharacter6845(int x, int y, Byte value);
@@ -51,10 +43,9 @@ public:
 private:
     Mc6845Configuration mc6845Configuration_;
     
-    Byte mc6845ram_[2048];
+    Byte mc6845ram_[16384];
     Byte mc6845CharRom_[2048];
 
-    CharacterList6845 *characterListPointer6845;
     Word mc6845RamStart_;
     Word mc6845RamEnd_;
     Word mc6845AddressRegister_;
@@ -88,7 +79,6 @@ private:
     bool cursorBlinkOn_;
     int blink_;
     int cursorBlinkTime_;
-    int updateCharacter6845_;
 
     int charW_;
 };

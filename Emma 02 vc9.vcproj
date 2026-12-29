@@ -20,8 +20,8 @@
 	<Configurations>
 		<Configuration
 			Name="Release|Win32"
-			OutputDirectory="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\"
-			IntermediateDirectory="$(PlatformName)\$(ConfigurationName)\"
+			OutputDirectory="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\"
+			IntermediateDirectory="$(PlatformName)-VC9\$(ConfigurationName)\"
 			ConfigurationType="1"
 			InheritedPropertySheets="$(VCInstallDir)VCProjectDefaults\UpgradeFromVC60.vsprops"
 			UseOfMFC="0"
@@ -50,20 +50,20 @@
 			/>
 			<Tool
 				Name="VCCLCompilerTool"
-				AdditionalOptions="/EHsc /bigobj"
+				AdditionalOptions="/EHsc /bigobj /MP"
 				Optimization="2"
 				InlineFunctionExpansion="1"
-				AdditionalIncludeDirectories=".;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_lib\mswu&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win32\include\&quot;"
-				PreprocessorDefinitions="WIN32;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH"
+				AdditionalIncludeDirectories=".;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_lib\mswu&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win32-VS2008\include\&quot;"
+				PreprocessorDefinitions="WIN32;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				StringPooling="true"
 				RuntimeLibrary="2"
 				EnableFunctionLevelLinking="true"
 				RuntimeTypeInfo="true"
 				UsePrecompiledHeader="0"
-				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pch"
-				AssemblerListingLocation="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ObjectFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pch"
+				AssemblerListingLocation="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ObjectFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				WarningLevel="4"
 				SuppressStartupBanner="true"
 				Detect64BitPortabilityProblems="false"
@@ -84,19 +84,21 @@
 			/>
 			<Tool
 				Name="VCLinkerTool"
-				AdditionalDependencies="libserialport.a comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32u_xrc.lib wxmsw32u_html.lib wxmsw32u_adv.lib wxmsw32u_core.lib wxbase32u_xml.lib wxbase32u_net.lib wxbase32u.lib wxregexu.lib wxexpat.lib wsock32.lib wxtiff.lib wxjpeg.lib wxpng.lib wxzlib.lib libcurl.lib ws2_32.lib wldap32.lib crypt32.lib"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.exe"
+				AdditionalDependencies="libserialport.lib comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32u_xrc.lib wxmsw32u_html.lib wxmsw32u_adv.lib wxmsw32u_core.lib wxbase32u_xml.lib wxbase32u_net.lib wxbase32u.lib wxregexu.lib wxexpat.lib wsock32.lib wxtiff.lib wxjpeg.lib wxpng.lib wxzlib.lib libcurl.lib libeay32.lib ssleay32.lib ws2_32.lib wldap32.lib crypt32.lib"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.exe"
 				LinkIncremental="1"
 				SuppressStartupBanner="true"
-				AdditionalLibraryDirectories="&quot;$(SDL)\lib\x86&quot;;&quot;$(WXWIN)\lib\vc_lib\&quot;;&quot;$(CURL)\build\Win32\VC9\LIB Release - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win32\lib&quot;;&quot;%(AdditionalLibraryDirectories)&quot;"
+				AdditionalLibraryDirectories="&quot;$(SDL)\lib\x86&quot;;&quot;$(WXWIN)\lib\vc_lib\&quot;;&quot;$(CURL)\build\Win32\VC9\LIB Release - OpenSSL - W2K&quot;;&quot;$(SERIALPORT)\Win32-VS2008\lib\release&quot;;&quot;%(AdditionalLibraryDirectories)&quot;"
 				IgnoreAllDefaultLibraries="false"
 				IgnoreDefaultLibraryNames=""
-				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				SubSystem="2"
 				LargeAddressAware="2"
 				RandomizedBaseAddress="1"
 				DataExecutionPrevention="0"
 				TargetMachine="1"
+				GenerateMapFile="true"
+				MapFileName="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.map"
 			/>
 			<Tool
 				Name="VCALinkTool"
@@ -110,7 +112,7 @@
 			<Tool
 				Name="VCBscMakeTool"
 				SuppressStartupBanner="true"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.bsc"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.bsc"
 			/>
 			<Tool
 				Name="VCFxCopTool"
@@ -124,8 +126,8 @@
 		</Configuration>
 		<Configuration
 			Name="Release|x64"
-			OutputDirectory="$(SolutionDir)$(PlatformName)\$(ConfigurationName)"
-			IntermediateDirectory="$(SolutionDir)$(PlatformName)\$(ConfigurationName)"
+			OutputDirectory="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)"
+			IntermediateDirectory="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)"
 			ConfigurationType="1"
 			InheritedPropertySheets="$(VCInstallDir)VCProjectDefaults\UpgradeFromVC60.vsprops"
 			UseOfMFC="0"
@@ -154,20 +156,20 @@
 			/>
 			<Tool
 				Name="VCCLCompilerTool"
-				AdditionalOptions="/EHsc /bigobj"
+				AdditionalOptions="/EHsc /bigobj /MP"
 				Optimization="2"
 				InlineFunctionExpansion="1"
-				AdditionalIncludeDirectories=".;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswu&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win64\include\&quot;"
-				PreprocessorDefinitions="WIN64;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH"
+				AdditionalIncludeDirectories=".;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswu&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win64-VS2008\include\&quot;"
+				PreprocessorDefinitions="WIN64;WINVER=0x0500;__WXMSW__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				StringPooling="true"
 				RuntimeLibrary="2"
 				EnableFunctionLevelLinking="true"
 				RuntimeTypeInfo="true"
 				UsePrecompiledHeader="0"
-				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pch"
-				AssemblerListingLocation="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ObjectFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pch"
+				AssemblerListingLocation="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ObjectFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				WarningLevel="4"
 				SuppressStartupBanner="true"
 				Detect64BitPortabilityProblems="false"
@@ -189,15 +191,15 @@
 			<Tool
 				Name="VCLinkerTool"
 				AdditionalDependencies="libserialport.lib comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32u_xrc.lib wxmsw32u_html.lib wxmsw32u_adv.lib wxmsw32u_core.lib wxbase32u_xml.lib wxbase32u_net.lib wxbase32u.lib wxregexu.lib wxexpat.lib wsock32.lib wxtiff.lib wxjpeg.lib wxpng.lib wxzlib.lib libcurl.lib ws2_32.lib wldap32.lib crypt32.lib"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.exe"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.exe"
 				LinkIncremental="1"
 				SuppressStartupBanner="true"
-				AdditionalLibraryDirectories="&quot;$(SDL)\lib\x64&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\&quot;;&quot;$(CURL)\build\Win64\VC9\LIB Release - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win64\lib&quot;;&quot;%(AdditionalLibraryDirectories)&quot;"
+				AdditionalLibraryDirectories="&quot;$(SDL)\lib\x64&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\&quot;;&quot;$(CURL)\build\Win64\VC9\LIB Release - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win64-VS2008\lib\release&quot;;&quot;%(AdditionalLibraryDirectories)&quot;"
 				GenerateManifest="true"
 				IgnoreAllDefaultLibraries="false"
 				IgnoreDefaultLibraryNames=""
 				GenerateDebugInformation="false"
-				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				SubSystem="2"
 				LargeAddressAware="2"
 				RandomizedBaseAddress="1"
@@ -216,7 +218,7 @@
 			<Tool
 				Name="VCBscMakeTool"
 				SuppressStartupBanner="true"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.bsc"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.bsc"
 			/>
 			<Tool
 				Name="VCFxCopTool"
@@ -230,8 +232,8 @@
 		</Configuration>
 		<Configuration
 			Name="Debug|Win32"
-			OutputDirectory="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\"
-			IntermediateDirectory="$(PlatformName)\$(ConfigurationName)\"
+			OutputDirectory="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\"
+			IntermediateDirectory="$(PlatformName)-VC9\$(ConfigurationName)\"
 			ConfigurationType="1"
 			InheritedPropertySheets="$(VCInstallDir)VCProjectDefaults\UpgradeFromVC60.vsprops"
 			UseOfMFC="0"
@@ -261,11 +263,11 @@
 			/>
 			<Tool
 				Name="VCCLCompilerTool"
-				AdditionalOptions="/EHsc /bigobj"
+				AdditionalOptions="/EHsc /bigobj /MP"
 				Optimization="0"
 				InlineFunctionExpansion="0"
-				AdditionalIncludeDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\include&quot;;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_lib\Win32\mswud&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win32\include\&quot;"
-				PreprocessorDefinitions="WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH"
+				AdditionalIncludeDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\include&quot;;.\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_lib\Win32\mswud&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win32-VS2008\include\&quot;"
+				PreprocessorDefinitions="WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				StringPooling="true"
 				MinimalRebuild="false"
 				BasicRuntimeChecks="3"
@@ -273,10 +275,10 @@
 				EnableFunctionLevelLinking="true"
 				RuntimeTypeInfo="true"
 				UsePrecompiledHeader="0"
-				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\Emma 02.pch"
-				AssemblerListingLocation="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ObjectFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\Emma 02.pch"
+				AssemblerListingLocation="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ObjectFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				WarningLevel="4"
 				SuppressStartupBanner="true"
 				DebugInformationFormat="3"
@@ -287,7 +289,7 @@
 			/>
 			<Tool
 				Name="VCResourceCompilerTool"
-				PreprocessorDefinitions="_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH"
+				PreprocessorDefinitions="_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				Culture="1033"
 				AdditionalIncludeDirectories="&quot;$(WXWIN)\lib\vc_lib\mswd&quot;;&quot;$(WXWIN)\include&quot;;.;.\..\..\samples"
 			/>
@@ -296,15 +298,15 @@
 			/>
 			<Tool
 				Name="VCLinkerTool"
-				AdditionalDependencies="libserialport.a comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32ud_xrc.lib wxmsw32ud_html.lib wxmsw32ud_adv.lib wxmsw32ud_core.lib wxbase32ud_xml.lib wxbase32ud_net.lib wxbase32ud.lib libcurld.lib wxregexud.lib wxexpatd.lib wsock32.lib wxtiffd.lib wxjpegd.lib wxpngd.lib wxzlibd.lib ws2_32.lib wldap32.lib crypt32.lib"
+				AdditionalDependencies="libserialport.lib comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32ud_xrc.lib wxmsw32ud_html.lib wxmsw32ud_adv.lib wxmsw32ud_core.lib wxbase32ud_xml.lib wxbase32ud_net.lib wxbase32ud.lib libcurld.lib wxregexud.lib wxexpatd.lib wsock32.lib wxtiffd.lib wxjpegd.lib wxpngd.lib wxzlibd.lib ws2_32.lib wldap32.lib crypt32.lib"
 				ShowProgress="0"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.exe"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.exe"
 				LinkIncremental="1"
 				SuppressStartupBanner="true"
-				AdditionalLibraryDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\lib\Win32&quot;;&quot;$(SDL)\lib\x86&quot;;&quot;$(WXWIN)\lib\vc_lib\mswud&quot;;&quot;$(WXWIN)\lib\vc_lib&quot;;&quot;$(CURL)\build\Win32\VC9\LIB Debug - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win32\lib&quot;"
+				AdditionalLibraryDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\lib\Win32&quot;;&quot;$(SDL)\lib\x86&quot;;&quot;$(WXWIN)\lib\vc_lib\mswud&quot;;&quot;$(WXWIN)\lib\vc_lib&quot;;&quot;$(CURL)\build\Win32\VC9\LIB Debug - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win32-VS2008\lib\debug&quot;"
 				IgnoreAllDefaultLibraries="false"
 				GenerateDebugInformation="true"
-				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				SubSystem="2"
 				RandomizedBaseAddress="1"
 				DataExecutionPrevention="0"
@@ -322,7 +324,7 @@
 			<Tool
 				Name="VCBscMakeTool"
 				SuppressStartupBanner="true"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\image.bsc"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\image.bsc"
 			/>
 			<Tool
 				Name="VCFxCopTool"
@@ -336,8 +338,8 @@
 		</Configuration>
 		<Configuration
 			Name="Debug|x64"
-			OutputDirectory="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\"
-			IntermediateDirectory="$(PlatformName)\$(ConfigurationName)"
+			OutputDirectory="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\"
+			IntermediateDirectory="$(PlatformName)-VC9\$(ConfigurationName)"
 			ConfigurationType="1"
 			InheritedPropertySheets="$(VCInstallDir)VCProjectDefaults\UpgradeFromVC60.vsprops"
 			UseOfMFC="0"
@@ -367,11 +369,11 @@
 			/>
 			<Tool
 				Name="VCCLCompilerTool"
-				AdditionalOptions="/EHsc /bigobj"
+				AdditionalOptions="/EHsc /bigobj /MP"
 				Optimization="0"
 				InlineFunctionExpansion="0"
-				AdditionalIncludeDirectories=".\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswud&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win64\include\&quot;"
-				PreprocessorDefinitions="WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH"
+				AdditionalIncludeDirectories=".\images;&quot;$(SDL)\include&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswud&quot;;&quot;$(WXWIN)\include&quot;;&quot;$(WXWIN)\include\msvc&quot;;&quot;$(CURL)\include\&quot;;&quot;$(SERIALPORT)\Win64-VS2008\include\&quot;"
+				PreprocessorDefinitions="WIN32;_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				StringPooling="true"
 				MinimalRebuild="false"
 				BasicRuntimeChecks="3"
@@ -379,10 +381,10 @@
 				EnableFunctionLevelLinking="true"
 				RuntimeTypeInfo="true"
 				UsePrecompiledHeader="0"
-				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pch"
-				AssemblerListingLocation="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ObjectFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02\"
-				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				PrecompiledHeaderFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pch"
+				AssemblerListingLocation="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ObjectFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02\"
+				ProgramDataBaseFileName="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				WarningLevel="4"
 				SuppressStartupBanner="true"
 				DebugInformationFormat="3"
@@ -393,7 +395,7 @@
 			/>
 			<Tool
 				Name="VCResourceCompilerTool"
-				PreprocessorDefinitions="_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH"
+				PreprocessorDefinitions="_DEBUG;__WXMSW__;__WXDEBUG__;_WINDOWS;NOPCH;_SECURE_SCL=0"
 				Culture="1033"
 				AdditionalIncludeDirectories="&quot;$(WXWIN)\lib\vc_x64_lib\mswd&quot;;&quot;$(WXWIN)\include&quot;;.;.\..\..\samples"
 			/>
@@ -404,15 +406,15 @@
 				Name="VCLinkerTool"
 				AdditionalDependencies="comctl32.lib rpcrt4.lib winmm.lib advapi32.lib SDL2.lib SDL2main.lib wxmsw32ud_xrc.lib wxmsw32ud_html.lib wxmsw32ud_adv.lib wxmsw32ud_core.lib wxbase32ud_xml.lib wxbase32ud_net.lib wxbase32ud.lib libcurld.lib wxregexud.lib wxexpatd.lib wsock32.lib wxtiffd.lib wxjpegd.lib wxpngd.lib wxzlibd.lib ws2_32.lib wldap32.lib libserialport.lib crypt32.lib"
 				ShowProgress="0"
-				OutputFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.exe"
+				OutputFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.exe"
 				LinkIncremental="1"
 				SuppressStartupBanner="true"
-				AdditionalLibraryDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\lib\Win64&quot;;&quot;$(SDL)\lib\x64&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswud\&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\&quot;;&quot;Y:\workspace\curl-win\build\Win64\VC9\LIB Debug - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win64\lib&quot;"
+				AdditionalLibraryDirectories="&quot;C:\Program Files (x86)\Visual Leak Detector\lib\Win64&quot;;&quot;$(SDL)\lib\x64&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\mswud\&quot;;&quot;$(WXWIN)\lib\vc_x64_lib\&quot;;&quot;Y:\workspace\curl-win\build\Win64\VC9\LIB Debug - DLL Windows SSPI&quot;;&quot;$(SERIALPORT)\Win64-VS2008\lib\debug&quot;"
 				GenerateManifest="false"
 				ManifestFile="$(IntDir)\$(TargetFileName).intermediate.manifest"
 				IgnoreAllDefaultLibraries="false"
 				GenerateDebugInformation="true"
-				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)\$(ConfigurationName)\Emma 02.pdb"
+				ProgramDatabaseFile="$(SolutionDir)$(PlatformName)-VC9\$(ConfigurationName)\Emma 02.pdb"
 				SubSystem="2"
 				RandomizedBaseAddress="1"
 				DataExecutionPrevention="0"
@@ -434,7 +436,7 @@
 			<Tool
 				Name="VCBscMakeTool"
 				SuppressStartupBanner="true"
-				OutputFile="$(SolutionDir)\vc9\$(PlatformName)\$(ConfigurationName)\image.bsc"
+				OutputFile="$(SolutionDir)\vc9\$(PlatformName)-VC9\$(ConfigurationName)\image.bsc"
 			/>
 			<Tool
 				Name="VCFxCopTool"
@@ -455,6 +457,10 @@
 			>
 			<File
 				RelativePath=".\src\about.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ami_int_controller.cpp"
 				>
 			</File>
 			<File
@@ -498,11 +504,35 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\cdp1862_config.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\cdp1864_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\cdp1877.cpp"
 				>
 			</File>
 			<File
 				RelativePath=".\src\cdp1878.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\coin_video_config.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\crt8002_config.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ct2425.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ct2425_config.cpp"
 				>
 			</File>
 			<File
@@ -518,11 +548,19 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\dip.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\encrypt.cpp"
 				>
 			</File>
 			<File
 				RelativePath=".\src\fdc.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\fred_video_config.cpp"
 				>
 			</File>
 			<File
@@ -534,11 +572,19 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\guidebugger.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\guimain.cpp"
 				>
 			</File>
 			<File
 				RelativePath=".\src\guipopup.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\guiupdate.cpp"
 				>
 			</File>
 			<File
@@ -554,7 +600,15 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\hd44780.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\i8275.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\i8275_config.cpp"
 				>
 			</File>
 			<File
@@ -622,7 +676,15 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\mc6845_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\mc6847.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\mc6847_config.cpp"
 				>
 			</File>
 			<File
@@ -638,11 +700,23 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\other_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\panel.cpp"
 				>
 			</File>
 			<File
+				RelativePath=".\src\pecomnet.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\pixie.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\pixie_config.cpp"
 				>
 			</File>
 			<File
@@ -674,6 +748,18 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\scn2671.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\scn2672.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\scn2672_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\SDL_audioin.c"
 				>
 			</File>
@@ -686,6 +772,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\sn76430n_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\sound.cpp"
 				>
 			</File>
@@ -695,6 +785,10 @@
 			</File>
 			<File
 				RelativePath=".\src\statusbar.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\studioiv_video_config.cpp"
 				>
 			</File>
 			<File
@@ -714,6 +808,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\tms9918_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\tu58.cpp"
 				>
 			</File>
@@ -730,7 +828,19 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\video_config.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\vip2k_video_config.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\vis1870.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\vis1870_config.cpp"
 				>
 			</File>
 			<File
@@ -774,6 +884,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\xmlbase.cpp"
+				>
+			</File>
+			<File
 				RelativePath=".\src\xmlemu.cpp"
 				>
 			</File>
@@ -787,6 +901,10 @@
 			>
 			<File
 				RelativePath=".\src\about.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ami_int_controller.h"
 				>
 			</File>
 			<File
@@ -830,6 +948,14 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\cdp1862_config.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\cdp1864_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\cdp1877.h"
 				>
 			</File>
@@ -838,7 +964,23 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\coin_video_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\computerconfig.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\crt8002_config.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ct2425.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\ct2425_config.h"
 				>
 			</File>
 			<File
@@ -854,6 +996,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\dip.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\encrypt.h"
 				>
 			</File>
@@ -866,11 +1012,19 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\fred_video_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\functionkey.h"
 				>
 			</File>
 			<File
 				RelativePath=".\src\guicomx.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\guidebugger.h"
 				>
 			</File>
 			<File
@@ -894,7 +1048,23 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\hd44780.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\hd44780_config.cpp"
+				>
+			</File>
+			<File
+				RelativePath=".\src\hd44780_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\i8275.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\i8275_config.h"
 				>
 			</File>
 			<File
@@ -962,7 +1132,15 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\mc6845_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\mc6847.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\mc6847_config.h"
 				>
 			</File>
 			<File
@@ -978,11 +1156,23 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\other_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\panel.h"
 				>
 			</File>
 			<File
+				RelativePath=".\src\pecomnet.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\pixie.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\pixie_config.h"
 				>
 			</File>
 			<File
@@ -1014,6 +1204,18 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\scn2671.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\scn2672.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\scn2672_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\SDL_audioin.h"
 				>
 			</File>
@@ -1030,6 +1232,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\sn76430n_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\sound.h"
 				>
 			</File>
@@ -1039,6 +1245,10 @@
 			</File>
 			<File
 				RelativePath=".\src\statusbar.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\studioiv_video_config.h"
 				>
 			</File>
 			<File
@@ -1058,6 +1268,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\tms9918_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\tu58.h"
 				>
 			</File>
@@ -1074,7 +1288,19 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\video_config.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\vip2k_video_config.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\vis1870.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\vis1870_config.h"
 				>
 			</File>
 			<File
@@ -1115,6 +1341,10 @@
 			</File>
 			<File
 				RelativePath=".\src\wxcurl_thread.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\xmlbase.h"
 				>
 			</File>
 			<File

@@ -120,6 +120,7 @@ class BitModKey
 public:
     int value;
     int ef;
+    int mod;
     int bitMaskPressed;
     int bitMaskReleased;
 };
@@ -168,6 +169,7 @@ public:
     Byte bitMaskPressed;
     Byte bitMaskNotPressed;
     Byte ctrlValue;
+    Byte shiftValue;
 };
 
 class PixieGraphics
@@ -221,6 +223,8 @@ enum
     INFO_VISICOM_BUILD_IN_GAME,
     INFO_SET_PSEUDO_AM4KBAS2020,
     INFO_SET_PSEUDO_AM4KBAS1978,
+    INFO_START_NET,
+    INFO_STOP_NET,
 };
 
 class WriteAddress
@@ -229,6 +233,20 @@ public:
     Word address;
     int value;
     int function;
+};
+
+class ReadAddress
+{
+public:
+    Word address;
+    int function;
+};
+
+class ReadValueOverride
+{
+public:
+    Word address;
+    Byte value;
 };
 
 class IoGroupConfiguration
@@ -301,8 +319,6 @@ public:
     int highRes;
     int colorType;
     PixieGraphics pixieGraphics;
-    
-    int statusBarType;
 };
 
 class CDP1862Configuration : public VideoConfiguration
@@ -395,6 +411,13 @@ public:
     bool rotateScreen;
     bool useBlockWrite;
     bool cursorBlink;
+    // When true, the register-3 "display off" bit does NOT suppress rendering.
+    // Real VIS blanking is momentary (page RAM is always scanned) so content
+    // written while the display is off appears when it comes back on. COMX
+    // software relies on the default (rendering suppressed while display off);
+    // the VIS1802 firmware toggles display off before every page-memory write,
+    // so it needs this set to keep text visible (see renderondisplayoff XML).
+    bool renderWhenDisplayOff;
     int qGroup;
     
     int videoMode;
@@ -417,7 +440,6 @@ public:
     Byte pcbMask;
     bool cmaMaskFixed;
     
-    int statusBarType;
     int statusBarLedOut;
     bool expansionConfiguration_defined;
 };
@@ -450,6 +472,58 @@ public:
 
 class Sn76430NConfiguration : public VideoConfiguration
 {
+public:
+    Word startRam;
+    Word endRam;
+};
+
+class Scn2672Configuration : public VideoConfiguration
+{
+public:
+    IoPort initializationRegister;
+    IoPort command;
+    IoPort screenStart;
+    IoPort cursor;
+    IoPort pointer;
+    IoPort data;
+    IoPort status;
+    IoPort interrupt;
+
+	bool videoMode;
+	double videoClock;
+    int picInterrupt;
+	
+    double xScale;
+
+    wxSize charSize;
+    wxSize screenSize;
+};
+
+class Attribute
+{
+public:
+    int bitNumber;
+    bool reversePolarity;
+};
+
+class Crt8002Configuration : public VideoConfiguration
+{
+public:
+    IoPort attribute;
+    IoPort attributeScreen1;
+    
+    Attribute reverse;
+    Attribute blink;
+    Attribute graphic_ms0;
+    Attribute graphic_ms1;
+    Attribute underline;
+    Attribute strikeThru;
+    Attribute blank;
+    
+    int underlineLine1;
+    int underlineLine2;
+    int strikeThruLine1;
+    int strikeThruLine2;
 };
 
 class Mc6845Configuration : public VideoConfiguration
@@ -468,6 +542,8 @@ public:
     
     wxSize charSize;
     wxSize screenSize;
+    
+    Byte numberOfRomBytesPerChar;
 };
 
 class Mc6847Configuration : public VideoConfiguration
@@ -503,18 +579,67 @@ public:
     int b0;
     int dd7;
     int dd6;
+    
+    int inv;
+    int ext;
+    int css;
+    int as;
+    int ag;
+    int gm0;
+    int gm1;
+    int gm2;
+};
+
+class Hd44780Configuration : public VideoConfiguration
+{
+public:
+    IoPort commandPort;     // OUT port for HD44780 instruction register (RS=0)
+    IoPort dataPort;        // OUT port for HD44780 data register (RS=1)
+    IoPort statusPort;      // IN port to read busy flag + address (RS=0)
+    IoPort dataReadPort;    // IN port to read data (RS=1)
+    EfFlag ef;              // EF flag for busy status
+
+    wxSize charSize;        // 5x8 default
+    wxSize screenSize;      // 16x2 default
 };
 
 // Video Terminal configuration class definitions:
 
+class TerminalInterfaceSetting
+{
+public:
+    bitset<32> vt52SetUpFeature;
+    bitset<32> vt100SetUpFeature;
+
+    int charactersPerRow;
+    
+    double stopBit;
+    
+    wxString vtCharRomDirectory;
+    wxString vtCharRomFileName;
+    
+    wxString wavDirectory;
+    wxString wavFileName;
+    
+    bool uart1854_defined;
+    bool uart16450_defined;
+    bool efReverse;
+    bool parity;
+    bool paritySense;
+    
+    int reverseQ;
+    int bitsPerCharacter;
+    wxString serialPort;
+};
+
 class VideoTerminalConfiguration : public VideoConfiguration
 {
 public:
-    bool uart1854_defined;
-    bool uart16450_defined;
+    bool scn2671_defined;
     bool xModem_defined;
     bool hexModem_defined;
-    
+    bool hexModem_cdp18s020;
+
     IoPort output;
     IoPort qOutput;
     IoPort uartOut;
@@ -525,23 +650,18 @@ public:
     EfFlag efInterrupt;
 
     bool threUnchangedAtControl;
-    int reverseQ;
+    bool busyPolarity;
     Byte qOutputBitMask;
     
-    bitset<32> vt52SetUpFeature;
-    bitset<32> vt100SetUpFeature;
-    bitset<32> vtExternalSetUpFeature;
-    bitset<32> vtLoopBackSetUpFeature;
-
     wxString zoom;
     int type;
     bool external;
     bool loop_back;
     bool show;
     bool interrupt;
+    bool externalBlockingWrite;
     int picInterrupt;
 
-    int charactersPerRow;
     int characterWidth;
     bool stretchDot;
     
@@ -562,17 +682,11 @@ public:
     wxArrayString terminalFiles;
     size_t numberOfTerminalFiles;
 
-    wxString wavDirectory;
-    wxString wavFileName;
-    wxString vtCharRomDirectory;
-    wxString vtCharRomFileName;
-    wxString serialPort;
+    bool specifiedInXml[XML_VT_MAX];
     
-    bitset<32> vt52DefaultSetUpFeature;
-    bitset<32> vt100DefaultSetUpFeature;
-    bitset<32> vtExternalDefaultSetUpFeature;
-    bitset<32> vtLoopBackDefaultSetUpFeature;
-    int defaultCharactersPerRow;
+    TerminalInterfaceSetting terminalInterfaceSetting[2];
+    int selectedTerminalSetting;
+    
     int defaultCharacterWidth;
     int defaultBellFrequency;
     
@@ -599,6 +713,9 @@ public:
     IoPort toneLatch;
     IoPort toneSwitch1;
     IoPort toneSwitch2;
+    
+    int toneFactor;
+    bool toneReversed;
 };
 
 class AY_3_8912Configuration : public IoGroupDefineConfiguration
@@ -620,6 +737,15 @@ class BitSoundConfiguration : public IoGroupDefineConfiguration
 {
 public:
     IoPort output;
+};
+
+// <sound type="input">: speaker clicked by reading an INP port (e.g. Mephisto INP 1)
+class InputSoundConfiguration
+{
+public:
+    bool defined;
+    int port;       // INP port that drives the speaker (-1 = not set)
+    int pulse;      // CPU clocks the output stays high per read (rounded up to machine cycles)
 };
 
 // Disk configuration class definitions:
@@ -740,6 +866,8 @@ public:
     KeyDefinition textKey[LAST_MATRIX_TEXT_KEY];
     Byte keyPressed;
     bool useAddress;
+    bool addressIndexed;  // input address selects the matrix data (addressmask given) instead of using the latched row
+    int picInterrupt;
 };
 
 class BitKeypadConfiguration : public IoGroupDefineConfiguration
@@ -824,9 +952,42 @@ public:
     EfKey key[5];
     vector<EfButton> efButton;
     Byte keyPressed;
+    bool multiMode;
 };
 
-// CDP1855 configuration class definitions:
+// SCN2671 configuration class definitions:
+
+class Scn2671Configuration : public IoGroupConfiguration
+{
+public:
+    IoPort command;
+    IoPort isr;
+    IoPort cmr;
+    IoPort txhr;
+    IoPort rxhr;
+    IoPort brr;
+    IoPort csr;
+    IoPort imr;
+    IoPort kmr;
+    IoPort khr;
+    IoPort ksr;
+    IoPort commandMisc;
+        
+    bool interrupt;
+    int picInterrupt;
+    
+    int baudR;
+    int baudT;
+    double baudCorrectionR;
+    double baudCorrectionT;
+    
+    int connection;
+    
+    KeyDefinition textKey[LAST_MATRIX_TEXT_KEY];
+    bool vt4801coding;
+};
+
+// CDP1854 configuration class definitions:
 
 class Cdp1854Configuration : public IoGroupConfiguration
 {
@@ -840,6 +1001,7 @@ public:
     
     bool interrupt;
     bool threUnchangedAtControl;
+    bool busyPolarity;
     int picInterrupt;
     
     int baudR;
@@ -879,6 +1041,26 @@ public:
     
     IoPort readIrq;
     IoPort writeMien;
+};
+
+class AmiIntControllerConfiguration
+{
+public:
+    AmiIntControllerConfiguration() :
+        defined(false),
+        causeRegister(0),
+        causeRegisterMask(0xFFFF),
+        causeMultiplier(4),
+        numberOfSources(6)
+    {}
+    
+    bool defined;
+    
+    Word causeRegister;         // Address for read (cause) and write (ACK)
+    Word causeRegisterMask;     // Address mask for register matching
+    
+    int causeMultiplier;        // Cause = source * multiplier (PTC-701: 4)
+    int numberOfSources;        // Number of interrupt sources (PTC-701: 5)
 };
 
 // PIO configuration class definitions:
@@ -967,6 +1149,8 @@ class BasicPrinterConfiguration : public IoGroupDefineConfiguration
 public:
     IoPort output;
     EfFlag ef;
+    
+    Byte reversePolarityOutput;
 };
 
 class ParallelPrinterConfiguration : public IoGroupDefineConfiguration
@@ -990,6 +1174,16 @@ class QSerialPrinterConfiguration : public IoGroupDefineConfiguration
 {
 public:
     EfFlag ef;
+};
+
+// Pecom 64 network file server (PecomNet) configuration:
+class PecomNetConfiguration : public IoGroupDefineConfiguration
+{
+public:
+    EfFlag ef;            // EF line driven by the server (Pecom RX line), registered on ioGroupVector
+    wxString dirname;     // server root directory (default "PecomFiles")
+    wxString lockfile;    // lock file name inside dirname (default ".pecom_locks.json")
+    wxString printlog;    // PRINT/LPRINT/LLIST capture file (empty = off)
 };
 
 class CentronicsPrinterConfiguration : public IoGroupDefineConfiguration
@@ -1056,6 +1250,7 @@ public:
     wxString filename2;
     wxString dumpFilename;
     bool verifyFileExist;
+    bool checkFwList;
     Word start;
     Word end;
     Word memMask;
@@ -1069,6 +1264,13 @@ public:
     vector<Word> mappingList;
 };
 
+struct AddressOutput
+{
+    Word address;
+    Byte slot;
+    Byte mask;
+};
+
 class MemoryMapperConfiguration : public IoGroupDefineConfiguration
 {
 public:
@@ -1080,6 +1282,11 @@ public:
     Word mask;
     Byte startPort;
     Byte endPort;
+    
+    vector<AddressOutput> addressOutputs;
+
+    bool nvram;
+    wxString dumpFilename;
 };
 
 class EmsMemoryConfiguration : public IoGroupConfiguration
@@ -1094,7 +1301,9 @@ public:
     Word mask;
     Word outputStart;
     Word outputEnd;
+    Word addressMask;
     int maskBits;
+    int granularity;
     int type;
     int emsType;
     Byte page;
@@ -1176,6 +1385,8 @@ class MultiSegDisplayConfiguration : public IoGroupDefineConfiguration
 {
 public:
     IoPort segOutput;
+    IoPort segOutputHigh;
+    IoPort segDigitOutput;
     IoPort segInput;
     EfFlag segEf;
 
@@ -1186,6 +1397,10 @@ public:
 
     int multiTilNumber;
     int cycleValue;
+
+    bool man2815;
+    bool multitilPolarityToggle;
+    bool multitilPolarityStartInverted;
 
     wxString tilFontDirectory;
     wxString tilFontFile;
@@ -1328,6 +1543,12 @@ public:
     IoPort input;
 };
 
+class RtcMm58174Configuration : public IoGroupDefineConfiguration
+{
+public:
+    Word base;
+};
+
 // DIP configuration class definition:
 
 class DipConfiguration : public IoGroupDefineConfiguration
@@ -1373,6 +1594,7 @@ public:
     vector<Word> keyInputAddress;
     vector<Word> inReleaseAddress;
     vector<WriteAddress> writeAddress;
+    vector<ReadAddress> readAddress;
     int code_start;
     int code_start_high;
     int code_start_low;
@@ -1405,6 +1627,14 @@ public:
     int end;
 };
 
+class ScrtAddressConfiguration
+{
+public:
+    long registerValue;
+    Word address;
+    bool initial;
+};
+
 class DebuggerConfiguration
 {
 public:
@@ -1413,9 +1643,18 @@ public:
     long callAddress;
     long returnRegister;
     long returnAddress;
+    vector<ScrtAddressConfiguration> callAddresses;
+    vector<ScrtAddressConfiguration> returnAddresses;
     
     bool videoLog_active;
     bool videoLog_defined;
+
+    // Pseudo language variant: "" (default, auto-detected .syntax file) or
+    // "forth" (use the *_forth.syntax file when one exists for the detected
+    // pseudo language, e.g. PTC701_R1.7_forth.syntax).
+    wxString pseudoVariant;
+
+    vector<ReadValueOverride> readValueOverride;
 };
 
 class TraceInstructionSepDetails
@@ -1474,6 +1713,48 @@ public:
 };
 
 // Other configuration class definitions:
+
+class Ct2425Configuration : public IoGroupConfiguration
+{
+public:
+    IoPort validators;
+    IoPort gates;
+    IoPort control;
+    IoPort sensors;
+    IoPort coins;
+    EfFlag efSpm;
+
+    int ignore_led;
+    int before_1;
+    int block_1;
+    int between_1_2;
+    int block_2;
+    int between_2_x;
+    int after_gate_5_6;
+    int block_5;
+    int spm_interval;
+    int spm_pulse;
+
+    int sensor_after_gate_1;
+    int sensor_after_gate_2;
+    int sensor_upper_escrow;
+    int sensor_lower_escrow;
+    int sensor_return;
+    
+    int gate_first;
+    int gate_second;
+    int gate_upper_escrow_cash;
+    int gate_lower_escrow_cash;
+    int gate_upper_escrow_return;
+    int gate_lower_escrow_return;
+};
+
+class Ct2425CoinConfiguration
+{
+public:
+    wxString filename;
+    wxString coinString[6];
+};
 
 class DefaultEfConfiguration
 {
@@ -1536,6 +1817,8 @@ public:
     bool actOnPress;
     bool initup;        // BUTTON_DOWN (false) or BUTTON_UP (true)
     wxString label;
+    wxString label2;
+    wxString icon;
     wxPoint position;
     wxSize size;
     int value;
@@ -1545,11 +1828,29 @@ public:
     int rangeLow;
     int rangeHigh;
     int textSize;
-    int color;
+    int fontStyle;      // 0 = default bold sans, 1 = script/italic (logo)
+    int textOffsetY;    // PANEL_TEXT vertical offset from <label dy="..."> (0 = none)
+    int buttonFont;     // 0 = legacy default button font, 1 = keypad bold sans
+    // Optional keypad (font="keypad") layout overrides from the item <type> attributes:
+    // 0 = platform default size, -1000 = platform default position. A _mac/_win/_linux
+    // attribute suffix overrides the plain attribute on that OS.
+    int keypadSize;            // label/label2 point size (keypadsize)
+    int keypadIconSize;        // piece glyph point size (iconsize)
+    wxPoint keypadLabelPos;    // quadrant label top-left (labelpos)
+    wxPoint keypadLabel2Margin; // digit right/bottom margins (label2margin)
+    wxPoint keypadIconMargin;  // piece glyph right/top margins (iconmargin)
+    int lineWidth;      // PANEL_LINE stroke width (0 = 1 px)
+    int lineRun;        // PANEL_LINE absolute y of the horizontal run
+    int lineRadius;     // PANEL_LINE corner radius (0 = 2 px)
+    int systemColor1;
+    int systemColor2;
     bool useImageDir;
     wxString fileName;
     wxString dirName;
     bool reversePol;
+    
+    wxColour color1;
+    wxColour color2;
     
     wxBitmap *bitmapPointer;
 
@@ -1571,6 +1872,7 @@ public:
     bool waitButtonDefined;
     bool nibbleLeds;
     
+    int amKey;
     int xBorder, yBorder;
 };
 
@@ -1585,6 +1887,9 @@ public:
     wxPoint defaultPos;
     int posType;
     int picInterrupt;
+    int backgroundColorCode; // GUI_COL_xxx colour code, -1 = follow light/dark mode
+    
+    int frontPanelNumberBitText;
 
     vector<GuiItemConfiguration> guiItemConfiguration;
 };
@@ -1614,7 +1919,6 @@ public:
 class SplashConfiguration
 {
 public:
-    wxString dialog;
     wxString text;
 };
 
@@ -1626,7 +1930,6 @@ public:
     
     int function[4];
 };
-
 
 class ComputerConfiguration
 {
@@ -1647,8 +1950,11 @@ public:
     TmsConfiguration tmsConfiguration;
     I8275Configuration i8275Configuration;
     Sn76430NConfiguration sn76430NConfiguration;
+    Scn2672Configuration scn2672Configuration;
+    Crt8002Configuration crt8002Configuration;
     Mc6845Configuration mc6845Configuration;
     Mc6847Configuration mc6847Configuration;
+    Hd44780Configuration hd44780Configuration;
     Vis1870Configuration vis1870Configuration;
     
     // Terminal configurations
@@ -1659,6 +1965,7 @@ public:
     CDP1863Configuration cdp1863Configuration;
     AY_3_8912Configuration ay_3_8912Configuration;
     BitSoundConfiguration bitSoundConfiguration;
+    InputSoundConfiguration inputSoundConfiguration;
     
     // Disk configurations
     Upd765Configuration upd765Configuration;
@@ -1685,6 +1992,7 @@ public:
     
     // UART configurations:
     vector<Cdp1854Configuration> cdp1854Configuration;
+    vector<Scn2671Configuration> scn2671Configuration;
     
     // MDC configurations:
     Cdp1855Configuration cdp1855Configuration;
@@ -1692,6 +2000,7 @@ public:
 
     // PIC configurations:
     vector<Cdp1877Configuration> cdp1877Configuration;
+    AmiIntControllerConfiguration amiIntControllerConfiguration;
     
     // Timer configurations:
     vector<Cdp1878Configuration> cdp1878Configuration;
@@ -1705,6 +2014,9 @@ public:
     CentronicsPrinterConfiguration centronicsPrinterConfiguration;
     ThermalPrinterConfiguration thermalPrinterConfiguration;
     Cdp1851PrinterConfiguration cdp1851PrinterConfiguration;
+    
+    // Pecom 64 network file server configuration:
+    PecomNetConfiguration pecomNetConfiguration;
     
     // Memory configurations:
     MemoryMapperConfiguration memoryMapperConfiguration;
@@ -1729,15 +2041,18 @@ public:
     // Boot and Bootstrap configuration:
     BootstrapConfiguration bootstrapConfiguration;
     AutoBootConfiguration autoBootConfiguration;
+    bool waitOnStartup;   // FRED/System 00: SP (wait) lamp ON at startup -> clock stopped (wait_ = 0)
     
     // RTC configurations:
     RtcCdp1879Configuration rtcCdp1879Configuration;
     RtcM48t58Configuration rtcM48t58Configuration;
     RtcDs12887Configuration rtcDs12887Configuration;
+    RtcMm58174Configuration rtcMm58174Configuration;
     
     // DIP configurations:
-    DipConfiguration dipConfiguration;
-    
+    vector<DipConfiguration> dipConfiguration;
+//    int numberOfDipInstances_;
+
     // SuperBoard configurations:
     SuperBoardConfiguration superBoardConfiguration;
     
@@ -1763,6 +2078,8 @@ public:
     XmlFileConfiguration xmlFileConfiguration;
 
     // Other configurations:
+    vector<Ct2425Configuration> ct2425Configuration;
+    vector<Ct2425CoinConfiguration> ct2425CoinConfiguration;
     DefaultEfConfiguration defaultEfConfiguration;
     MonitorConfiguration monitorConfiguration;
     AdConvertorConfiguration adConvertorConfiguration;
@@ -1778,7 +2095,8 @@ public:
 
     // Folder and file location configuration items
     wxString mainDir_;
-        
+    wxString mainComputerFolder_;
+
     // Keyboard and Keypad related configuration items
     bool bitKeypadEf[5];
     wxString keyPadDefinitionFile;
@@ -1803,7 +2121,8 @@ public:
     bool useSplashScreen_;
     bool clearRam;
     bool clearRtc;
-            
+    int statusBarType;
+
     // Memory related configuration items
     int multicartEmsNumber_;
     int memoryMask;

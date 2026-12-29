@@ -63,7 +63,7 @@
           <keydef type="ctrl" address="0x16" bit="1">5</keydef>
           <keydef type="ctrl" address="0x17" bit="0">6</keydef>
           <keydef type="ctrl" address="0x17" bit="1">7</keydef>
-          <keydef type="ctrl" address="0x18" bit="0">8</keydef>
+          <keydef type="ctrl" address="0x18" bit="0">8</keydef>  <!-- CTRL H / Backspace -->
           <keydef type="ctrl" address="0x18" bit="1">9</keydef>
           <keydef type="ctrl" address="0x19" bit="0">10</keydef>
           <keydef type="ctrl" address="0x19" bit="1">11</keydef>
@@ -183,6 +183,7 @@
           <keydef type="text" address="0x22" bit="0">left</keydef>
           <keydef type="text" address="0x22" bit="1">right</keydef>
           <keydef type="text" address="0x23" bit="0">up</keydef>
+          <keydef type="text" address="0x23" bit="1">del</keydef>   <!-- DEL -->
 
     </keyboard>
           
@@ -240,8 +241,10 @@
 
     <debugger>
         <scrt mode="on">
-            <call reg="4">0xAFE8</call>
-            <return reg="5">0xA5F2</return>
+            <call reg="4" init="yes">0xAFE8</call>
+            <return reg="5" init="yes">0xA5F2</return>
+            <call reg="4">0x970A</call>
+            <return reg="5">0x971A</return>
         </scrt>
         
         <assembler>

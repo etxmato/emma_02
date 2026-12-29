@@ -25,14 +25,25 @@
 
 #include <stdio.h>
 #include <stdarg.h>
+#include <string.h>
 
 #include "wxcurl_base.h"
 #include <wx/filename.h>
+#include <wx/stdpaths.h>
 
 
 //////////////////////////////////////////////////////////////////////
 // Constants
 //////////////////////////////////////////////////////////////////////
+
+// Maximum time (seconds) to wait for the connection phase (name lookup,
+// TCP connect and TLS handshake) to complete before giving up.
+// Without this, an unreachable host - e.g. the WAV download server being
+// down - leaves the transfer appearing to hang for libcurl's default
+// connect timeout (300 s) before the failure is reported.
+// NOTE: this is a connect timeout, not a total-transfer timeout, so large
+// downloads on a slow link are unaffected once the connection is up.
+#define wxCURL_CONNECT_TIMEOUT_SECONDS      15L
 
 //////////////////////////////////////////////////////////////////////
 // C Functions for LibCURL
@@ -67,6 +78,7 @@ extern "C"
     int wxcurl_verbose_stream_write(CURL * crlptr, curl_infotype info,
                                     char * cStrMessage, size_t msgSize, void * buffer)
     {
+        (void)crlptr;
         wxString szMessage((const char*)cStrMessage, wxConvLibc, msgSize);
         wxStringOutputStream* pBuf = (wxStringOutputStream*)buffer;
         wxString szVerboseMessage;
@@ -100,7 +112,12 @@ extern "C"
         }
 
         // here wxChar usage is correct as szVerboseMessage string is used:
-        pBuf->Write((const wxChar*)szVerboseMessage, szVerboseMessage.Len() * sizeof(wxChar));
+#if wxCHECK_VERSION(2, 9, 0)
+        pBuf->Write(szVerboseMessage.wc_str(), szVerboseMessage.Len() * sizeof(wxChar));
+#else
+        // wx 2.8 ANSI: wxChar is a char, so the narrow buffer points at the same bytes
+        pBuf->Write(szVerboseMessage.c_str(), szVerboseMessage.Len() * sizeof(wxChar));
+#endif
 
         return 0;
     }
@@ -426,7 +443,7 @@ wxCurlBase::~wxCurlBase()
 //////////////////////////////////////////////////////////////////////
 
 typedef int (*func_T)(void);
-bool wxCurlBase::SetOpt(CURLoption option, ...)
+bool wxCurlBase::SetOpt(int option, ...)
 {
     va_list arg;
 
@@ -444,21 +461,21 @@ bool wxCurlBase::SetOpt(CURLoption option, ...)
     if(option < CURLOPTTYPE_OBJECTPOINT) {
         /* This is a LONG type */
         param_long = va_arg(arg, long);
-        res = curl_easy_setopt(m_pCURL, option, param_long);
+        res = curl_easy_setopt(m_pCURL, (CURLoption)option, param_long);
     }
     else if(option < CURLOPTTYPE_FUNCTIONPOINT) {
         /* This is a object pointer type */
         param_obj = va_arg(arg, void *);
-        res = curl_easy_setopt(m_pCURL, option, param_obj);
+        res = curl_easy_setopt(m_pCURL, (CURLoption)option, param_obj);
     }
     else if(option < CURLOPTTYPE_OFF_T) {
         /* This is a function pointer type */
         param_func = va_arg(arg, func_T );
-        res = curl_easy_setopt(m_pCURL, option, param_func);
+        res = curl_easy_setopt(m_pCURL, (CURLoption)option, param_func);
     } else {
         /* This is a curl_off_t type */
         param_offset = va_arg(arg, curl_off_t);
-        res = curl_easy_setopt(m_pCURL, option, param_offset);
+        res = curl_easy_setopt(m_pCURL, (CURLoption)option, param_offset);
     }
 
     va_end(arg);
@@ -482,7 +499,7 @@ bool wxCurlBase::SetStringOpt(CURLoption option, const wxCharBuffer &str)
     return SetOpt(option, (const char*)str);
 }
 
-bool wxCurlBase::GetInfo(CURLINFO info, ...) const
+bool wxCurlBase::GetInfo(int info, ...) const
 {
     va_list arg;
     void* pParam;
@@ -492,7 +509,7 @@ bool wxCurlBase::GetInfo(CURLINFO info, ...) const
 
     CURLcode res = CURLE_OK;
 
-    res = curl_easy_getinfo(m_pCURL, info, pParam);
+    res = curl_easy_getinfo(m_pCURL, (CURLINFO)info, pParam);
 
     DumpErrorIfNeed(res);
     return (res == CURLE_OK);
@@ -524,8 +541,16 @@ bool wxCurlBase::Perform()
         wxPostEvent(m_pEvtHandler, endEvent);
     }
 
+    // An HTTP status of 400 or above (404 for a missing file, 500 for a server
+    // error, ...) is a failed request even though libcurl reports CURLE_OK: the
+    // error page body has been transferred successfully, so without this check
+    // the error page would be handed to the caller as the requested content.
+    // Only >= 400 is rejected: libcurl also reports FTP reply codes here (150,
+    // 226, ...) and those must keep their existing behaviour.
+    bool failed = (res != CURLE_OK || m_iResponseCode >= 400);
+
     DumpErrorIfNeed(res);
-    return (res == CURLE_OK);
+    return !failed;
 }
 
 bool wxCurlBase::InitHandle()
@@ -784,6 +809,31 @@ void wxCurlBase::SetCurlHandleToDefaults(const wxString& relativeURL)
         ResetResponseVars();
 
         SetStringOpt(CURLOPT_URL, m_szCurrFullURL);
+
+        // Bound the connection phase so a dead/unreachable server is reported
+        // in seconds rather than after libcurl's default of 300 s.
+        SetOpt(CURLOPT_CONNECTTIMEOUT, wxCURL_CONNECT_TIMEOUT_SECONDS);
+
+#if defined(__WXMSW__)
+        // The VC9 lines (XP / Windows 2000) link a libcurl built with OpenSSL
+        // instead of Schannel, because those OS TLS stacks stop at TLS 1.0 and
+        // the WAV download server no longer accepts that. OpenSSL has no access
+        // to the Windows certificate store, so point it at the CA bundle that
+        // is installed next to the executable. Schannel builds (the modern
+        // Windows line) report a different ssl_version and keep using the store.
+        curl_version_info_data* curlVersion = curl_version_info(CURLVERSION_NOW);
+        if (curlVersion && curlVersion->ssl_version &&
+            strstr(curlVersion->ssl_version, "OpenSSL") != NULL)
+        {
+            wxFileName caFile(wxStandardPaths::Get().GetExecutablePath());
+            caFile.SetFullName(wxS("cacert.pem"));
+            if (caFile.FileExists())
+            {
+                m_szCaFile = wxCURL_STRING2BUF(caFile.GetFullPath());
+                SetStringOpt(CURLOPT_CAINFO, m_szCaFile);
+            }
+        }
+#endif
 
         SetOpt(CURLOPT_HEADERFUNCTION, wxcurl_header_func);
         SetOpt(CURLOPT_WRITEHEADER, &m_szResponseHeader);

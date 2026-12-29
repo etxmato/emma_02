@@ -1,0 +1,28 @@
+Stellar C and CC Compiler Exception
+
+Copyright (C) 2026 Craig Ledbetter
+
+This is an additional permission under section 7 of the GNU General Public
+License, version 3 ("GPLv3"). It applies to these compilers and the files
+they use:
+
+  - the Stellar C compiler, scc.py;
+  - CC, the C compiler of LTOS: CC.PRG (cc.asm), the same compiler for a PC,
+    tsn.py, and the library files CC.LIB, STD.LIB, FILE.LIB and
+    OVL.LIB.
+
+The compilers are licensed under GPLv3 or any later version. When you compile
+a program, the output contains your program and may also contain library
+routines and other material copied from the compiler and its library files.
+The output of scc.py is the .lst file and the STELLAR commands, data and
+native code in it. The output of CC is the .ASM file, and the .PRG file and
+any .OVL files (the parts of a program) assembled from it.
+
+You may use, copy, change and distribute that output under terms of your own
+choice, as if the copied material were not covered by the GPL. This permission
+covers the output of the compilers only. It does not cover the compilers
+themselves, their library files or any changed version of them.
+
+If you change a compiler or its library files, you may extend this exception
+to your version, but you are not obliged to. If you do not wish to, delete
+this exception from your version.

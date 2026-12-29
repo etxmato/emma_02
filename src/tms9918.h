@@ -4,15 +4,6 @@
 #include "video.h"
 #include "wx/overlay.h"
 
-class TileList
-{
-public:
-    wxCoord x;
-    wxCoord y;
-    int size;
-    TileList *nextTile;
-};
-
 class Tms9918 : public Video
 {
 public:
@@ -24,14 +15,22 @@ public:
     Byte readEf();
     Byte readDataPort();
     Byte readVRAM();
-    void modeHighOut(Byte value);
-    void writeVRAM(Byte value);
+    void modeHighOut(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    void writeVRAM(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
     void cycleTms();
-    void writeRegister(Byte reg, Byte value);
+    void writeRegister(Byte reg, Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    void writeRegisterDirect(Byte reg, Word value, int showTrace);
+    Byte setDisplayMode();
+    void setFifthSprite(Byte value);
+    void setStatus(Byte value);
+    void setDisplayModeDirect(Byte value);
+    void setCurrentReadAddress(Word value);
+    void setCurrentWriteAddress(Word value);
 
     void setClock(double clock);
     void setCycle();
     void copyScreen();
+    void setZoom(double zoom);
     
     void drawSprites();
     void drawSprite(Byte namePointer, Word spritePatternTableAddress, wxCoord x, wxCoord y, int numberOfLines, bool earlyClock);
@@ -56,10 +55,9 @@ public:
     void reBlit(wxDC &dc);
 
 private:
-    TileList *tileListPointer;
+    void onScreenSizeChanged();
+
     TmsConfiguration tmsConfiguration_;
-    
-    wxOverlay spriteOverlay;
     
     Byte tmsMemory_[16384];
     Byte numberOfSpritesOnline_[192];
@@ -69,7 +67,7 @@ private:
     Byte multiColour_[512][384];
     
     Byte statusRegister_;
-    Byte registers_[8];
+    Byte registers_[2];
     Byte mode_;
     Word nameAddress_;
     Word colorAddress_;
@@ -90,14 +88,10 @@ private:
     int spriteSize_;
     bool enableInterrupt_;
     bool disableScreen_;
+    Word videoMemoryMask_;
 
     bool toggle_;
     Byte value_;
-
-    wxCoord backGroundX_;
-    wxCoord backGroundY_;
-    int updateTile_;
-
 
     int cycleValue_;
     int cycleSize_;

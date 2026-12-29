@@ -96,9 +96,9 @@
     </keyboard>
 
     <debugger>
-        <scrt mode="off">
-            <call reg="4">-1</call>
-            <return reg="5">-1</return>
+        <scrt mode="on">
+            <call reg="4">0x24A1</call>
+            <return reg="5">0x24B1</return>
         </scrt>
 
         <assembler>

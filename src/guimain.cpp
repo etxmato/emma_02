@@ -19,7 +19,9 @@
 #endif
 
 #ifdef __WXMSW__
-#include "wx/msw/private.h"
+// windows.h for GetOsVersion() below (RTL_OSVERSIONINFOEXW, GetModuleHandleW,
+// GetProcAddress). wrapwin.h is the wx-cleaned wrapper, as used in main.cpp.
+#include "wx/msw/wrapwin.h"
 #endif
 
 #if !wxUSE_COMBOCTRL
@@ -27,7 +29,10 @@
 #endif
 
 #include "wx/xrc/xmlres.h"
+#include "xrc_compat.h"
 #include "wx/spinctrl.h"
+#include <locale>
+#include <sstream>
 
 #include "main.h"
 #include "guimain.h"
@@ -76,7 +81,9 @@ GuiMain::GuiMain(const wxString& title, const wxPoint& pos, const wxSize& size, 
 {
     terminalSave_ = false;
     terminalLoad_ = false;
+    dropdownUpdateOngoing_ = false;
     zoomPosition_ = 0;
+    printX_ = 0;
 
     configPointer = wxConfigBase::Get();
     dataDir_ = dataDir;
@@ -112,25 +119,6 @@ GuiMain::GuiMain(const wxString& title, const wxPoint& pos, const wxSize& size, 
     fontSizeString_ = configPointer->Read("/Main/FontSizeString", "11");
     windowInfo = getWinSizeInfo(applicationDirectory_, fontSizeString_);
 
-    wxDir checkDirForFiles;
-    bool dataDirEmpty = true;
-    if (wxDir::Exists(dataDir_))
-    {
-        checkDirForFiles.Open(dataDir_);
-        if (checkDirForFiles.HasFiles() || checkDirForFiles.HasSubDirs())
-            dataDirEmpty = false;
-    }
-    
-    if (dataDirEmpty)
-    {
-        if (!wxDir::Exists(dataDir_))
-            wxDir::Make(dataDir_);
-        
-        int answer = wxMessageBox("1802 Software directory is empty, install default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
-        if (answer == wxYES)
-            p_Main->reInstall(applicationDirectory_ + "data" + pathSeparator_, dataDir_, pathSeparator_);
-    }
-    
     playBlackBitmap = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/play_black.png", wxBITMAP_TYPE_PNG);
     playGreenBitmap = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/play_green.png", wxBITMAP_TYPE_PNG);
     playDarkGreenBitmap = wxBitmap(applicationDirectory_ + IMAGES_FOLDER + "/play_darkgreen.png", wxBITMAP_TYPE_PNG);
@@ -160,8 +148,24 @@ GuiMain::GuiMain(const wxString& title, const wxPoint& pos, const wxSize& size, 
 
     tapeState_ = TAPE_STOP;
     turboOn_ = false;
+    netTurboActive_ = false;
     oldXmlFileName_ = "";
     batchConvertActive_ = false;
+}
+
+// Parses a decimal number independent of the system locale. Accepts "4.5" and
+// "4,5". Falls back to defaultValue if the text is not a complete number.
+static double parseDecimalSetting(const wxString& text, double defaultValue)
+{
+    wxString t = text;
+    t.Trim(true).Trim(false);
+    t.Replace(wxT(","), wxT("."));
+    std::istringstream in(std::string(t.ToAscii()));
+    in.imbue(std::locale::classic());
+    double value = 0.0;
+    if ((in >> value) && (in >> std::ws).eof())
+        return value;
+    return defaultValue;
 }
 
 WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
@@ -175,10 +179,22 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
     
     wxConfigBase *windowConfigPointer;
     
+#if wxCHECK_VERSION(3, 1, 0)
     returnValue.bitness = wxPlatformInfo::Get().GetBitness();
     wxString cpuArchitecture = wxPlatformInfo::Get().GetCpuArchitectureName();
 
     returnValue.arm = (cpuArchitecture == "arm64" || cpuArchitecture == "aarch64");
+#else
+    // wx 3.0 has no GetBitness()/GetCpuArchitectureName() nor the wxBitness
+    // enum; derive the same information from the compiler. bitness mirrors
+    // wxBITNESS_32 (0) / wxBITNESS_64 (1).
+    returnValue.bitness = (sizeof(void*) == 8) ? 1 : 0;
+#if defined(__aarch64__) || defined(__arm__)
+    returnValue.arm = true;
+#else
+    returnValue.arm = false;
+#endif
+#endif
 
 #if defined (__WXMAC__)
     windowInfoFile = "osx_" + fontSizeString + ".ini";
@@ -216,7 +232,8 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
     windowInfoFile = distInfo.Id + "_" + fontSizeString + ".ini";
 
     returnValue.suse = false;
-    if (distInfo.Id == "")
+    if (distInfo.Id.IsEmpty() || distInfo.Id.CmpNoCase("opensuse-leap") == 0 ||
+        distInfo.Id.CmpNoCase("opensuse-tumbleweed") == 0)
     {
         distInfo.Id = wxPlatformInfo::Get().GetOperatingSystemDescription();
         
@@ -251,7 +268,12 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
                 returnValue.operatingSystem = OS_WINDOWS_2000;
             }
             else
+            {
+                // 5.1 = Windows XP x86, 5.2 = Windows XP x64 / Server 2003.
+                // Both use the winxp ini; the bitness selects the update package.
                 windowInfoFile = "winxp_" + fontSizeString + ".ini";
+                returnValue.operatingSystem = OS_WINDOWS_XP;
+            }
         break;
             
         case OS_MAJOR_VISTA_8_1:
@@ -294,18 +316,32 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
     returnValue.yBorder2 = (int)windowConfigPointer->Read("/Border/y2", 24);
     returnValue.xPrint = (int)windowConfigPointer->Read("/Print/x", 19);
     
-    returnValue.ledPosY = (int)windowConfigPointer->Read("/Bar/ledPosY", 2);
-    returnValue.ledPosX1 = (int)windowConfigPointer->Read("/Bar/ledPosX1", 0l);
-    returnValue.ledPosX2 = (int)windowConfigPointer->Read("/Bar/ledPosX2", 19);
-    returnValue.ledSpacing = (int)windowConfigPointer->Read("/Bar/ledSpacing", 1);
+    returnValue.ledPosComxY = (int)windowConfigPointer->Read("/Bar/ledPosComxY", 2);
+    returnValue.ledPosComxX1 = (int)windowConfigPointer->Read("/Bar/ledPosComxX1", 0l);
+    returnValue.ledPosComxX2 = (int)windowConfigPointer->Read("/Bar/ledPosComxX2", 19);
+    returnValue.ledSpacingComx = parseDecimalSetting(windowConfigPointer->Read("/Bar/ledSpacingComx", "2"), 2.0);
+    returnValue.ledSpacingCidelsa = parseDecimalSetting(windowConfigPointer->Read("/Bar/ledSpacingCidelsa", "2"), 2.0);
+    returnValue.ledSpacingVip2 = parseDecimalSetting(windowConfigPointer->Read("/Bar/ledSpacingVip2", "2"), 2.0);
+    returnValue.ledSpacingDiag = parseDecimalSetting(windowConfigPointer->Read("/Bar/ledSpacingDiag", "4"), 4.0);
+#if defined(__WXMAC__)
+    returnValue.ledPosDiagY = (int)windowConfigPointer->Read("/Bar/ledPosDiagY", 2);
+#elif defined(__WXMSW__)
+    returnValue.ledPosDiagY = (int)windowConfigPointer->Read("/Bar/ledPosDiagY", 4);
+#else
     returnValue.ledPosDiagY = (int)windowConfigPointer->Read("/Bar/ledPosDiagY", -2);
+#endif
     returnValue.ledPosVip2Y = (int)windowConfigPointer->Read("/Bar/ledPosVip2Y", -1);
+    returnValue.ledPosCidelsaY = (int)windowConfigPointer->Read("/Bar/ledPosCidelsaY", 2);
     
-    returnValue.statusBarLeader = windowConfigPointer->Read("/Bar/leader", "%d:           X");
-    returnValue.statusBarLeader = returnValue.statusBarLeader.Left (returnValue.statusBarLeader.Len()-1);
+    returnValue.statusBarLeaderComx = windowConfigPointer->Read("/Bar/leaderComx", "%d:           X");
+    returnValue.statusBarLeaderComx = returnValue.statusBarLeaderComx.Left (returnValue.statusBarLeaderComx.Len()-1);
 
-    returnValue.statusBarLeaderCidelsa = windowConfigPointer->Read("/Bar/leaderCidelsa", "      X");
-    returnValue.statusBarLeaderCidelsa = returnValue.statusBarLeaderCidelsa.Mid (1, returnValue.statusBarLeaderCidelsa.Len()-2);
+    wxString leaderCidelsa = windowConfigPointer->Read("/Bar/leaderCidelsa", "      X");
+    returnValue.statusBarLeaderCidelsa = leaderCidelsa.Mid (1, leaderCidelsa.Len()-2);
+    returnValue.statusBarLeaderDiag = windowConfigPointer->Read("/Bar/leaderDiag", leaderCidelsa);
+    returnValue.statusBarLeaderDiag = returnValue.statusBarLeaderDiag.Mid (1, returnValue.statusBarLeaderDiag.Len()-2);
+    returnValue.statusBarLeaderVIP2 = windowConfigPointer->Read("/Bar/leaderVIP2", leaderCidelsa);
+    returnValue.statusBarLeaderVIP2 = returnValue.statusBarLeaderVIP2.Mid (1, returnValue.statusBarLeaderVIP2.Len()-2);
 
     returnValue.statusBarElementMeasure[0] = (int)windowConfigPointer->Read("/Bar/ElementMeasure0", 40);
     returnValue.statusBarElementMeasure[1] = (int)windowConfigPointer->Read("/Bar/ElementMeasure1", 70);
@@ -316,7 +352,30 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
     returnValue.red = (int)windowConfigPointer->Read("/Colour/red", 219);
     returnValue.green = (int)windowConfigPointer->Read("/Colour/green", 219);
     returnValue.blue = (int)windowConfigPointer->Read("/Colour/blue", 219);
-        
+
+    // Lines the profiler/assembler tabs are drawn shorter than the available
+    // debug area, tunable per distro/font from the window .ini [Debug] section.
+    returnValue.profilerOffset = (int)windowConfigPointer->Read("/Debug/ProfilerOffset", 6);
+    returnValue.assemblerOffset = (int)windowConfigPointer->Read("/Debug/AssemblerOffset", 0L);
+    // A negative pane offset would make the debugger bitmap taller than the
+    // debug area; treat it as "no offset" (todo 7.21).
+    if (returnValue.profilerOffset < 0)
+        returnValue.profilerOffset = 0;
+    if (returnValue.assemblerOffset < 0)
+        returnValue.assemblerOffset = 0;
+
+    // Extra client area added to the widest control extent to form the default
+    // window size. Per-OS (and per-font) values live in the .ini [Window] section.
+#if defined (__WXMAC__)
+    int defWindowSizeX = 40, defWindowSizeY = 86;
+#elif defined (__WXMSW__)
+    int defWindowSizeX = 44, defWindowSizeY = 110;
+#else
+    int defWindowSizeX = 24, defWindowSizeY = 126;
+#endif
+    returnValue.windowSizeX = (int)windowConfigPointer->Read("/Window/SizeX", defWindowSizeX);
+    returnValue.windowSizeY = (int)windowConfigPointer->Read("/Window/SizeY", defWindowSizeY);
+
     delete pConfig;
     wxConfigBase::Set(currentConfigPointer);
 
@@ -326,17 +385,23 @@ WindowInfo GuiMain::getWinSizeInfo(wxString appDir, wxString fontSizeString)
 wxString GuiMain::readConfigDir(const wxString& key, const wxString& defVal)
 {
     wxString returnDir = configPointer->Read(key, defVal);
-    
+
     if (returnDir == "")
+        returnDir = defVal;
+
+    // Values are normally stored relative to the data directory (see writeConfigDir).
+    // Absolute paths (e.g. a drive letter on Windows) are used as-is.
+    if (returnDir.Left(1) != pathSeparator_ && returnDir.Left(2) != "C:")
         returnDir = dataDir_ + returnDir;
-    
+
+    // If the configured directory does not exist (e.g. it was saved on another
+    // machine, with a different case, or is otherwise stale) fall back to the
+    // default. Never prepend dataDir_ to an already absolute/invalid path, as
+    // that would keep growing the path on every run.
     wxDir directory;
     if (!directory.Open(returnDir))
-        returnDir = dataDir_ + returnDir;
-    
-//    if (returnDir.Left(1) != "/" && returnDir.Left(2) != "C:")
-//        returnDir = dataDir_ + returnDir;
-   
+        returnDir = defVal;
+
     return returnDir;
 }
 
@@ -429,11 +494,16 @@ void GuiMain::onCharRom(wxCommandEvent& WXUNUSED(event) )
     computerConfiguration.characterRomConfiguration.directory = FullPath.GetPath(wxPATH_GET_VOLUME|wxPATH_GET_SEPARATOR, wxPATH_NATIVE);
     computerConfiguration.characterRomConfiguration.fileName = FullPath.GetFullName();
 
+    dropdownUpdateOngoing_ = true;
     XRCCTRL(*this, "CharRomXml", wxComboBox)->SetValue(computerConfiguration.characterRomConfiguration.fileName);
+    dropdownUpdateOngoing_ = false;
 }
 
 void GuiMain::onCharRomText(wxCommandEvent& WXUNUSED(event))
 {
+    if (dropdownUpdateOngoing_)
+        return;
+
     computerConfiguration.characterRomConfiguration.fileName = XRCCTRL(*this, "CharRomXml", wxComboBox)->GetValue();
 }
 
@@ -479,9 +549,9 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
         case VT52:
             if (mode_.gui)
             {
-                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->Enable(true);
-                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTTextXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "ZoomTextVtXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "VtSetupXml", wxButton)->Enable(true);
@@ -500,9 +570,9 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
         case VT100:
             if (mode_.gui)
             {
-                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->Enable(true);
-                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTTextXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "ZoomTextVtXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "VtSetupXml", wxButton)->Enable(true);
@@ -521,9 +591,9 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
         case EXTERNAL_TERMINAL:
             if (mode_.gui)
             {
-                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->Enable(true);
-                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTTextXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "VtSetupXml", wxButton)->Enable(true);
 
@@ -538,9 +608,9 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
         case LOOP_BACK:
             if (mode_.gui)
             {
-                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->Enable(true);
-                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
                 XRCCTRL(*this, "VTBaudTTextXml", wxStaticText)->Enable(true);
                 XRCCTRL(*this, "VtSetupXml", wxButton)->Enable(true);
 
@@ -557,18 +627,18 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
 void GuiMain::onFullScreenFloat(wxCommandEvent&WXUNUSED(event))
 {
     fullScreenFloat_ = !fullScreenFloat_;
-    correctZoomAndValue(SET_SPIN, VIDEOMAIN);
+    correctZoomAndValue(SET_SPIN, computerConfiguration.videoNumber_);
     correctZoomVtAndValue(SET_SPIN);
 }
 
-void GuiMain::correctZoomAndValue(bool setSpin, int videoNumber)
+void GuiMain::correctZoomAndValue(bool setSpin, int videoNumber, bool applyZoom)
 {
-    correctZoom(setSpin, videoNumber);
+    correctZoom(setSpin, videoNumber, applyZoom);
     if (videoNumber == computerConfiguration.videoNumber_)
         XRCCTRL(*this, "ZoomValueXml", wxTextCtrl)->ChangeValue(computerConfiguration.zoom_[videoNumber]);
 }
 
-void GuiMain::correctZoom(bool setSpin, int videoNumber)
+void GuiMain::correctZoom(bool setSpin, int videoNumber, bool applyZoom)
 {
     double zoom;
     int zoomInt;
@@ -579,29 +649,29 @@ void GuiMain::correctZoom(bool setSpin, int videoNumber)
         zoomInt = (int) (zoom + 0.5);
         if (zoomInt == 0)
             zoomInt++;
-        if (setSpin)
-            XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetValue(zoomInt);
 #if defined(__WXMSW__)
         XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetRange(2,9);
 #else
         XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetRange(1,10);
 #endif
+        if (setSpin && videoNumber == computerConfiguration.videoNumber_)
+            XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetValue(zoomInt);
         computerConfiguration.zoom_[videoNumber].Printf("%2.2f", (double)zoomInt);
     }
     else
     {
         zoomInt = (int)(zoom*10+0.4);
-        if (setSpin)
-            XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetValue(zoomInt);
 #if defined(__WXMSW__)
         XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetRange(6,99);
 #else
         XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetRange(5,100);
 #endif
+        if (setSpin && videoNumber == computerConfiguration.videoNumber_)
+            XRCCTRL(*this, "ZoomSpinXml", wxSpinButton)->SetValue(zoomInt);
         computerConfiguration.zoom_[videoNumber].Printf("%2.2f", zoom);
     }
-    if (computerRunning_)
-        p_Main->eventZoomChange(zoom, videoNumber);
+    if (computerRunning_ && applyZoom)
+        p_Main->guiZoomChange(zoom, videoNumber);
     else
     {
         zoomEventOngoing_ = false;
@@ -658,13 +728,13 @@ void GuiMain::onZoomValue(wxCommandEvent&event)
     }
 }
 
-void GuiMain::correctZoomVtAndValue(bool setSpin)
+void GuiMain::correctZoomVtAndValue(bool setSpin, bool applyZoom)
 {
-    correctZoomVt(setSpin);
+    correctZoomVt(setSpin, applyZoom);
     XRCCTRL(*this, "ZoomValueVtXml", wxTextCtrl)->ChangeValue(computerConfiguration.videoTerminalConfiguration.zoom);
 }
 
-void GuiMain::correctZoomVt(bool setSpin)
+void GuiMain::correctZoomVt(bool setSpin, bool applyZoom)
 {
     double zoom;
     int zoomInt;
@@ -675,33 +745,33 @@ void GuiMain::correctZoomVt(bool setSpin)
         zoomInt = (int) (zoom + 0.5);
         if (zoomInt == 0)
             zoomInt++;
-        if (setSpin)
-            XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetValue(zoomInt);
 #if defined(__WXMSW__)
         XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetRange(2,9);
 #else
         XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetRange(1,10);
 #endif
+        if (setSpin)
+            XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetValue(zoomInt);
         computerConfiguration.videoTerminalConfiguration.zoom.Printf("%2.2f", (double)zoomInt);
     }
     else
     {
         zoomInt = (int)(zoom*10+0.4);
-        if (setSpin)
-            XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetValue(zoomInt);
 #if defined(__WXMSW__)
         XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetRange(6,99);
 #else
         XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetRange(5,100);
 #endif
+        if (setSpin)
+            XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->SetValue(zoomInt);
         computerConfiguration.videoTerminalConfiguration.zoom.Printf("%2.2f", zoom);
     }
-    if (computerRunning_ && p_Vt100[UART1] != NULL)
-        p_Main->eventZoomVtChange(zoom, UART1);
+    if (computerRunning_ && applyZoom && p_Vt100[UART1] != NULL)
+        p_Main->guiZoomVtChange(zoom, UART1);
     else
     {
-        if (computerRunning_ && p_Vt100[UART2] != NULL)
-            p_Main->eventZoomVtChange(zoom, UART2);
+        if (computerRunning_ && applyZoom && p_Vt100[UART2] != NULL)
+            p_Main->guiZoomVtChange(zoom, UART2);
         else
         {
             zoomEventOngoing_ = false;
@@ -810,21 +880,6 @@ void GuiMain::onVolume(wxScrollEvent&event)
     computerConfiguration.soundConfiguration.volume = event.GetPosition();
     if (computerRunning_)
         p_Computer->setVolume(computerConfiguration.soundConfiguration.volume);
-}
-
-void GuiMain::onAutoLoad(wxCommandEvent&event)
-{
-    computerConfiguration.autoCassetteLoad_ = event.IsChecked();
-    if (computerRunning_)
-    {
-        XRCCTRL(*this, "CasLoadXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_);
-        XRCCTRL(*this, "CasSaveXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_ && !computerConfiguration.videoTerminalConfiguration.hexModem_defined);
-        if (computerConfiguration.swTapeConfiguration.twoDecks || computerConfiguration.hwTapeConfiguration.twoDecks)
-        {
-            XRCCTRL(*this, "CasLoad1Xml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_);
-            XRCCTRL(*this, "CasSave1Xml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_);
-        }
-    }
 }
 
 void GuiMain::onTurbo(wxCommandEvent&event)
@@ -982,6 +1037,12 @@ void GuiMain::onCassetteSave(wxCommandEvent& WXUNUSED(event))
         p_Main->startTerminalSave(TERM_XMODEM_SAVE);
         return;
     }
+  
+    if (computerConfiguration.videoTerminalConfiguration.hexModem_defined)
+    {
+        p_Main->startTerminalSave(TERM_HEX);
+        return;
+    }
     
     if (isTapeHwCybervision())
     {
@@ -1041,7 +1102,7 @@ void GuiMain::startHwSave()
     
     hwTapeState_ = HW_TAPE_STATE_REC;
     startSaveNew(0);
-    p_Main->eventHwTapeStateChange(HW_TAPE_STATE_REC);
+    p_Main->guiHwTapeStateChange(HW_TAPE_STATE_REC);
 }
 
 void GuiMain::startHwLoad()
@@ -1052,7 +1113,7 @@ void GuiMain::startHwLoad()
     if (p_Computer->getFlipFlopQ() == 1)
         p_Computer->startLoad(0, true);
 
-    p_Main->eventHwTapeStateChange(HW_TAPE_STATE_PLAY);
+    p_Main->guiHwTapeStateChange(HW_TAPE_STATE_PLAY);
 }
 
 void GuiMain::onPsave(wxString fileName)
@@ -1061,7 +1122,6 @@ void GuiMain::onPsave(wxString fileName)
     size_t length;
     int address, start; // startAddress;
     char buffer[65536];
-    wxString stringAdress;
     Byte highRamAddress;
 
     if (!fileName.empty())
@@ -1150,7 +1210,7 @@ void GuiMain::onDataSaveButton(wxCommandEvent& WXUNUSED(event) )
     size_t dataLength, arrayLength;
     int address, start, arrayStart, stringStart, dataEnd, eop;
     char buffer[65536];
-    wxString fileName, stringAdress;
+    wxString fileName;
 
     fileName = wxFileSelector( "Select the "+computerInfo.name+" Data file to save",
                                computerConfiguration.memAccessConfiguration.directory, computerConfiguration.memAccessConfiguration.fileName,
@@ -1187,8 +1247,8 @@ void GuiMain::onDataSaveButton(wxCommandEvent& WXUNUSED(event) )
             buffer [0] = 5;
             buffer [1] = computerConfiguration.basicConfiguration.pLoadSaveName[0];
             buffer [2] = computerConfiguration.basicConfiguration.pLoadSaveName[1];
-            buffer [3] = (dataLength >> 8) &0xff;
-            buffer [4] = dataLength &0xff;
+            buffer [3] = computerConfiguration.basicConfiguration.pLoadSaveName[2];
+            buffer [4] = computerConfiguration.basicConfiguration.pLoadSaveName[3];
             buffer [5] = (arrayLength >> 8) &0xff;
             buffer [6] = arrayLength &0xff;
             address = arrayStart;
@@ -1407,7 +1467,7 @@ void GuiMain::onLoad(bool load)
 void GuiMain::onSaveButton(wxCommandEvent& WXUNUSED(event))
 {
     wxFile outputFile;
-    wxString fileName, stringAdress;
+    wxString fileName;
     wxString extension;
 
     if (computerInfo.ploadExtension != "")
@@ -1513,7 +1573,7 @@ void GuiMain::onBaudR(wxCommandEvent&event)
 void GuiMain::onBaudT(wxCommandEvent&event)
 {
     computerConfiguration.videoTerminalConfiguration.baudT = event.GetSelection();
-    if (!computerConfiguration.videoTerminalConfiguration.uart1854_defined && !computerConfiguration.videoTerminalConfiguration.uart16450_defined)
+    if (!computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined && !computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined)
     {
         computerConfiguration.videoTerminalConfiguration.baudR = event.GetSelection();
         XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->SetSelection(computerConfiguration.videoTerminalConfiguration.baudR);
@@ -1522,13 +1582,13 @@ void GuiMain::onBaudT(wxCommandEvent&event)
 
 void GuiMain::resetClearRamState()
 {
-    p_Main->eventSetCheckBox("XmlClearRam", false);
+    p_Main->guiSetCheckBox("XmlClearRam", false);
     computerConfiguration.clearRam = false;
 }
 
 void GuiMain::resetClearRtcState()
 {
-    p_Main->eventSetCheckBox("XmlClearRtc", false);
+    p_Main->guiSetCheckBox("XmlClearRtc", false);
     computerConfiguration.clearRtc = false;
 }
 
@@ -1564,7 +1624,7 @@ wxString GuiMain::convertLocale(wxString returnString)
         precision = (int)(returnString.Len() - dotPosition);
     
     if (toDouble(returnString, &value))
-        returnString.FromDouble(value, precision);
+        return EMMA_FROM_DOUBLE(returnString, value, precision);
 
     return returnString;
 }
@@ -1574,7 +1634,7 @@ bool GuiMain::toDouble(wxString stringName, double* result)
     stringName.Replace(",",".");
     stringName.Replace("'",".");
 
-    bool returnValue = stringName.ToCDouble(result);
+    bool returnValue = EMMA_TO_CDOUBLE(stringName, result);
 
     return returnValue;
 }
@@ -1626,6 +1686,31 @@ long GuiMain::getBitValue(wxString reference)
     if (value > 1)
     {
         (void)wxMessageBox( "Please specify value of 0 or 1\n",
+                                    "Emma 02", wxICON_ERROR | wxOK );
+        return -1;
+    }
+
+    return value;
+}
+
+long GuiMain::get4BitValue(wxString reference)
+{
+    wxString strValue = XRCCTRL(*this, reference, wxTextCtrl)->GetValue();
+    if (strValue == "")
+        return -1;
+
+    long value;
+
+    if (!strValue.ToLong(&value, 16))
+    {
+        (void)wxMessageBox( "Please specify value in hexadecimal\n",
+                                    "Emma 02", wxICON_ERROR | wxOK );
+        return -1;
+    }
+
+    if (value > 0xf)
+    {
+        (void)wxMessageBox( "Please specify value of 4 bit max\n",
                                     "Emma 02", wxICON_ERROR | wxOK );
         return -1;
     }
@@ -1800,10 +1885,44 @@ void GuiMain::setCheckBox(wxString info, bool status)
         XRCCTRL(*this, info, wxCheckBox)->SetValue(status);
 }
 
-void GuiMain::setTextCtrl(wxString info, wxString value)
+void GuiMain::setTextCtrl(wxString info, wxString value, bool noEvent)
 {
     if (mode_.gui)
-        XRCCTRL(*this, info, wxTextCtrl)->SetValue(value);
+    {
+        // noEvent: refresh a control from state without firing its wxEVT_TEXT
+        // handler, which would write the displayed value back into config and
+        // the per-XML INI keys (see todo 7.5).
+        if (noEvent)
+            XRCCTRL(*this, info, wxTextCtrl)->ChangeValue(value);
+        else
+            XRCCTRL(*this, info, wxTextCtrl)->SetValue(value);
+    }
+}
+
+void GuiMain::setTextCtrl(wxString info, Word value)
+{
+    if (mode_.gui)
+    {
+        wxString valueStr;
+        valueStr.Printf("%04X", value);
+        XRCCTRL(*this, info, wxTextCtrl)->SetValue(valueStr);
+    }
+}
+
+void GuiMain::setTextCtrl(wxString info, Byte value)
+{
+    if (mode_.gui)
+    {
+        wxString valueStr;
+        valueStr.Printf("%02X", value);
+        XRCCTRL(*this, info, wxTextCtrl)->SetValue(valueStr);
+    }
+}
+
+void GuiMain::setRadioButton(wxString info, bool value)
+{
+    if (mode_.gui)
+        XRCCTRL(*this, info, wxRadioButton)->SetValue(value);
 }
 
 void GuiMain::onHexKeyDef(wxCommandEvent&WXUNUSED(event))
@@ -2004,6 +2123,27 @@ void GuiMain::setVtPos(wxPoint position)
     }
 }
 
+wxPoint GuiMain::getScn2672Pos()
+{
+    return wxPoint(computerConfiguration.scn2672Configuration.x, computerConfiguration.scn2672Configuration.y);
+}
+
+void GuiMain::setScn2672Pos(wxPoint position)
+{
+    if (!mode_.window_position_fixed)
+    {
+        computerConfiguration.scn2672Configuration.x = -1;
+        computerConfiguration.scn2672Configuration.y = -1;
+    }
+    else
+    {
+        if (position.x > 0)
+            computerConfiguration.scn2672Configuration.x = position.x;
+        if (position.y > 0)
+            computerConfiguration.scn2672Configuration.y = position.y;
+    }
+}
+
 wxPoint GuiMain::get6845Pos()
 {
     return wxPoint(computerConfiguration.mc6845Configuration.x, computerConfiguration.mc6845Configuration.y);
@@ -2046,6 +2186,26 @@ void GuiMain::set6847Pos(wxPoint position)
     }
 }
 
+wxPoint GuiMain::getHd44780Pos()
+{
+    return wxPoint(computerConfiguration.hd44780Configuration.x, computerConfiguration.hd44780Configuration.y);
+}
+
+void GuiMain::setHd44780Pos(wxPoint position)
+{
+    if (!mode_.window_position_fixed)
+    {
+        computerConfiguration.hd44780Configuration.x = -1;
+        computerConfiguration.hd44780Configuration.y = -1;
+    }
+    else
+    {
+        if (position.x > 0)
+            computerConfiguration.hd44780Configuration.x = position.x;
+        if (position.y > 0)
+            computerConfiguration.hd44780Configuration.y = position.y;
+    }
+}
 
 wxPoint GuiMain::get8275Pos()
 {
@@ -2154,11 +2314,19 @@ void GuiMain::setCdp1852Pos(wxPoint position, int number)
 
 wxPoint GuiMain::getFrontPanelPos(int number)
 {
+    // Guard against a panel count that does not match the front-panel config (matches setFrontPanelPos).
+    if (number < 0 || number >= (int)computerConfiguration.frontPanelConfiguration.size())
+        return wxPoint(-1, -1);
+
     return wxPoint(computerConfiguration.frontPanelConfiguration[number].pos.x, computerConfiguration.frontPanelConfiguration[number].pos.y);
 }
 
 void GuiMain::setFrontPanelPos(wxPoint position, int number)
 {
+    // Guard against a panel count that does not match the front-panel config (aborts on exit otherwise).
+    if (number < 0 || number >= (int)computerConfiguration.frontPanelConfiguration.size())
+        return;
+
     if (!mode_.window_position_fixed)
     {
         computerConfiguration.frontPanelConfiguration[number].pos.x = -1;
@@ -2179,8 +2347,7 @@ int GuiMain::pload()
     size_t length, arrayLength;
     int address, start, startAddress, dataEnd, stringStart, fAndMBasicOffset;
 //    Byte slot;
-    char buffer[65536];
-    wxString printBuffer;
+    Byte buffer[65536];
     Byte highRamAddress;
 
     computerConfiguration.memAccessConfiguration.saveExec = 0;
@@ -2208,9 +2375,9 @@ int GuiMain::pload()
 
     if (buffer [0] != 1)
     {
-        p_Main->eventSetTextValue("SaveStartXml", "");
-        p_Main->eventSetTextValue("SaveEndXml", "");
-        p_Main->eventSetTextValue("SaveExecXml", "");
+        p_Main->guiSetTextValue("SaveStartXml", "");
+        p_Main->guiSetTextValue("SaveEndXml", "");
+        p_Main->guiSetTextValue("SaveExecXml", "");
     }
 
     if (inputFile.Open(computerConfiguration.memAccessConfiguration.fullFileName, _("rb")))
@@ -2234,7 +2401,7 @@ int GuiMain::pload()
             {
                 case 1: /* Machine code LOAD */
                     address = (Word)(buffer [5] << 8) + buffer [6];
-                    p_Main->eventSetLocation(true, (buffer [5] << 8) + buffer [6], (buffer [7] << 8) + buffer [8], (buffer [9] << 8) + buffer [10]);
+                    p_Main->guiSetLocation(true, (buffer [5] << 8) + buffer [6], (buffer [7] << 8) + buffer [8], (buffer [9] << 8) + buffer [10]);
                     start = 11;
                 break;
 
@@ -2246,7 +2413,7 @@ int GuiMain::pload()
                         fAndMBasicOffset = 0x23;
                         if (buffer[5] != 0x44)
                         {
-                            p_Main->errorMessage(    "File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in COMX Basic");
+                            p_Main->guiErrorMessage(    "File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in COMX Basic");
                             return wxNOT_FOUND;
                         }
                         address = 0x6700;
@@ -2261,7 +2428,7 @@ int GuiMain::pload()
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.array.value+1, (Byte)buffer[12]);
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.eod.value, (Byte)buffer[9]+fAndMBasicOffset);
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.eod.value+1, (Byte)buffer[10]);
-                    p_Main->eventSetLocation(false);
+                    p_Main->guiSetLocationState(false);
                     start = 15;
                 break;
 
@@ -2270,7 +2437,7 @@ int GuiMain::pload()
                         address = 0x6700;
                     else
                     {
-                        p_Main->errorMessage( "File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in F&M Basic V2.00");
+                        p_Main->guiErrorMessage( "File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in F&M Basic V2.00");
                         return wxNOT_FOUND;
                     }
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.defus.value, (Byte)buffer[5]);
@@ -2283,7 +2450,7 @@ int GuiMain::pload()
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.array.value+1, (Byte)buffer[12]);
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.eod.value, (Byte)buffer[9]);
                     p_Computer->setMainMemory(computerConfiguration.basicConfiguration.eod.value+1, (Byte)buffer[10]);
-                    p_Main->eventSetLocation(false);
+                    p_Main->guiSetLocationState(false);
                     start = 15;
                 break;
 
@@ -2319,7 +2486,7 @@ int GuiMain::pload()
                         fAndMBasicOffset = 0x23;
                         if (buffer[5] != 0)
                         {
-                            p_Main->errorMessage("File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in COMX Basic");
+                            p_Main->guiErrorMessage("File " + computerConfiguration.memAccessConfiguration.fullFileName + " can only be loaded in COMX Basic");
                             return wxNOT_FOUND;
                         }
                         address = 0x6700;
@@ -2351,7 +2518,7 @@ int GuiMain::pload()
                         p_Computer->setMainMemory(computerConfiguration.basicConfiguration.eop.value+1, (Byte)buffer[8]);
                     }
 
-                    p_Main->eventSetLocation(false);
+                    p_Main->guiSetLocationState(false);
                     start = 15;
                 break;
             }
@@ -2372,7 +2539,7 @@ int GuiMain::pload()
         }
         else
         {
-            p_Main->eventSetLocation(false);
+            p_Main->guiSetLocationState(false);
             address = computerConfiguration.memAccessConfiguration.saveStart;
             if (address != 0)
             {
@@ -2396,13 +2563,13 @@ int GuiMain::pload()
                 address++;
             }
             inputFile.Close();
-            p_Main->eventSetLocation(true, startAddress, address - 1, startAddress);
+            p_Main->guiSetLocation(true, startAddress, address - 1, startAddress);
             return startAddress;
         }
     }
     else
     {
-        p_Main->errorMessage("Error reading " + computerConfiguration.memAccessConfiguration.fullFileName);
+        p_Main->guiErrorMessage("Error reading " + computerConfiguration.memAccessConfiguration.fullFileName);
         return wxNOT_FOUND;
     }
 }
@@ -2436,14 +2603,16 @@ void GuiMain::setRealCas()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
     if (computerConfiguration.realCassetteLoad_)
     {
         computerConfiguration.autoCassetteLoad_ = false;
 #if defined(__WXMSW__)
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapLabel(realCasOnBitmap);
+#if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapCurrent(realCasOnBitmap);
+#endif
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapFocus(realCasOnBitmap);
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetToolTip("Disable real cassette loading");
 #endif
@@ -2469,7 +2638,9 @@ void GuiMain::setRealCas()
     {
 #if defined(__WXMSW__)
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapLabel(realCasOffBitmap);
+#if wxCHECK_VERSION(2, 9, 0)
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapCurrent(realCasOffBitmap);
+#endif
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapFocus(realCasOffBitmap);
         XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetToolTip("Enable real cassette loading");
 #endif
@@ -2499,7 +2670,7 @@ void GuiMain::setRealCas2()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
     if (computerConfiguration.realCassetteLoad_)
     {
@@ -2550,11 +2721,13 @@ void GuiMain::setRealCasOff()
     if (!mode_.gui)
         return;
 
-    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined;
+    bool useTape = computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined;
 
 #if defined(__WXMSW__)
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapLabel(realCasOffBitmap);
+#if wxCHECK_VERSION(2, 9, 0)
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapCurrent(realCasOffBitmap);
+#endif
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetBitmapFocus(realCasOffBitmap);
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->SetToolTip("Enable real cassette loading");
 #endif
@@ -2591,9 +2764,9 @@ bool GuiMain::startLoad(int tapeNumber)
         if (wxFile::Exists(filePath))
         {
             if (tapeNumber == 0)
-                p_Main->eventSetTapeState(TAPE_PLAY, tapeString);
+                p_Main->guiSetTapeState(TAPE_PLAY, tapeString);
             else
-                p_Main->eventSetTapeState(TAPE_PLAY1, tapeString);
+                p_Main->guiSetTapeState(TAPE_PLAY1, tapeString);
             return p_Computer->ploadStartTape(filePath, tapeString);
         }
     }
@@ -2671,7 +2844,7 @@ bool GuiMain::startSave(int tapeNumber, wxString messageStr, bool cont)
         computerConfiguration.wavConfiguration[tapeNumber].fileName = FullPath.GetFullName();
         computerConfiguration.wavConfiguration[tapeNumber].directory = FullPath.GetPath(wxPATH_GET_VOLUME|wxPATH_GET_SEPARATOR, wxPATH_NATIVE);
 
-        p_Main->eventSetTextValue("WavFile"+tapeString+"Xml", computerConfiguration.wavConfiguration[tapeNumber].fileName);
+        p_Main->guiSetTextValue("WavFile"+tapeString+"Xml", computerConfiguration.wavConfiguration[tapeNumber].fileName);
 
         filePath = computerConfiguration.wavConfiguration[tapeNumber].directory;
         filePath.operator += (computerConfiguration.wavConfiguration[tapeNumber].fileName);
@@ -2714,7 +2887,7 @@ bool GuiMain::startSave(int tapeNumber, wxString messageStr, bool cont)
             computerConfiguration.wavConfiguration[tapeNumber].fileName = FullPath.GetFullName();
             computerConfiguration.wavConfiguration[tapeNumber].directory = FullPath.GetPath(wxPATH_GET_VOLUME|wxPATH_GET_SEPARATOR, wxPATH_NATIVE);
 
-            p_Main->eventSetTextValue("WavFile"+tapeString+"Xml", computerConfiguration.wavConfiguration[tapeNumber].fileName);
+            p_Main->guiSetTextValue("WavFile"+tapeString+"Xml", computerConfiguration.wavConfiguration[tapeNumber].fileName);
 
             filePath = computerConfiguration.wavConfiguration[tapeNumber].directory;
             filePath.operator += (computerConfiguration.wavConfiguration[tapeNumber].fileName);
@@ -2725,9 +2898,9 @@ bool GuiMain::startSave(int tapeNumber, wxString messageStr, bool cont)
     
     tapeString.Printf("%d", tapeNumber);
     if (tapeNumber == 0)
-        p_Main->eventSetTapeState(TAPE_RECORD, tapeString);
+        p_Main->guiSetTapeState(TAPE_RECORD, tapeString);
     else
-        p_Main->eventSetTapeState(TAPE_RECORD1, tapeString);
+        p_Main->guiSetTapeState(TAPE_RECORD1, tapeString);
     
     if (isTapeHwCybervision())
         p_Computer->startSaveTapeHw(filePath, tapeString);
@@ -2775,8 +2948,8 @@ void GuiMain::startTerminalLoad(int protocol)
         {
             terminalLoad_ = true;
             
-            p_Main->eventSetTapeState(TAPE_PLAY, "");
-            p_Computer->terminalLoad(filePath, fileName, protocol);
+            p_Main->guiSetTapeState(TAPE_PLAY, "");
+            p_Computer->terminalLoad(filePath, protocol);
         }
     }
 }
@@ -2807,7 +2980,7 @@ void GuiMain::stopTerminal()
     terminalSave_ = false;
     terminalLoad_ = false;
     
-    p_Main->eventSetTapeState(TAPE_STOP, "");
+    p_Main->guiSetTapeState(TAPE_STOP, "");
 }
 
 void GuiMain::startYsTerminalSave(int protocol)
@@ -2823,8 +2996,25 @@ void GuiMain::startYsTerminalSave(int protocol)
 
     terminalSave_ = true;
 
-    p_Main->eventSetTapeState(TAPE_RECORD, "");
+    p_Main->guiSetTapeState(TAPE_RECORD, "");
     p_Computer->terminalYsSave(filePath, protocol);
+}
+
+void GuiMain::startNet()
+{
+    if (computerConfiguration.autoCassetteLoad_)
+    {
+        bool wasTurboOn = turboOn_;
+        turboOn();
+        if (turboOn_ && !wasTurboOn)
+            netTurboActive_ = true;
+    }
+}
+
+void GuiMain::stopNet()
+{
+    if (netTurboActive_)
+        turboOff();
 }
 
 void GuiMain::turboOn()
@@ -2841,7 +3031,7 @@ void GuiMain::turboOn()
     if (computerConfiguration.turbo_)
     {
         if (mode_.gui)
-            p_Main->eventEnableClock(false);
+            p_Main->guiEnableClock(false);
         savedSpeed_ = computerConfiguration.clockSpeed_;
 
         wxString clock =  computerConfiguration.turboClock_;
@@ -2854,6 +3044,7 @@ void GuiMain::turboOn()
 
 void GuiMain::turboOff()
 {
+    netTurboActive_ = false;
     if (!turboOn_)  return;
     if (computerConfiguration.turbo_)
     {
@@ -2861,7 +3052,7 @@ void GuiMain::turboOff()
         setClockRate();
 
         if (mode_.gui)
-            p_Main->eventEnableClock(true);
+            p_Main->guiEnableClock(true);
         turboOn_ = false;
     }
 }
@@ -3068,9 +3259,9 @@ void GuiMain::setTapeState(int tapeState, wxString tapeNumber)
     if (!(computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined))
         return;
     
-    XRCCTRL(*this, "CasButton"+tapeNumber+"Xml", wxButton)->Enable(tapeState == TAPE_STOP);
-    XRCCTRL(*this, "WavFile"+tapeNumber+"Xml", wxTextCtrl)->Enable(tapeState == TAPE_STOP);
-    XRCCTRL(*this, "EjectCas"+tapeNumber+"Xml", wxButton)->Enable(tapeState == TAPE_STOP);
+    XRCCTRL(*this, wxString("CasButton")+tapeNumber+"Xml", wxButton)->Enable(tapeState == TAPE_STOP);
+    XRCCTRL(*this, wxString("WavFile")+tapeNumber+"Xml", wxTextCtrl)->Enable(tapeState == TAPE_STOP);
+    XRCCTRL(*this, wxString("EjectCas")+tapeNumber+"Xml", wxButton)->Enable(tapeState == TAPE_STOP);
     XRCCTRL(*this, "AutoCasLoadXml", wxCheckBox)->Enable(((tapeState == TAPE_STOP)&!computerConfiguration.realCassetteLoad_) & !isTapeHwCybervision());
     XRCCTRL(*this, "TurboXml", wxCheckBox)->Enable((tapeState == TAPE_STOP)&!computerConfiguration.realCassetteLoad_);
     if (tapeState != TAPE_STOP)
@@ -3181,23 +3372,13 @@ void GuiMain::setComputerInfo(wxString name, wxString ploadExtension)
     computerInfo.ploadExtension = ploadExtension;
 }
 
-void GuiMain::setScreenInfo(int start, int end, wxString colour[])
+void GuiMain::setScreenInfo(int start, int end, wxString colour[], int borderX[], int borderY[])
 {
     screenInfo.start = start;
     screenInfo.number = end;
-    screenInfo.numberVideo = 0;
     for (int i=start; i<end; i++)
         screenInfo.defaultColour[i] = colour[i];
-}
-
-void GuiMain::setScreenInfo(int start, int end, wxString colour[], int numberVideo, int borderX[], int borderY[])
-{
-    screenInfo.start = start;
-    screenInfo.number = end;
-    screenInfo.numberVideo = numberVideo;
-    for (int i=start; i<end; i++)
-        screenInfo.defaultColour[i] = colour[i];
-    for (int i=0; i<screenInfo.numberVideo; i++)
+    for (int i=0; i<VIDEOXMLMAX; i++)
     {
         screenInfo.borderX[i] = borderX[i];
         screenInfo.borderY[i] = borderY[i];
@@ -3211,8 +3392,8 @@ ScreenInfo GuiMain::getScreenInfo()
 
 void GuiMain::setBaudChoice()
 {
-    XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined || computerConfiguration.videoTerminalConfiguration.uart16450_defined);
-    XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.uart1854_defined|| computerConfiguration.videoTerminalConfiguration.uart16450_defined);
+    XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
+    XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined|| computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
 }
 
 void GuiMain::setBaud(int baudR, int baudT)
@@ -3230,10 +3411,9 @@ void GuiMain::saveSetup(int baudR, int baudT, bitset<32> setupFeature, int chara
 {
     computerConfiguration.videoTerminalConfiguration.baudR = baudR;
     computerConfiguration.videoTerminalConfiguration.baudT = baudT;
-    computerConfiguration.videoTerminalConfiguration.vt100SetUpFeature = setupFeature;
-    computerConfiguration.videoTerminalConfiguration.charactersPerRow = charactersPerRow;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vt100SetUpFeature = setupFeature;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].charactersPerRow = charactersPerRow;
     computerConfiguration.videoTerminalConfiguration.characterWidth = charWidth;
-    
 }
 
 int GuiMain::getCpuType()
@@ -3385,47 +3565,47 @@ void GuiMain::setUpdFloppyGui(int drive)
     driveStrMinus2.Printf("%d", drive-2);
     bool deActivateFdc = true;
         
-    XRCCTRL(*this, "FDC"+driveStr+"_SwitchXml", wxBitmapButton)->Enable(false);
+    XRCCTRL(*this, wxString("FDC")+driveStr+"_SwitchXml", wxBitmapButton)->Enable(false);
     if (computerConfiguration.fdcConfiguration.wd1770_defined)
     {
         if (drive < 2 && drive < computerConfiguration.fdcConfiguration.drives)
             deActivateFdc = false;
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable( computerConfiguration.fdcConfiguration.wd1770_defined && drive < 2 && drive < computerConfiguration.fdcConfiguration.drives);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable( computerConfiguration.fdcConfiguration.wd1770_defined && drive < 2 && drive < computerConfiguration.fdcConfiguration.drives);
     }
     if (computerConfiguration.fdcConfiguration.wd1793_defined)
     {
         if (drive < computerConfiguration.fdcConfiguration.drives)
             deActivateFdc = false;
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable(computerConfiguration.fdcConfiguration.wd1793_defined && drive < computerConfiguration.fdcConfiguration.drives);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable(computerConfiguration.fdcConfiguration.wd1793_defined && drive < computerConfiguration.fdcConfiguration.drives);
     }
     if (computerConfiguration.upd765Configuration.defined)
     {
         if (drive < 4)
             deActivateFdc = false;
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable(drive < 4);
-        XRCCTRL(*this, "FDC"+driveStr+"_SwitchXml", wxBitmapButton)->Enable(true);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable(drive < 4);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_SwitchXml", wxBitmapButton)->Enable(true);
     }
     if (computerConfiguration.ideConfiguration.defined && drive < 2)
     {
         deActivateFdc = false;
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable(true);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable(true);
     }
     if (computerConfiguration.tu58Configuration.defined && drive > 1 && drive < 4)
     {
         deActivateFdc = false;
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable(true);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable(true);
     }
 
     if (directoryMode_[computerConfiguration.fdcType_][drive])
     {
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetLabel("HD "+driveStr);
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for HD Directory "+driveStr);
-        XRCCTRL(*this, "FDC"+driveStr+"_FileXml", wxTextCtrl)->Enable(false);
-        XRCCTRL(*this, "Eject_FDC"+driveStr + "Xml", wxBitmapButton)->Enable(false);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetLabel("HD "+driveStr);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for HD Directory "+driveStr);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_FileXml", wxTextCtrl)->Enable(false);
+        XRCCTRL(*this, wxString("Eject_FDC")+driveStr + "Xml", wxBitmapButton)->Enable(false);
         wxFileName selectedDirFile = wxFileName(floppyDirSwitched_[computerConfiguration.fdcType_][drive]);
         wxArrayString dirArray = selectedDirFile.GetDirs();
         wxString dirName = dirArray.Last();
-        XRCCTRL(*this, "FDC"+driveStr+"_FileXml", wxTextCtrl)->SetValue(dirName);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_FileXml", wxTextCtrl)->SetValue(dirName);
     }
     else
     {
@@ -3433,24 +3613,24 @@ void GuiMain::setUpdFloppyGui(int drive)
         {
             if (drive < 2)
             {
-                XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetLabel("IDE "+driveStr);
-                XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for IDE "+driveStr+" image file");
+                XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetLabel("IDE "+driveStr);
+                XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for IDE "+driveStr+" image file");
             }
             else
             {
-                XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetLabel("TU58 "+driveStrMinus2);
-                XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for TU58 "+driveStrMinus2+" image file");
+                XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetLabel("TU58 "+driveStrMinus2);
+                XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for TU58 "+driveStrMinus2+" image file");
             }
         }
         else
         {
-            XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetLabel("FDC "+driveStr);
-            XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for FDC "+driveStr+" image file");
+            XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetLabel("FDC "+driveStr);
+            XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->SetToolTip("Browse for FDC "+driveStr+" image file");
         }
-        XRCCTRL(*this, "FDC"+driveStr+"_ButtonXml", wxButton)->Enable(!deActivateFdc);
-        XRCCTRL(*this, "FDC"+driveStr+"_FileXml", wxTextCtrl)->Enable(!deActivateFdc);
-        XRCCTRL(*this, "Eject_FDC"+driveStr + "Xml", wxBitmapButton)->Enable(!deActivateFdc);
-        XRCCTRL(*this, "FDC"+driveStr+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][drive]);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_ButtonXml", wxButton)->Enable(!deActivateFdc);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_FileXml", wxTextCtrl)->Enable(!deActivateFdc);
+        XRCCTRL(*this, wxString("Eject_FDC")+driveStr + "Xml", wxBitmapButton)->Enable(!deActivateFdc);
+        XRCCTRL(*this, wxString("FDC")+driveStr+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][drive]);
     }
 }
 
@@ -3497,7 +3677,7 @@ void GuiMain::batchConvertStop()
 
 void GuiMain::onBatchFileDialog(wxCommandEvent&WXUNUSED(event))
 {
-    wxString fileName, extension, errorList = "";
+    wxString extension, errorList = "";
     int numberOfFiles = 0, numberOfErrorFiles = 0;
     wxFFile inputFile;
     char buffer[1];
@@ -3595,6 +3775,7 @@ void GuiMain::checkWavFileDownload(bool downloadIfMissing)
     size_t length = 8;
 
     char* waveHeader = new char[length];
+    memset(waveHeader, 0, length);
     wxString fileName = computerConfiguration.wavConfiguration[0].directory + computerConfiguration.wavConfiguration[0].fileName;
     
     bool fileExists = wxFile::Exists(fileName);
@@ -3619,12 +3800,39 @@ void GuiMain::checkWavFileDownload(bool downloadIfMissing)
                // This doesn't work in the debug version??
                 wxString url = "https://www.emma02.hobby-site.com/wave/" + computerConfiguration.wavConfiguration[0].fileName;
                 url.Replace(" ", "%20");
+                bool downloadOk = false;
 #if !defined (_DEBUG)
                 wxCurlDownloadDialog downloadDialog;
-                downloadDialog.Create(url, &html_stream, "Download File?", computerConfiguration.wavConfiguration[0].fileName, wxNullBitmap, this, wxCTDS_CAN_START|wxCTDS_CAN_PAUSE|wxCTDS_CAN_ABORT|wxCTDS_REMAINING_TIME|wxCTDS_SIZE|wxCTDS_AUTO_CLOSE, 120);
-                
-                downloadDialog.RunModal();
+                if (downloadDialog.Create(url, &html_stream, "Download File?", computerConfiguration.wavConfiguration[0].fileName, wxNullBitmap, this, wxCTDS_CAN_START|wxCTDS_CAN_PAUSE|wxCTDS_CAN_ABORT|wxCTDS_REMAINING_TIME|wxCTDS_SIZE|wxCTDS_AUTO_CLOSE, 120))
+                    downloadOk = (downloadDialog.RunModal() == wxCDRF_SUCCESS);
 #endif
+                html_stream.Close();
+
+                // A redirect/error body can be written as a "successful" download,
+                // and a failed transfer can leave a partial file behind. Only
+                // accept the file when it really starts with a WAV header;
+                // otherwise remove it so the next attempt downloads again.
+                wxString wavError;
+                if (downloadOk)
+                {
+                    char riff[4] = { 0, 0, 0, 0 };
+                    wxFFile checkFile;
+                    if (!checkFile.Open(fileName, _("rb")) || checkFile.Read(riff, 4) != 4 ||
+                        riff[0] != 'R' || riff[1] != 'I' || riff[2] != 'F' || riff[3] != 'F')
+                    {
+                        downloadOk = false;
+                        wavError = _("The downloaded file is not a valid WAV file.");
+                    }
+                    checkFile.Close();
+                }
+
+                if (!downloadOk)
+                {
+                    if (wxFile::Exists(fileName))
+                        wxRemoveFile(fileName);
+                    if (!wavError.IsEmpty())
+                        wxMessageBox(wavError, _("Download failed"), wxOK | wxICON_ERROR, this);
+                }
 
             }
         }

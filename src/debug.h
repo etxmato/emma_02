@@ -3,8 +3,23 @@
 
 #include "wx/listctrl.h"
 #include "wx/imaglist.h"
+#include "wx/thread.h"
+#include "wx/panel.h"
 
-#include "guicomx.h"
+#include "guidebugger.h"
+
+#if defined(__linux__) && defined(__WXGTK3__)
+// wxWindow::GTKApplyCssStyle is protected in wxGTK and the build machines do
+// not install the GTK development headers, so expose it through a layout-free
+// derived accessor instead of including <gtk/gtk.h>.
+struct wxWindowGtkCssAccess : public wxWindow
+{
+    static void ApplyCssStyle(wxWindow* window, const char* style)
+    {
+        static_cast<wxWindowGtkCssAccess*>(window)->GTKApplyCssStyle(style);
+    }
+};
+#endif
 
 class InsertPointer
 {
@@ -42,6 +57,7 @@ public:
 #define TREG_RE 23
 #define TREG_RF 24
 #define TREG_FAULT 25
+#define TREG_N 26
 
 #define CPU_MEMORY 0
 #define CPU_TYPE 1
@@ -54,14 +70,15 @@ public:
 #define V_6847 8
 #define V_6847_RAM 9
 #define TMS_MEMORY 10
-#define VT_RAM 11
-#define CDP_1862 12
-#define CDP_1864 13
-#define STUDIO_IV_COLOR 14
-#define I_8275 15
-#define I_8275_RAM 16
-#define VIP2KSEQUENCER 17
-#define RTCRAM 18
+#define SCN2672_RAM 11
+#define VT_RAM 12
+#define CDP_1862 13
+#define CDP_1864 14
+#define STUDIO_IV_COLOR 15
+#define I_8275 16
+#define I_8275_RAM 17
+#define VIP2KSEQUENCER 18
+#define RTCRAM 19
 
 #define TEXT_ASSEMBLER true
 #define DIRECT_ASSEMBLER false
@@ -69,11 +86,22 @@ public:
 #define MEM_LABEL_TYPE true
 #define FIND_BRANCH false
 
-#define PSEUDO_DETAILS_X 0
-#define PSEUDO_DETAILS_I 1
-#define PSEUDO_DETAILS_MI 2
-#define PSEUDO_DETAILS_R 3
-#define PSEUDO_DETAILS_MR 4
+#define PSEUDO_DETAILS_NONE 0
+#define PSEUDO_DETAILS_X 1
+#define PSEUDO_DETAILS_I 2
+#define PSEUDO_DETAILS_MI 3
+#define PSEUDO_DETAILS_R_8 4
+#define PSEUDO_DETAILS_R_16 5
+#define PSEUDO_DETAILS_MR 6
+#define PSEUDO_DETAILS_RETURN 7
+#define PSEUDO_DETAILS_MTOS_8 8
+#define PSEUDO_DETAILS_MTOS_16 9
+#define PSEUDO_DETAILS_MTOS_24 10
+
+#define PSEUDO_DATA_STACK 0
+#define PSEUDO_RETURN_STACK 1
+
+#define PSEUDO_RETURN_STACK_REGISTER 0x2
 
 class PseudoCodeDetails
 {
@@ -144,6 +172,14 @@ enum
     LAST_COMMAND
 };
 
+enum
+{
+    BPAT_TYPE_BREAK_POINT,
+    BPAT_TYPE_REGISTER_TRAP,
+    BPAT_TYPE_INSTRUCTION_TRAP,
+    BPAT_TYPE_MEMORY_TRAP,
+};
+
 class AssInput
 {
 public:
@@ -166,7 +202,31 @@ public:
     Word outOfRangeAddress;
 };
 
-class DebugWindow : public GuiComx 
+class DebugBitmapView : public wxPanel
+{
+public:
+    DebugBitmapView();
+
+    // The size is passed in by the owner: it must not be read back from the
+    // bitmap. wxBitmap::GetWidth()/GetHeight() dereference bitmap ref data that
+    // is not reliably present after a plain wxBitmap assignment, and the
+    // wxGDIObject::IsOk() inherited by wxBitmap does not guard that pointer.
+    void SetBitmap(const wxBitmap& bitmap, const wxSize& bitmapSize);
+
+protected:
+    void OnPaint(wxPaintEvent& event);
+
+    virtual wxSize DoGetBestSize() const;
+
+private:
+    wxBitmap bitmap_;
+    wxSize bitmapSize_;
+    bool bitmapSizeValid_;
+
+    DECLARE_DYNAMIC_CLASS(DebugBitmapView)
+};
+
+class DebugWindow : public GuiDebugger
 {
 public:
     DebugWindow(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir);
@@ -184,14 +244,18 @@ public:
     bool checkSingleCommand(Byte command);
     bool checkTrippleCommand(Byte command);
     bool checkQuadrupleCommand(Byte command);
+    bool checkQuintupleCommand(Byte command);
     bool chip8BreakPointCheck();
     void showInstructionTrace();
+    void showInstructionTrace(Word address, bool showDetails = true);
     void cycleDebug();
-    void updateChip8Window(); 
+    void updateChip8Window();
     void updateWindow(); 
     void resetDisplay();
     void assemblerDisplay(wxString buffer);
-    void debugTrace(wxString buffer);
+    void debugTrace(wxString buffer, bool overRideDebugMode = false);
+    void traceBackPush(wxString buffer);
+    void traceBackDump(bool overRideDebugMode = false);
     void chip8DebugTrace(wxString buffer);
     void setPauseState();
     void SetDebugMode();
@@ -200,8 +264,10 @@ public:
     void onLog(wxCommandEvent&event);
     void onClear(wxCommandEvent&event);
     void onTrace(wxCommandEvent&event);
+    void onTraceBack(wxCommandEvent&event);
     void onTraceDma(wxCommandEvent&event);
     void onTraceInt(wxCommandEvent&event);
+    void onTraceSync(wxCommandEvent&event);
     void onChip8TraceInt(wxCommandEvent&event);
     void onTraceTrap(wxCommandEvent&event);
 
@@ -212,43 +278,13 @@ public:
     void onDegugStepButton(wxCommandEvent&event);
     void onDebugRunButton(wxCommandEvent&event);
     void onRunAddress(wxCommandEvent&event);
-    void onBreakPointAddress(wxCommandEvent&event);
     void onTregValue(wxCommandEvent&event);
     void onNumberOfSteps(wxCommandEvent&event);
-
-    void onBreakPointSet(wxCommandEvent&event);
-    void onTregSet(wxCommandEvent&event);
-    void onTrapSet(wxCommandEvent&event);
-
-    void deleteBreakPoint(wxListEvent&event);
-    void deleteTreg(wxListEvent&event);
-    void deleteTrap(wxListEvent&event);
-
-    void editBreakPoint(wxListEvent&event);
-    void editTreg(wxListEvent&event);
-    void editTrap(wxListEvent&event);
-
-    void switchBreakPoint(int item);
-    void selectBreakPoint(wxListEvent&event);
-    void deselectBreakPoint(wxListEvent&event);
-    void keyBreakPoint(wxListEvent&event);
-
-    void switchTreg(int item);
-    void selectTreg(wxListEvent&event);
-    void deselectTreg(wxListEvent&event);
-    void keyTreg(wxListEvent&event);
-
-    void switchTrap(int item);
-    void selectTrap(wxListEvent&event);
-    void deselectTrap(wxListEvent&event);
-    void keyTrap(wxListEvent&event);
 
     void switchChip8BreakPoint(int item);
     void selectChip8BreakPoint(wxListEvent&event);
     void deselectChip8BreakPoint(wxListEvent&event);
     void keyChip8BreakPoint(wxListEvent&event);
-
-    void onTrapCommand(wxCommandEvent&event);
 
     void O1(wxCommandEvent&event);
     void O2(wxCommandEvent&event);
@@ -398,11 +434,19 @@ public:
     bool findWorkingRang();
     void paintDebugBackground();
     void changeNumberOfDebugLines(int height);
+    // Height/line count of the assembler or profiler drawing area, derived from
+    // the current pane height and the per-distro pane offset. debugAreaLines()
+    // may be 0 (nothing fits); debugAreaHeight() has a 4 px floor because
+    // wxBitmap and SetMinSize need a positive extent. Every consumer uses these
+    // so the bitmap, background, scrollbar and draw loop always agree.
+    int debugAreaLines(int offset) const;
+    int debugAreaHeight(int offset) const;
 
     void onDebugDisplayPage(wxCommandEvent&event); 
     void onDebugDisplayPageSpinUp(wxSpinEvent&event);
-    void debugDisplayPageSpinUp(); 
+    void debugDisplayPageSpinUp(Word offset);
     void onDebugDisplayPageSpinDown(wxSpinEvent&event);
+    void onDebugDisplayPageSpinDown(Word offset);
     void DebugDisplayPage();
     void DebugDisplayProfiler();
     void ShowCharacters(Word address, int y);
@@ -427,6 +471,12 @@ public:
 
     void setMemoryType(int id, int setType);
     void memoryDisplaySetGuiSize(int offset);
+    void setW2kDebugEditSizes();
+#if defined(__linux__)
+    void setLinuxDebugButtonLabels();
+    void setLinuxDebugChoiceSizes();
+    void setLinuxDebugEditSizes();
+#endif
     void memoryDisplay();
     Word getAddressMask();
     void DebugDisplayRtcRam();
@@ -437,6 +487,7 @@ public:
     void DebugDisplay1864ColorRam();
     void DebugDisplay8275CharRom();
     void DebugDisplay8275VideoRam();
+    void DebugDisplayScn2672Ram();
     void DebugDisplay6845CharRom();
     void DebugDisplay6847CharRom();
     void DebugDisplay6847VideoRam();
@@ -455,17 +506,23 @@ public:
 
     wxString getAssemblySep(Word *address, Byte n, wxString *printBufferDetails, wxString *printBufferOpcode, Byte *scrtProgramCounter, bool *startHiddenTrace, bool *stopHiddenTrace, bool skipTrace);
     void writeSepDatatype(Word address, Byte instructionCode_);
+    void scrtLearned(bool isCall, long registerValue, long address);
+    void updateScrtCallFieldsGui(long registerValue, long address);
+    void updateScrtReturnFieldsGui(long registerValue, long address);
     void updateChip8DebugMenu(bool debugMode);
     void onChip8DebugMode(wxCommandEvent& event);
     void onChip8PauseButton(wxCommandEvent&event);
     void setChip8PauseState();
     void onChip8StepButton(wxCommandEvent&event);
     void pseudoTrace(Word address);
-    wxString getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainLoop, bool* chip8register12bit, bool* pseudoLoaded);
+    int  chip8PtcTracePhase(Word chip8PC);
+    bool hideTraceCommand(Byte command);
+    wxString getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainLoop, size_t* pseudoMainLoopCount, bool* chip8register12bit, Byte* pseudoProgramCounter, Byte* pseudoDataStack, bool* pseudoLoaded);
     void forcePseudoDefinition(wxString pseudoType, wxString filename, wxString pseudoName);
     void definePseudoCommands();
     wxString pseudoDisassemble(Word address, bool includeDetails, bool showOpcode);
     wxString addDetails();
+    wxString getStackDetails(Byte registerValue, int stackSelector);
     void onChip8Trace(wxCommandEvent&event);
     void onChip8ProtectedMode(wxCommandEvent&event);
     void onChip8Log(wxCommandEvent&event);
@@ -484,6 +541,18 @@ public:
     void setJumpCorrection(Byte instruction, int value);
     void setNumberOfBytes(Byte instruction, int value);
     int getNumberOfBytes(Byte instruction);
+    bool getTraceInt() {return traceInt_;};
+    bool getTraceSync() {return traceSync_;};
+
+    int assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4, Byte* b5, Byte* b6, Byte* b7, bool allowX);
+    int ignore_negative(int n);
+    int findMinimum(int a, int b, int c);
+    wxString extractWordMemTrap(wxString *buffer);
+    wxString extractWord(wxString *buffer);
+    wxString extractNextWord(wxString *buffer, wxString *seperator);
+    // Pseudo-assembler command extraction: splits on space and comma only, so
+    // mnemonics may contain + - = / (e.g. Forth "1+", "0=", "/MOD", "(+LOOP)").
+    wxString extractNextWordPseudo(wxString *buffer, wxString *seperator);
 
 protected:
     void trace();
@@ -491,10 +560,7 @@ protected:
     wxTextCtrl *traceWindowPointer;
     wxTextCtrl *assInputWindowPointer;
     wxTextCtrl *assErrorWindowPointer;
-    wxListCtrl *breakPointWindowPointer;
     wxListCtrl *chip8BreakPointWindowPointer;
-    wxListCtrl *tregWindowPointer;
-    wxListCtrl *trapWindowPointer;
     wxTextCtrl *registerTextPointer[16];
     wxTextCtrl *chip8varTextPointer[16];
     wxTextCtrl *chip8TraceWindowPointer;
@@ -515,9 +581,7 @@ protected:
 
     bool traceChip8Int_;
     bool traceInt_;
-    bool traceDma_;
-    bool traceTrap_;
-    bool trace_;
+    bool traceSync_;
     bool chip8Trace_;
     bool xmlLoaded_;
     Word memoryStart_;
@@ -526,17 +590,39 @@ protected:
     long chip8Steps_;
     bool performChip8Step_;
     bool additionalChip8Details_;
+    bool additionalChip8StackDetails_;
+    bool additionalChip8ForceDsDetails_;
+    bool additionalChip8ForceRsDetails_;
     int additionalChip8DetailsType_;
     Word additionalDetailsAddress_;
     Word additionalDetailsAddressV2_;
     wxString additionalDetailsPrintStr_;
     wxString additionalDetailsPrintStrV2_;
 
+    Word topOfDataStack_;
+    Word topOfReturnStack_;
+    Word currentStackValue_[2];
+    bool topOfStackSet_;
+    int  chip8HideReturnStack_;    // PTC: R2 value to unhide at; -1 = not hiding
+    bool chip8StepOver_;           // PTC: currently stepping over a compound opcode
+    Word stepOverDsBefore_;        // data-stack pointer before the step-over's compound
+    Word stepOverRsBefore_;        // return-stack pointer before the step-over's compound
+
     double percentageClock_;
     bool saveDebugFile_;
     int lapTimeTrigger_;
     wxString traceString_;
     wxString chipTraceString_;
+
+    bool traceBack_;
+    enum
+    {
+        traceBackSize_ = 256
+    };
+    wxString traceBackRing_[traceBackSize_];
+    int traceBackIndex_;
+    int traceBackCount_;
+    wxCriticalSection traceBackCriticalSection_;
 
     wxString dirAssNewDir_;
     bool pseudoLoaded_;
@@ -551,12 +637,7 @@ private:
     wxBitmap *lineBmp[16];
     wxBitmap *assBmp;
     wxBitmap *profilerBmp;
-    wxString extractWord(wxString *buffer);
-    wxString extractNextWord(wxString *buffer, wxString *seperator);
-    void addBreakPoint(); 
-    void addChip8BreakPoint(); 
-    void addTrap(); 
-    void addTreg(); 
+    void addChip8BreakPoint();
     wxString cdp1802disassemble(Word* address, bool includeDetails, bool showOpcode, bool textAssembler, Word start, Word end);
     bool sepTraceValid(Word address, Byte n, SepConfiguration traceInfo);
     bool sepRegisterAndAddressValid(Word address, Byte n, SepConfiguration traceInfo);
@@ -569,34 +650,21 @@ private:
     wxString getLoadAddress(Word address);
     wxString getCurrentAddresssLabel(Word address);
     wxString getHexByte(Word address, bool textAssembler);
-    int assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4);
+    int assemblePseudo(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4, Byte* b5);
     AssInput getAssInput(wxString buffer);
-    int checkParameterPseudo(AssInput assInput, int32_t* pseudoCode);
+    int checkParameterPseudo(AssInput assInput, int64_t* pseudoCode);
     Byte getCardtranAddress(long address);
-    int assemble(wxString *buffer, Byte* b1, Byte* b2, Byte* b3, Byte* b4, Byte* b5, Byte* b6, Byte* b7, bool allowX);
     int getByte(AssInput assInput, Byte* b2, bool allowX);
     int getSlot(AssInput assInput, Byte* b2);
     int getWord(AssInput assInput, Byte* b2, Byte* b3, bool allowX);
     int getWordPar2(AssInput assInput, Byte* b2, Byte* b3, bool allowX);
     int getRegisterNumber(AssInput assInput, long* registerNumber, Byte* b4, bool allowX);
     int translateChipParameter(wxString buffer, long* registerNumber, int* type);
-    int getRegister(wxString buffer); 
+    void assemble1802Line(wxString& debugIn, Byte& b1, Byte& b2, Byte& b3, Byte& b4, Byte& b5, Byte& b6, Byte& b7, int& count, Byte& typeOpcode, Byte& typeOperand1, Byte& typeOperand2, Byte& typeOperand3, Byte& typeOperand4, Byte& typeOperand5);
 
     Word chip8BreakPoints_[64];
     bool chip8BreakPointsSelected_[64];
     int numberOfChip8BreakPoints_;
-
-    Word breakPoints_[64];
-    bool breakPointsSelected_[64];
-    int numberOfBreakPoints_;
-
-    Byte traps_[64][9];
-    bool trapsSelected_[64];
-    int numberOfTraps_;
-
-    Word tregs_[64][2];
-    bool tregsSelected_[64];
-    int numberOfTregs_;
 
     Word lastR_[16];
     Word lastI_;
@@ -621,8 +689,6 @@ private:
 
     long debugAddress_;
     bool protectedMode_;
-    bool performStep_;
-    long steps_;
     wxString debugDir_;
 
     wxBitmap pauseOnBitmap;
@@ -633,18 +699,13 @@ private:
 
     wxString pseudoType_;
 
-    bool showInstructionTrap_;
     bool dataViewDump;
     bool dataViewProfiler;
-    Word showInstructionTrapAddress_;
     
-    int selectedBreakPoint_;
-    int selectedTrap_;
-    int selectedTreg_;
+    int selectedInstructionTrap_;
     int selectedChip8BreakPoint_;
+    int selectedmemoryTrap_;
 
-    wxBitmap uncheckBitmap_;
-    wxBitmap checkedBitmap_;
     int uncheckButton_;
     int checkedButton_;
     wxImageList *imageList_;
@@ -675,8 +736,10 @@ private:
     LabelInfo labelInfo_[65536];
 
     int numberOfDebugLines_;
+    int debuggerFontPointSize_;
     int lineSpace_;
     int charWidth_;
+    int charBaselineOffset_;
     int assWidth_;
     int profilerWidth_;
     
@@ -689,11 +752,17 @@ private:
     size_t singleByteCommandNumber_;
     vector<Byte> singleByteCommand_;
 
+    size_t hideTraceCommandNumber_;     // opcodes flagged "hide_trace" in the .syntax file
+    vector<Byte> hideTraceCommand_;     //  -> their internal bytecode trace is hidden
+
     size_t trippleByteCommandNumber_;
     vector<Byte> trippleByteCommand_;
 
     size_t quadrupleByteCommandNumber_;
     vector<Byte> quadrupleByteCommand_;
+
+    size_t quintupleByteCommandNumber_;
+    vector<Byte> quintupleByteCommand_;
 
     size_t jumpCommandNumber_;
     vector<Byte> jumpCommand_;

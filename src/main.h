@@ -12,73 +12,497 @@ typedef unsigned short Word;
 #include "vector"
 #include "wx/listctrl.h"
 #include "wx/html/helpctrl.h"
+#include "wx/html/helpwnd.h"
+#include "wx/html/htmlwin.h"
+#if wxCHECK_VERSION(2, 8, 0) && !wxCHECK_VERSION(2, 9, 0)
+// wx 2.8 may already define wxS() (wx/wxchar.h); only fall back to _T() when it does not.
+#ifndef wxS
+#define wxS(x) _T(x)
+#endif
+// wx 2.8 wxXmlNode only has HasProp() (HasAttribute is the 2.9+ name)
+#define HasAttribute HasProp
+// wx 2.8 lacks the ASCII control key codes (WXK_CONTROL_*) and WXK_NONE.
+// wxKeyCode is an enum, so the None value needs the cast to assign/compare.
+#define WXK_NONE ((wxKeyCode)0)
+#define WXK_CONTROL_A 1
+#define WXK_CONTROL_B 2
+#define WXK_CONTROL_C 3
+#define WXK_CONTROL_D 4
+#define WXK_CONTROL_E 5
+#define WXK_CONTROL_F 6
+#define WXK_CONTROL_G 7
+#define WXK_CONTROL_J 10
+#define WXK_CONTROL_K 11
+#define WXK_CONTROL_L 12
+#define WXK_CONTROL_N 14
+#define WXK_CONTROL_O 15
+#define WXK_CONTROL_P 16
+#define WXK_CONTROL_Q 17
+#define WXK_CONTROL_R 18
+#define WXK_CONTROL_S 19
+#define WXK_CONTROL_T 20
+#define WXK_CONTROL_U 21
+#define WXK_CONTROL_V 22
+#define WXK_CONTROL_W 23
+#define WXK_CONTROL_X 24
+#define WXK_CONTROL_Y 25
+#define WXK_CONTROL_Z 26
+#endif
+// Portable deferred member calls: EmmaCallAfter() queues a member call and a pending
+// event runs it on the GUI thread. Thread-safe and also available on wx 2.8, which
+// has no free CallAfter(&Class::method).
+//
+// The parameters are copied into the queued call. Do NOT stage them in shared
+// members: several calls can be queued before the GUI thread runs them and every
+// call must see the values it was posted with.
+#include "wx/thread.h"
+#include <deque>
+class EmmaDeferredCall {
+public:
+    virtual ~EmmaDeferredCall() {}
+    virtual void Run() = 0;
+};
+template<class C> class EmmaDeferredMember0 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember0(C* obj, void (C::*fn)()) : obj_(obj), fn_(fn) {}
+    virtual void Run() { (obj_->*fn_)(); }
+private:
+    C* obj_;
+    void (C::*fn_)();
+};
+template<class C, class A1> class EmmaDeferredMember1 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember1(C* obj, void (C::*fn)(A1), const A1& a1) : obj_(obj), fn_(fn), a1_(a1) {}
+    virtual void Run() { (obj_->*fn_)(a1_); }
+private:
+    C* obj_;
+    void (C::*fn_)(A1);
+    A1 a1_;
+};
+template<class C, class A1, class A2> class EmmaDeferredMember2 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember2(C* obj, void (C::*fn)(A1, A2), const A1& a1, const A2& a2) : obj_(obj), fn_(fn), a1_(a1), a2_(a2) {}
+    virtual void Run() { (obj_->*fn_)(a1_, a2_); }
+private:
+    C* obj_;
+    void (C::*fn_)(A1, A2);
+    A1 a1_;
+    A2 a2_;
+};
+template<class C, class A1, class A2, class A3> class EmmaDeferredMember3 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember3(C* obj, void (C::*fn)(A1, A2, A3), const A1& a1, const A2& a2, const A3& a3) : obj_(obj), fn_(fn), a1_(a1), a2_(a2), a3_(a3) {}
+    virtual void Run() { (obj_->*fn_)(a1_, a2_, a3_); }
+private:
+    C* obj_;
+    void (C::*fn_)(A1, A2, A3);
+    A1 a1_;
+    A2 a2_;
+    A3 a3_;
+};
+template<class C, class A1, class A2, class A3, class A4> class EmmaDeferredMember4 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember4(C* obj, void (C::*fn)(A1, A2, A3, A4), const A1& a1, const A2& a2, const A3& a3, const A4& a4) : obj_(obj), fn_(fn), a1_(a1), a2_(a2), a3_(a3), a4_(a4) {}
+    virtual void Run() { (obj_->*fn_)(a1_, a2_, a3_, a4_); }
+private:
+    C* obj_;
+    void (C::*fn_)(A1, A2, A3, A4);
+    A1 a1_;
+    A2 a2_;
+    A3 a3_;
+    A4 a4_;
+};
+template<class C, class A1, class A2, class A3, class A4, class A5> class EmmaDeferredMember5 : public EmmaDeferredCall {
+public:
+    EmmaDeferredMember5(C* obj, void (C::*fn)(A1, A2, A3, A4, A5), const A1& a1, const A2& a2, const A3& a3, const A4& a4, const A5& a5) : obj_(obj), fn_(fn), a1_(a1), a2_(a2), a3_(a3), a4_(a4), a5_(a5) {}
+    virtual void Run() { (obj_->*fn_)(a1_, a2_, a3_, a4_, a5_); }
+private:
+    C* obj_;
+    void (C::*fn_)(A1, A2, A3, A4, A5);
+    A1 a1_;
+    A2 a2_;
+    A3 a3_;
+    A4 a4_;
+    A5 a5_;
+};
+class EmmaCallDispatcher : public wxEvtHandler {
+public:
+    EmmaCallDispatcher() : type_(wxNewEventType()) {
+        Connect(wxID_ANY, wxID_ANY, type_, wxEventHandler(EmmaCallDispatcher::OnCall));
+    }
+    void Enqueue(EmmaDeferredCall* call) {
+        {
+            wxCriticalSectionLocker lock(cs_);
+            queue_.push_back(call);
+        }
+#if wxCHECK_VERSION(2, 9, 0)
+        // QueueEvent() is the thread-safe variant (AddPendingEvent() only is on 2.8).
+        QueueEvent(new wxCommandEvent(type_));
+#else
+        wxCommandEvent ev(type_);
+        AddPendingEvent(ev);
+#endif
+    }
+    void OnCall(wxEvent&) {
+        EmmaDeferredCall* call = NULL;
+        {
+            wxCriticalSectionLocker lock(cs_);
+            if (!queue_.empty()) {
+                call = queue_.front();
+                queue_.pop_front();
+            }
+        }
+        if (call) {
+            call->Run();
+            delete call;
+        }
+    }
+    // Discard every queued call without running it. Used by killComputer():
+    // calls queued by the emulation thread before it exited must not run against
+    // the deleted computer (todo 7.8). Safe to call from inside OnCall: the
+    // running call has already been removed from the queue. wxCommandEvents
+    // already posted for dropped calls find an empty queue and do nothing.
+    void DropPending() {
+        std::deque<EmmaDeferredCall*> dropped;
+        {
+            wxCriticalSectionLocker lock(cs_);
+            dropped.swap(queue_);
+        }
+        for (size_t i = 0; i < dropped.size(); i++)
+            delete dropped[i];
+    }
+private:
+    wxEventType type_;
+    wxCriticalSection cs_;
+    std::deque<EmmaDeferredCall*> queue_;
+};
+extern EmmaCallDispatcher* gEmmaCallDispatcher;
+template<class C> void EmmaCallAfter(C* obj, void (C::*fn)()) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember0<C>(obj, fn));
+}
+template<class C, class A1> void EmmaCallAfter(C* obj, void (C::*fn)(A1), const A1& a1) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember1<C, A1>(obj, fn, a1));
+}
+template<class C, class A1, class A2> void EmmaCallAfter(C* obj, void (C::*fn)(A1, A2), const A1& a1, const A2& a2) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember2<C, A1, A2>(obj, fn, a1, a2));
+}
+template<class C, class A1, class A2, class A3> void EmmaCallAfter(C* obj, void (C::*fn)(A1, A2, A3), const A1& a1, const A2& a2, const A3& a3) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember3<C, A1, A2, A3>(obj, fn, a1, a2, a3));
+}
+template<class C, class A1, class A2, class A3, class A4> void EmmaCallAfter(C* obj, void (C::*fn)(A1, A2, A3, A4), const A1& a1, const A2& a2, const A3& a3, const A4& a4) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember4<C, A1, A2, A3, A4>(obj, fn, a1, a2, a3, a4));
+}
+template<class C, class A1, class A2, class A3, class A4, class A5> void EmmaCallAfter(C* obj, void (C::*fn)(A1, A2, A3, A4, A5), const A1& a1, const A2& a2, const A3& a3, const A4& a4, const A5& a5) {
+    gEmmaCallDispatcher->Enqueue(new EmmaDeferredMember5<C, A1, A2, A3, A4, A5>(obj, fn, a1, a2, a3, a4, a5));
+}
+#if wxCHECK_VERSION(2, 8, 0) && !wxCHECK_VERSION(2, 9, 0)
+#define CallAfter(f) EmmaCallAfter(this, f)
+#endif
+#if wxCHECK_VERSION(3, 1, 0)
+#include "wx/html/htmlproc.h"
+#endif
+#include "wx/settings.h"
 #include "definition.h"
+
+// Dark mode help page (Linux only).
+//
+// On Linux wxWidgets reports a dark appearance - wxSystemSettings::
+// GetAppearance().IsDark() is true - but still hands out the light palette for
+// wxSYS_COLOUR_WINDOW and wxSYS_COLOUR_WINDOWTEXT, because its GTK system
+// colour cache is filled before 'gtk-application-prefer-dark-theme' is applied
+// (gtk/settings.cpp: DoUpdateColorScheme() only invalidates gs_systemColorCache
+// when the preference actually changes). The help page is therefore rendered
+// light while the rest of the GUI is dark. macOS and Windows report both
+// colours correctly and are deliberately left alone.
+//
+// wxHTML has no hook for any of the three colours involved:
+//  - the page background is taken from wxHtmlWindow::GetBackgroundColour(),
+//    which wxHtmlWindow::SetPage() resets to wxSYS_COLOUR_WINDOW on every
+//    single page load,
+//  - the text colour is hardcoded to wxSYS_COLOUR_WINDOWTEXT in
+//    wxHtmlWinParser::InitParser(),
+//  - the link colour comes from the wxHtmlRenderingStyle that
+//    wxHtmlWindow::OnPaint() builds on the stack.
+// So the window background is painted from wxEVT_ERASE_BACKGROUND - which
+// OnPaint() still honours - and the two in-document colours are injected with
+// a wxHtmlProcessor, the documented extension point for rewriting markup.
+
+#if defined (__linux__) && wxCHECK_VERSION(3, 1, 0)
+// The page background: guiBackGround_ (wxSYS_COLOUR_FRAMEBK) lifted towards
+// white, because at full strength it reads as a black hole next to the panels.
+static const double HELP_PAGE_BG_LIFT = 0.04;
+// Change both here to retune the help page.
+static const wxColour HELP_PAGE_TEXT_COLOUR(0xdc, 0xdc, 0xdc);
+static const wxColour HELP_PAGE_LINK_COLOUR(0x7c, 0xb7, 0xff);
+
+// Marker injected together with the colours, so a second pass over the same
+// markup (wxHtmlWindow re-runs the processors on the source it has already
+// processed when the fonts or the DPI change) is recognised and left alone.
+// A comment is invisible to wxHTML - htmlpars.cpp: SkipCommentTag().
+static const wxChar* const HELP_DARK_MARKER = wxS("<!--emma-dark-help-->");
+
+// Injects the dark page text and link colours into the markup.
+class MyDarkModeHtmlProcessor : public wxHtmlProcessor
+{
+public:
+    wxString Process(const wxString& text) const override
+    {
+        if (!wxSystemSettings::GetAppearance().IsDark())
+            return text;
+
+        // Note that this cannot simply look for '<font color=': 11 of the help
+        // pages colour keywords in the markup themselves.
+        if (text.find(HELP_DARK_MARKER) != wxString::npos)
+            return text;
+
+        const wxString lower = text.Lower();
+
+        const wxString::size_type bodyPos = lower.find(wxS("<body"));
+        if (bodyPos == wxString::npos)
+            return text;
+
+        const wxString::size_type bodyEnd = lower.find(wxT('>'), bodyPos);
+        if (bodyEnd == wxString::npos)
+            return text;
+
+        const wxString linkStyle = wxString::Format(
+            wxS(" style=\"color:#%02x%02x%02x\""),
+            HELP_PAGE_LINK_COLOUR.Red(), HELP_PAGE_LINK_COLOUR.Green(),
+            HELP_PAGE_LINK_COLOUR.Blue());
+
+        // Build the page in one forward pass, so the two insertions cannot
+        // invalidate each other's offsets no matter where they land:
+        //  - right after the BODY tag, a FONT tag that is never closed and
+        //    gives every cell in the body the dark text colour. Any
+        //    <FONT COLOR> in the page itself still wins, because the FONT
+        //    handler nests.
+        //  - inside every anchor, a style attribute. The A handler in
+        //    m_links.cpp applies the fixed link colour of the rendering style
+        //    first and then lets a style attribute override it, and there is
+        //    no way to reach that style from outside the parser.
+        wxString out;
+        out.reserve(text.length() + 256);
+
+        const wxString fontTag = wxString::Format(
+            wxS("%s<font color=\"#%02x%02x%02x\">"), HELP_DARK_MARKER,
+            HELP_PAGE_TEXT_COLOUR.Red(), HELP_PAGE_TEXT_COLOUR.Green(),
+            HELP_PAGE_TEXT_COLOUR.Blue());
+
+        for (wxString::size_type pos = 0, anchor = lower.find(wxS("<a "));
+             pos <= text.length();
+             ++pos)
+        {
+            if (pos == bodyEnd + 1)
+                out += fontTag;  // no continue: this character must follow
+
+            if (pos == anchor)
+            {
+                out += text.Mid(pos, 2); // the tag name, original case
+                out += linkStyle;
+                ++pos;                 // and step over the space behind it
+                anchor = lower.find(wxS("<a "), pos + 1);
+                continue;
+            }
+
+            if (pos < text.length())
+                out += text[pos];
+        }
+
+        return out;
+    }
+};
+#endif // __linux__
 
 class MyHtmlHelpController : public wxHtmlHelpController
 {
 public:
     MyHtmlHelpController(int style=wxHF_DEFAULT_STYLE, wxWindow *parentWindow=NULL)
     : wxHtmlHelpController(style, parentWindow) {}
+#if wxCHECK_VERSION(2, 9, 0)
     MyHtmlHelpController(wxWindow *parentWindow, int style=wxHF_DEFAULT_STYLE)
     : wxHtmlHelpController(parentWindow, style) {}
+#endif
 protected:
     virtual wxWindow* CreateHelpWindow()
     {
         wxHtmlHelpController::CreateHelpWindow();
-        
+
+#if wxCHECK_VERSION(2, 9, 0)
         m_helpWindow->Bind(wxEVT_HTML_LINK_CLICKED, &MyHtmlHelpController::OnHtmlLinkClicked);
-        
+#endif
+
+#if defined (__linux__) && wxCHECK_VERSION(3, 1, 0)
+        if (wxHtmlWindow* htmlWin = m_helpWindow->GetHtmlWindow())
+        {
+            htmlWin->Bind(wxEVT_ERASE_BACKGROUND, &MyHtmlHelpController::OnEraseBackground);
+            htmlWin->AddProcessor(new MyDarkModeHtmlProcessor());
+        }
+#endif
+
         return m_helpWindow;
     }
 private:
     static void OnHtmlLinkClicked(wxHtmlLinkEvent& event)
     {
         const wxString href = event.GetLinkInfo().GetHref();
-        
+
         if ( href.StartsWith("http://") || href.StartsWith("https://"))
             wxLaunchDefaultBrowser(href);
         else
             event.Skip(true);
     }
+
+#if defined (__linux__) && wxCHECK_VERSION(3, 1, 0)
+    // Not skipping the event is deliberate: wxHtmlWindow::OnPaint() skips its
+    // own DoEraseBackground() once the erase event has been handled, so the
+    // page keeps this background instead of being wiped to the light colour.
+    // The parser leaves the document background transparent, so this is what
+    // shows through the whole page.
+    static void OnEraseBackground(wxEraseEvent& event)
+    {
+        if (!wxSystemSettings::GetAppearance().IsDark())
+        {
+            event.Skip();
+            return;
+        }
+
+        wxDC* dc = event.GetDC();
+        if (dc)
+        {
+            const wxColour bg = wxSystemSettings::GetColour(wxSYS_COLOUR_FRAMEBK);
+            dc->SetBackground(wxColour(wxColour::AlphaBlend(0xff, bg.Red(), HELP_PAGE_BG_LIFT),
+                                       wxColour::AlphaBlend(0xff, bg.Green(), HELP_PAGE_BG_LIFT),
+                                       wxColour::AlphaBlend(0xff, bg.Blue(), HELP_PAGE_BG_LIFT)));
+            dc->Clear();
+        }
+    }
+#endif
 };
+
+// wxNumberFormatter is 2.9+; wx 2.8 gets plain integer formatting
+#if wxCHECK_VERSION(2, 9, 0)
+#include "wx/numformatter.h"
+#define EMMA_NUMBER_STRING(v, p) wxNumberFormatter::ToString((double)(v), (p))
+#else
+#define EMMA_NUMBER_STRING(v, p) wxString::Format(wxT("%.*f"), (int)(p), (double)(v))
+#endif
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_UNICHAR wxUniChar
+#else
+#define EMMA_UNICHAR wxChar
+#endif
+// wx 2.8 compatibility: wxString helpers missing in 2.8 (2.8 variants follow 3.x semantics)
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_CHAR_VALUE(c) ((c).GetValue())
+#define EMMA_CAPITALIZE(s) ((s).Capitalize())
+#define EMMA_BEFORE_FIRST(s, ch, rest) ((s).BeforeFirst((ch), (rest)))
+#define EMMA_TO_CLONG(s, p) ((s).ToCLong(p))
+#define EMMA_TO_CULONG(s, p) ((s).ToCULong(p))
+#else
+inline wxString EmmaCapitalize28(const wxString& s)
+{
+    wxString result(s);
+    for (size_t i = 0; i < result.Len(); i++)
+        result[i] = (wxChar)((i == 0) ? wxToupper(result[i]) : wxTolower(result[i]));
+    return result;
+}
+inline wxString EmmaBeforeFirst28(const wxString& s, wxChar ch, wxString* rest)
+{
+    int pos = s.Find(ch);
+    if (pos == wxNOT_FOUND)
+    {
+        if (rest)
+            *rest = wxEmptyString;
+        return s;
+    }
+    if (rest)
+        *rest = s.Mid(pos + 1);
+    return s.Left(pos);
+}
+#define EMMA_CHAR_VALUE(c) ((unsigned char)(c))
+#define EMMA_CAPITALIZE(s) EmmaCapitalize28(s)
+#define EMMA_BEFORE_FIRST(s, ch, rest) EmmaBeforeFirst28((s), (ch), (rest))
+#define EMMA_TO_CLONG(s, p) ((s).ToLong(p))
+#define EMMA_TO_CULONG(s, p) ((s).ToULong(p))
+#endif
+// wx 2.8 compatibility: wxDir::Make/Remove, WXK_CONTROL_V, wxMouseEvent::GetModifiers, UInt config write
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_MKDIR(p) wxDir::Make(p)
+#define EMMA_RMDIR(p) wxDir::Remove(p)
+#define EMMA_KEY_CTRL_V WXK_CONTROL_V
+#define EMMA_MODS_SHIFT(ev) ((ev).GetModifiers() == wxMOD_SHIFT)
+#define EMMA_CONFIG_UINT(v) ((unsigned int)(v))
+#else
+#define EMMA_MKDIR(p) wxFileName::Mkdir(p, 0777, wxPATH_MKDIR_FULL)
+#define EMMA_RMDIR(p) wxRmdir(p)
+#define EMMA_KEY_CTRL_V 22
+#define EMMA_MODS_SHIFT(ev) ((ev).ShiftDown() && !(ev).ControlDown() && !(ev).AltDown() && !(ev).MetaDown())
+#define EMMA_CONFIG_UINT(v) ((long)(v))
+#endif
+// wx 2.8 compatibility: win32 attribute calls. The 2.8 line is an ANSI build
+// (GetFileAttributesA takes const char*), the 2.9+ builds are Unicode (W API),
+// so the wx version selects the matching string type here.
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_WCSTR(s) (s).wc_str()
+#else
+#define EMMA_WCSTR(s) (s).c_str()
+#endif
+// wx 2.8 has no wxBitmap(wxSize) constructor; the width/height form is equivalent
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_BITMAP_SIZE(sz) wxBitmap(sz)
+#else
+#define EMMA_BITMAP_SIZE(sz) wxBitmap((sz).x, (sz).y)
+#endif
+// wx 2.8 spells the pen style enums wxSOLID / wxUSER_DASH
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_PEN_SOLID wxPENSTYLE_SOLID
+#define EMMA_PEN_USER_DASH wxPENSTYLE_USER_DASH
+#else
+#define EMMA_PEN_SOLID wxSOLID
+#define EMMA_PEN_USER_DASH wxUSER_DASH
+#endif
+// wx 2.8 has no wxString::FromDouble / ToCDouble. FromDouble is static and
+// returns a new string; ToDouble is the C-locale parse in 2.8 (ToCDouble was
+// split out in 2.9 precisely to make that explicit).
+#if wxCHECK_VERSION(2, 9, 0)
+#define EMMA_FROM_DOUBLE(s, v, p) ((s).FromDouble((v), (p)))
+#define EMMA_TO_CDOUBLE(s, p) ((s).ToCDouble(p))
+#else
+#define EMMA_FROM_DOUBLE(s, v, p) EMMA_NUMBER_STRING(v, p)
+#define EMMA_TO_CDOUBLE(s, p) ((s).ToDouble(p))
+#endif
 
 // code defining event
 
-class wxErrorMsgEvent: public wxNotifyEvent
-{
-public:
-    wxErrorMsgEvent( wxEventType commandType = wxEVT_NULL, int id = 0 );
-
-    // accessors
-    wxString GetMsg()
-        { return message; }
-    void SetMsg(wxString msg)
-        { message = msg;}
-    // required for sending with wxPostEvent()
-    wxEvent *Clone(void) const { return new wxErrorMsgEvent(*this); }
-
-private:
-    wxString   message;
-};
-
-DECLARE_EVENT_TYPE( wxEVT_ERROR_MSG, -1 )
-
-typedef void (wxEvtHandler::*wxErrorMsgEventFunction)(wxErrorMsgEvent&);
-
-#define EVT_ERROR_MSG(id, fn) \
-    DECLARE_EVENT_TABLE_ENTRY( wxEVT_ERROR_MSG, id, -1, \
-    (wxObjectEventFunction) (wxEventFunction) (wxCommandEventFunction) (wxNotifyEventFunction) \
-    wxStaticCastEvent( wxErrorMsgEventFunction, & fn ), (wxObject *) NULL ),
-
+#if wxCHECK_VERSION(2, 9, 0)
 class guiEvent: public wxThreadEvent
+#else
+// wx 2.8 (w2k line) has no wxThreadEvent - wxEvent carries the same payload
+// via the plain members below plus Clone() for wxPostEvent().
+class guiEvent: public wxEvent
+#endif
 {
 public:
     guiEvent( wxEventType commandType = wxEVT_NULL, int id = 0 )
+#if wxCHECK_VERSION(2, 9, 0)
     : wxThreadEvent( commandType, id )
+#else
+    : wxEvent( id, commandType )
+#endif
     {
+#if !wxCHECK_VERSION(2, 9, 0)
+        intPayload_ = 0;
+#endif
     }
 
     // accessors
+#if !wxCHECK_VERSION(2, 9, 0)
+    // wx 2.8 has no wxEventBasicPayloadMixin (wx 3.x wxThreadEvent provides these)
+    int GetInt() const { return intPayload_; }
+    void SetInt(int i) { intPayload_ = i; }
+    wxString GetString() const { return stringPayload_; }
+    void SetString(const wxString& s) { stringPayload_ = s; }
+#endif
     bool GetBoolValue()            { return boolValue_;}
     bool GetBoolValue1()            { return boolValue1_;}
     double GetDoubleValue()        { return doubleValue_;}
@@ -141,14 +565,33 @@ private:
     wxString stringValue4_;
     wxString stringValue5_;
     wxSize sizeValue_;
+#if !wxCHECK_VERSION(2, 9, 0)
+    int intPayload_;
+    wxString stringPayload_;
+#endif
 };
 
+#if wxCHECK_VERSION(2, 9, 0)
 wxDEFINE_EVENT(GUI_MSG, guiEvent);
+#else
+// wx 2.8: old event-type declaration (wxDEFINE_EVENT is 2.9+).
+DECLARE_EVENT_TYPE(wxEVT_GUI_MSG, -1)
+#define GUI_MSG wxEVT_GUI_MSG
+typedef void (wxEvtHandler::*guiEventFunction)(guiEvent&);
+#endif
 
 #define guiEventHandler(func) (&func)
 
+#if wxCHECK_VERSION(2, 9, 0)
 #define EVT_GUI_MSG(id, func) \
     wx__DECLARE_EVT1(GUI_MSG, id, (&func))
+#else
+// wx 2.8 event table entry (matches the pre-2.9 implementation kept below).
+#define EVT_GUI_MSG(id, fn) \
+    DECLARE_EVENT_TABLE_ENTRY( wxEVT_GUI_MSG, id, -1, \
+    (wxObjectEventFunction) (wxEventFunction) \
+    wxStaticCastEvent( guiEventFunction, & fn ), (wxObject *) NULL ),
+#endif
 
 /*class guiEvent: public wxEvent
 {
@@ -216,53 +659,11 @@ protected:
     Main *m_pHandler;
 };
 
-#define SET_LOCATION 1
-#define SET_SW_NAME 2
-#define SET_TAPE_STATE 3
-#define SET_TEXT_VALUE 4
-#define SET_CHECK_BOX 5
-#define PRINT_DEFAULT 6
-#define PRINT_PARALLEL 7
-#define PRINT_PARALLEL_FINISHED 8
-#define PRINT_THERMAL 9
-#define PRINT_THERMAL_FINISHED 10
-#define PRINT_THERMAL_CYCLE 11
-#define PRINT_SERIAL 12
-#define PRINT_SERIAL_FINISHED 13
-#define PRINT_PECOM 14
-#define SET_FM_GUI 16
-#define SET_SAVE_START 17
-#define SET_SAVE_END 18
-//
-#define SET_VIDEO_FULLSCREEN 20
-#define SET_VT_FULLSCREEN 21
-#define CHANGE_NOTEBOOK 22
-#define DISABLE_CONTROLS 23
-#define DEBUG_TRACE 24
-#define UPDATE_TITLE 25
 #define SHOW_MESSAGE_BOX 26
 #define SHOW_FILE_SELECTOR 27
-#define SHOW_MESSAGE 28
 #define SHOW_ADDRESS_POPUP 29
-#define SHOW_TEXT_MESSAGE 30
-#define DEBOUNCE_TIMER 31
-#define SET_STATIC_TEXT_VALUE 32
-#define ZOOM_CHANGE 33
-#define ZOOMVT_CHANGE 34
 #define GET_CLIENT_SIZE 35
 #define SET_CLIENT_SIZE 36
-#define REFRESH_VIDEO 37
-#define REFRESH_PANEL 38
-#define EVENT_ZOOM 39
-#define SET_CONVERT_STATE 40
-#define SET_STATUS_BAR_LED 41
-//
-#define ENABLE_CLOCK 43
-#define PAUSE_STATE 44
-#define SET_BUTTON_LABEL 45
-#define CHANGE_HW_TAPE_STATE 46
-#define SET_LOCATION_STATE 47
-#define SET_VIPIILED 48
 
 #define OS_WINDOWS_2000 0
 #define OS_WINDOWS_XP 1
@@ -306,17 +707,28 @@ public:
     int green;
     int blue;
     
-    int ledPosX1;
-    int ledPosX2;
-    int ledSpacing;
-    int ledPosY;
+    int ledPosComxX1;
+    int ledPosComxX2;
+    double ledSpacingComx;
+    double ledSpacingCidelsa;
+    double ledSpacingVip2;
+    double ledSpacingDiag;
+    int ledPosComxY;
     int ledPosDiagY;
     int ledPosVip2Y;
+    int ledPosCidelsaY;
+
+    int profilerOffset;
+    int assemblerOffset;
+    int windowSizeX;
+    int windowSizeY;
     
     int statusBarElementMeasure[5];
 
-    wxString statusBarLeader;
+    wxString statusBarLeaderComx;
     wxString statusBarLeaderCidelsa;
+    wxString statusBarLeaderDiag;
+    wxString statusBarLeaderVIP2;
 
     bool packageDeb;
     
@@ -325,7 +737,7 @@ public:
 
 class Mode
 {
-    public: 
+    public:
     bool window_position_fixed;
     bool gui;
     bool verbose;
@@ -337,7 +749,7 @@ class Mode
     bool update_check;
 };
 
-class FloatEdit : public wxTextCtrl 
+class FloatEdit : public wxTextCtrl
 { 
 public: 
     FloatEdit();
@@ -368,6 +780,8 @@ public:
 private:
     DECLARE_DYNAMIC_CLASS(CheckBoxListCtrl) 
 }; 
+
+wxImageList *createDebuggerCheckBoxImageList(wxListCtrl *listCtrl, const wxString &imagesDir, int &checkedIndex, int &uncheckedIndex);
 
 class SlotEdit : public wxTextCtrl 
 { 
@@ -433,7 +847,6 @@ public:
     int start;
     int number;
     wxString defaultColour[COL_MAX];
-    int numberVideo;
     int borderX[VIDEOXMLMAX];
     int borderY[VIDEOXMLMAX];
 };
@@ -441,10 +854,11 @@ public:
 #include "xmlemu.h"
 #include "guicomx.h"
 #include "debug.h"
+#include "guidebugger.h"
 #include "video.h"
 #include "serial.h"
 
-#define EMMA_VERSION 2.00
+#define EMMA_VERSION 2.01
 #define EMMA_SUB_VERSION 0
 
 #define XML 0
@@ -485,6 +899,8 @@ public:
 #define PRINTERFONT 6006
 #define PAL 0
 #define NTSC 1
+#define ST4_NTSC 0
+#define ST4_PAL 1
 
 // GUI TAB values
 #define XMLTAB 0
@@ -497,6 +913,10 @@ public:
 #define TRACETAB 0
 #define CHIP8TAB 1
 #define LASTDEBUGGERTAB 1
+
+#define MAINTAB 0
+#define VIDEOTAB 1
+#define OTHERTAB 2
 
 #define DISKNONE 0
 #define DISKFDC 1
@@ -539,7 +959,9 @@ public:
 #define VIDEOVIP2K 10
 #define VIDEOFRED 11
 #define VIDEOSTUDIOIV 12
-//#define VIDEOXMLMAX 14
+#define VIDEOSCN2672 13
+#define VIDEOXMLHD44780 14
+//#define VIDEOXMLMAX 15
 
 #define VIDEOVT 0
 #define VIDEOPIXIE 1
@@ -814,9 +1236,10 @@ public:
 #define MEM_TYPE_OPERAND 3
 #define MEM_TYPE_PSEUDO_1 6
 #define MEM_TYPE_PSEUDO_2 7
-#define MEM_TYPE_UNDEFINED 8
-#define MEM_TYPE_JUMP_REV 9
-#define MEM_TYPE_TEXT 10
+#define MEM_TYPE_PSEUDO_3 8
+#define MEM_TYPE_UNDEFINED 9
+#define MEM_TYPE_JUMP_REV 10
+#define MEM_TYPE_TEXT 11
 #define MEM_TYPE_OPCODE_RSHR 170
 #define MEM_TYPE_OPCODE_RSHL 171
 #define MEM_TYPE_OPCODE_BPZ 172
@@ -930,10 +1353,22 @@ public:
     wxSize getDefaultGuiSize();
     void windowSizeChanged(wxSizeEvent& event);
     void adjustGuiSize();
+#if defined(__linux__)
+    void checkLinuxDebuggerWidth();
+#endif
     void pageSetup();
     void onClose(wxCloseEvent&event );
 
     bool checkUpdateEmma();
+    // Network only: no GUI, no modal dialog, no member writes. Safe to call
+    // from the update check thread (todo 7.9).
+    bool checkUpdateEmmaRemote(wxString& latestVersion);
+    // Hands the update check result to the GUI thread. Called from the
+    // update check thread.
+    void postUpdateCheckResult(bool hasUpdate, const wxString& latestVersion);
+    // Runs on the GUI thread via EmmaCallAfter; shows the dialog and closes
+    // the application when the user accepts the download (todo 7.9).
+    void updateCheckResultHelper();
     bool updateEmma();
     wxString downloadString(wxString url);
 
@@ -944,7 +1379,11 @@ public:
     void onReInstallData(wxCommandEvent& event);
     void removeRedundantFiles();
     void deleteDir(wxString directory);
-    void reInstall(wxString source, wxString destination, wxString pathSep, wxString doNotCopy="");
+    bool reInstall(wxString source, wxString destination, wxString pathSep, wxString doNotCopy="");
+    void checkInstallDefaultData();
+    void removeMacMetadata(wxString dirName, bool wholeTree);
+    void reportReInstallFailure();
+    wxString reInstallFailedPath_;
     void removeOldXml(wxString dir, wxString pathSep);
     void reInstallOnNotFound(wxString fileTypeString);
     void checkAndReInstallFile(wxString fileAndPath, wxString fileTypeString);
@@ -1008,17 +1447,19 @@ public:
 
     void onComputer(wxNotebookEvent& event);
     void onDebuggerChoiceBook(wxNotebookEvent& event);
+    void onMessageChoiceBook(wxNotebookEvent& event);
     void onStart(wxCommandEvent& event);
     void onStart();
     void onStop(wxCommandEvent& event);
 
     void stopComputer();
-    void killComputer(wxCommandEvent&WXUNUSED(event));
+    void killComputer();
     void enableGui(bool status);
     void configureMessage(int ioGroup, wxString text);
     wxString getGroupMessage(int ioGroup);
     void configureMessage(vector<int>* ioGroup, wxString text);
     wxString getGroupMessage(vector<int>* ioGroup);
+    wxString getGroupMessageXml(vector<int>* ioGroup);
     void message(wxString buffer);
     void messageNoReturn(wxString buffer);
     void messageInt(int value);
@@ -1044,6 +1485,9 @@ public:
     void traceTimeout(wxTimerEvent& event);
     void directAssTimeout(wxTimerEvent& event);
     void vuTimeout(wxTimerEvent& event);
+    void ct2425AutoRun();
+    void ct2425AutoRunHelper();
+    void ct2425AutoRunTimeout(wxTimerEvent& event);
     void updateMemoryTab();
     void updateAssTab();
     void updateSlotInfo();
@@ -1052,104 +1496,25 @@ public:
     void startTime();
     void showTime();
     void lapTime();
+    wxLongLong traceTime(bool reset);
     bool splashHidden() {return mode_.hide_splash_screen;};
     
     void sysColourChangeEvent(wxSysColourChangedEvent& event);
     void setSysColours();
     void setMemDumpColours();
+    void setDebugListColours();
+    void refreshSysColourDependents();
+    void refreshComboColours();
 
     void zoomEvent(double zoom, int videoNumber);
     void zoomEventVt(double zoom);
     void vuSet(wxString Item, int value);
-    void errorMessageEvent(wxErrorMsgEvent& event);
-    void errorMessage(wxString msg);
 
-    void setLocationEvent(guiEvent& event);
-    void eventSetLocation(bool state, Word saveStart, Word saveEnd, Word saveExec);
-
-    void setLocationStateEvent(guiEvent& event);
-    void eventSetLocation(bool state);
-
-    void setEnableClockEvent(guiEvent& event);
-    void eventEnableClock(bool state);
-
-    void setHwTapeStateEvent(guiEvent& event);
-    void eventHwTapeStateChange(int status);
-
-    void setSaveStartEvent(guiEvent& event);
-    void eventSaveStart(Word saveStart);
-
-    void setSaveEndEvent(guiEvent& event);
-    void eventSaveEnd(Word saveEnd);
-
-    void setSwNameEvent(guiEvent& event);
-    void eventSetSwName(wxString swName);
-    
-    void setTapeStateEvent(guiEvent& event);
-    void eventSetTapeState(int status, wxString tapeNumber);
-    
-    void setConvertStateEvent(guiEvent& event);
-    void eventSetConvertState(bool status);
-
-    void setTextValueEvent(guiEvent& event);
-    void eventSetTextValue(wxString info, wxString value);
-    
-    void setStaticTextValueEvent(guiEvent& event);
-    void eventSetStaticTextValue(wxString info, wxString value);
-    
-    void setButtonLabelEvent(guiEvent& event);
-    void eventSetButtonLabel(wxString info, wxString value);
-    
-    void setCheckBoxEvent(guiEvent& event);
-    void eventSetCheckBox(wxString info, bool state);
-
-    void showMessageEvent(guiEvent& event);
-    void eventShowMessage(Word value);
-    
-    void showTextMessageEvent(guiEvent& event);
-    void eventShowTextMessage(wxString messageText);
-    
-    void setZoomChange(guiEvent& event);
-    void eventZoomChange(double zoom, int videoNumber);
     void zoomEventFinished();
     bool isZoomEventOngoing();
     bool isZoomEventOngoingButNotFullScreen();
 
-    void setZoomVtChange(guiEvent& event);
-    void eventZoomVtChange(double zoom, int uartNumber);
     void zoomVtEventFinished();
-
-    void SetZoomEvent(guiEvent& event);
-    void eventZoom(double zoom, int videoNumber, bool isVt);
-
-    void printDefaultEvent(guiEvent& event);
-    void eventPrintDefault(Byte value);
-
-    void printParallelEvent(guiEvent& event);
-    void eventPrintParallel(Byte value);
-    void printParallelFinishedEvent(guiEvent& event);
-    void eventPrintParallelFinished();
-
-    void printThermalEvent(guiEvent& event);
-    void eventPrintThermal(Byte value, Byte Qflag);
-    void printThermalFinishedEvent(guiEvent& event);
-    void eventPrintThermalFinished();
-
-    void printSerialEvent(guiEvent& event);
-    void eventPrintSerial(Byte value);
-
-    void printSerialFinishedEvent(guiEvent& event);
-    void eventPrintSerialFinished();
-
-    void printPecomEvent(guiEvent& event);
-    void eventPrintPecom(Byte value);
-
-    void refreshVideoEvent(guiEvent& event);
-    void eventRefreshVideo(bool isVt, int uart_video_Number);
-    bool isVideoRefreshOngoing() {return videoRefreshOngoing_;};
-
-    void refreshPanelEvent(guiEvent& event);
-    void eventRefreshPanel();
 
     void ShowMessageBoxEvent(guiEvent& event);
     int eventShowMessageBox(wxString message, wxString caption, int style);
@@ -1159,6 +1524,7 @@ public:
     wxSize eventGetClientSize(bool isVt, int uart_video_Number);
 
     void SetClientSizeEvent(guiEvent& event);
+    void setClientSizeEvent(wxSize size, bool changeScreenSize, bool isVt, int uartNumber);
     void eventSetClientSize(wxSize size, bool changeScreenSize, bool isVt, int uartNumber);
     void eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool isVt, int uartNumber);
 
@@ -1175,38 +1541,12 @@ public:
 
     void showChip8Register(int variable, int value, bool chip8register12bit);
 
-    void setFandMBasicGuiEvent(guiEvent& event);
-    void eventSetFandMBasicGui();
-
-    void setVideoFullScreenEvent(guiEvent& event);
-    void eventVideoSetFullScreen(bool state, int videoNumber);
-
-    void setVtFullScreenEvent(guiEvent& event);
-    void eventVtSetFullScreen(bool state, int uartNumber);
- 
-    void setChangeNoteBookEvent(guiEvent& event);
-    void eventChangeNoteBook();
-
-    void setDisableControlsEvent(guiEvent& event);
-    void eventDisableControls();
-
-    void setUpdateTitle(guiEvent& event);
-    void eventUpdateTitle();
-
-    void setPauseStateEvent(guiEvent& event);
-    void eventPauseState();
-
-    void setUpdateLedStatus(guiEvent& event);
-    void eventUpdateLedStatus(bool status, int card, int i = 0);
-
-    void setUpdateVipIILedStatus(guiEvent& event);
-    void eventUpdateVipIILedStatus(int led, bool status);
-
     void debounceTimeout(wxTimerEvent& event);
-    void setDebounceTimer(guiEvent& event);
-    void eventDebounceTimer();
+
+    void beepTimeout(wxTimerEvent& event);
 
     void guiSizeTimeout(wxTimerEvent& event);
+    void guiSizeReapplyTimeout(wxTimerEvent& event);
  
     void guiRedrawBarTimeOut(wxTimerEvent& event);
 
@@ -1223,44 +1563,48 @@ public:
     void storeDefaultCoinArcadeKeys(int *, int *, int coin);
     
     bool emuClosing() { return emuClosing_; };
-    bool getThermalEf() {return thermalEf_;};
-    void setStatusLedUpdate(bool status) {statusLedUpdate_ =  status;};
-    void setSlotLedUpdate(bool status) {slotLedUpdate_ =  status;};
-   
+
+    // True only while the emulation objects exist. Deferred calls and one-shot
+    // timers can still be delivered after killComputer() deleted p_Computer,
+    // so every late handler tests this instead of p_Computer directly
+    // (todo 7.8).
+    bool computerAlive();
+
     UpdateCheckThread *m_pUpdateCheckThread;
     wxCriticalSection m_pUpdateCheckThreadCS;    // protects the m_pUpdateCheckThread pointer
 
-    bool downloadStatus() { return downloadOngoing_; };
-    void setDownloadStatus(bool status) {downloadOngoing_ = status;};
-
 private:
+    // Waits for the update check thread and drops a result that has not been
+    // delivered yet. Called first in ~Main(), before any teardown (todo 7.9).
+    void stopUpdateCheckThread();
+
     MyHtmlHelpController *help_;
+    wxHtmlTagsModule *codeTagModule_;
     wxString latestVersion_;
 
     bool saveOnExit_;
     bool checkForUpdate_;
     bool runPressed_;
 
-    bool thermalEf_;
-    bool statusLedUpdate_;
-
-    bool panelRefreshOngoing_;
-    bool videoRefreshOngoing_;
-
-    bool downloadOngoing_;
     bool emuClosing_;
     bool emmaClosing_;
+    bool debuggerWidthChecked_;
     int bass_;
     int treble_;
 
     wxTimer *updateCheckPointer;
+    wxTimer *ct2425AutoRunPointer;
     bool updateCheckStarted_;
+    bool updateCheckHasUpdate_;      // result of the update check thread (todo 7.9)
+    wxString updateCheckVersion_;
+    wxCriticalSection updateCheckResultCS_;   // protects the two above
     int oldGauge_;
 
     wxString message_;
     time_t startTime_;
-    time_t lapTime_;
-    time_t lapTimeStart_;
+    wxLongLong lapTime_;
+    wxLongLong lapTimeStart_;
+    wxLongLong traceTimeStart_;
     uint64_t lastNumberOfCpuCycles_;
     uint64_t lastInstructionCounter_;
     bool cpuCyclesOverflow_;
@@ -1293,13 +1637,30 @@ private:
 
 EXT Main *p_Main;
 EXT Video *p_Video[VIDEOXMLMAX];
+EXT VIS1870 *vis1870Pointer;
+EXT Tms9918 *tmsPointer;
+EXT i8275 *i8275Pointer;
+EXT MC6845 *mc6845Pointer;
+EXT HD44780 *hd44780Pointer;
+EXT Scn2672 *scn2672Pointer;
+EXT mc6847 *mc6847Pointer;
+EXT Pixie *pixiePointer;
+EXT Pixie *coinPointer;
+EXT Pixie *cdp1864Pointer;
+EXT PixieFred *fredVideoPointer;
+EXT PixieVip2K *vip2KVideoPointer;
+EXT PixieStudioIV *st4VideoPointer;
 EXT Video *p_Vt100[2];
 EXT Serial *p_Serial;
 EXT Computer *p_Computer;
+
+EXT vector<Ct2425 *> ct2425Pointer;
+EXT int numberOfCt2425_;
 
 EXT Printer *p_PrinterParallel;
 EXT Printer *p_PrinterSerial;
 EXT Printer *p_PrinterThermal;
 EXT Printer *p_Printer;
+EXT PecomNet *p_PecomNet;
 EXT wxPrintData *PrintDataPointer;
 EXT wxPageSetupDialogData *p_PageSetupData;

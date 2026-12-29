@@ -14,6 +14,7 @@ private:
     void onTimer(wxTimerEvent&event);
       
     wxTimer *timerPointer;
+    wxButton *noCloseButton_;
     
     bool vt100_;
     
@@ -23,7 +24,7 @@ private:
 class CompletedSplashScreen : public wxDialog
 {
 public:
-    CompletedSplashScreen(wxWindow *parent);
+    CompletedSplashScreen(wxWindow *parent, const wxString& message = wxString());
     ~CompletedSplashScreen();
     
 private:

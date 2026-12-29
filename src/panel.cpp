@@ -23,6 +23,9 @@
 
 #include "wx/frame.h"
 #include "wx/dir.h"
+#include "wx/graphics.h"
+#include "wx/image.h"
+#include "wx/fontenum.h"
 
 #include "main.h"
 #include "panel.h"
@@ -33,19 +36,123 @@
 #include "app_icon.xpm"
 #endif
 
+// Corner size used when stretching a rectangle button bitmap with a nine slice (hex_button_wide.png
+// is 34x30 with a rounded border of about 4 pixels plus a one pixel outer edge).
+static const int HEX_BUTTON_SLICE_INSET = 6;
+
+// Rectangle push buttons are drawn from a PNG (hex_button_wide.png / hex_button_uc1800.png). When
+// a front panel item asks for a different size, that artwork is stretched with a nine slice: the
+// four corners are copied 1:1, the edges stretch along one axis and the centre along both.
+// Nearest neighbour sampling is deliberate: the edge strips are single row/column gradients, so
+// replicating them keeps the border pixel exact instead of smearing it like wxImage::Rescale does.
+static void copyScaledRegion(wxImage& destination, const wxImage& source, int sourceX, int sourceY,
+                             int sourceWidth, int sourceHeight, int destinationX, int destinationY,
+                             int width, int height)
+{
+    if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0)
+        return;
+
+    const unsigned char *sourceData = source.GetData();
+    const unsigned char *sourceAlpha = source.HasAlpha() ? source.GetAlpha() : NULL;
+    unsigned char *destinationData = destination.GetData();
+    unsigned char *destinationAlpha = destination.HasAlpha() ? destination.GetAlpha() : NULL;
+    if (sourceData == NULL || destinationData == NULL)
+        return;
+
+    for (int y = 0; y < height; y++)
+    {
+        int sourceRow = sourceY + ((2 * y + 1) * sourceHeight) / (2 * height);
+
+        for (int x = 0; x < width; x++)
+        {
+            int sourceColumn = sourceX + ((2 * x + 1) * sourceWidth) / (2 * width);
+            int sourcePixel = (sourceRow * source.GetWidth() + sourceColumn) * 3;
+            int destinationPixel = ((destinationY + y) * destination.GetWidth() + destinationX + x) * 3;
+
+            destinationData[destinationPixel] = sourceData[sourcePixel];
+            destinationData[destinationPixel + 1] = sourceData[sourcePixel + 1];
+            destinationData[destinationPixel + 2] = sourceData[sourcePixel + 2];
+
+            if (destinationAlpha != NULL && sourceAlpha != NULL)
+                destinationAlpha[destinationPixel / 3] = sourceAlpha[sourceRow * source.GetWidth() + sourceColumn];
+        }
+    }
+}
+
+static wxImage nineSliceImage(const wxImage& source, int width, int height, int inset)
+{
+    int insetX = inset;
+    int insetY = inset;
+
+    if (insetX > (source.GetWidth() - 1) / 2)
+        insetX = (source.GetWidth() - 1) / 2;
+    if (insetY > (source.GetHeight() - 1) / 2)
+        insetY = (source.GetHeight() - 1) / 2;
+    if (insetX > (width - 1) / 2)
+        insetX = (width - 1) / 2;
+    if (insetY > (height - 1) / 2)
+        insetY = (height - 1) / 2;
+    if (insetX < 0)
+        insetX = 0;
+    if (insetY < 0)
+        insetY = 0;
+
+    wxImage result(width, height);
+    if (source.HasAlpha())
+    {
+        result.InitAlpha();
+        if (result.HasAlpha())
+        {
+            unsigned char *alpha = result.GetAlpha();
+            for (int i = 0; i < width * height; i++)
+                alpha[i] = 255;
+        }
+    }
+
+    const int sourceColumns[3] = { 0, insetX, source.GetWidth() - insetX };
+    const int sourceColumnWidths[3] = { insetX, source.GetWidth() - 2 * insetX, insetX };
+    const int resultColumns[3] = { 0, insetX, width - insetX };
+    const int resultColumnWidths[3] = { insetX, width - 2 * insetX, insetX };
+    const int sourceRows[3] = { 0, insetY, source.GetHeight() - insetY };
+    const int sourceRowHeights[3] = { insetY, source.GetHeight() - 2 * insetY, insetY };
+    const int resultRows[3] = { 0, insetY, height - insetY };
+    const int resultRowHeights[3] = { insetY, height - 2 * insetY, insetY };
+
+    for (int column = 0; column < 3; column++)
+    {
+        for (int row = 0; row < 3; row++)
+        {
+            if ((resultColumnWidths[column] > 0) && (resultRowHeights[row] > 0))
+                copyScaledRegion(result, source, sourceColumns[column], sourceRows[row],
+                                 sourceColumnWidths[column], sourceRowHeights[row],
+                                 resultColumns[column], resultRows[row],
+                                 resultColumnWidths[column], resultRowHeights[row]);
+        }
+    }
+
+    return result;
+}
+
 BEGIN_EVENT_TABLE(HexButton, wxEvtHandler )
     EVT_TIMER(wxID_ANY, HexButton::OnTimer)
 
 END_EVENT_TABLE()
 
-HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label)
+HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, wxSize requestedSize, wxString label2, wxString icon, int labelFont,
+                     int keypadSize, int keypadIconSize, wxPoint keypadLabelPos, wxPoint keypadLabel2Margin, wxPoint keypadIconMargin)
 {
     wxBitmap *upBitmap;
     wxBitmap *downBitmap;
     wxBitmap *disabledBitmap;
-    wxSize buttonSize;
+    wxSize buttonSize(30, 30);
     
     buttonType_ = type;
+    labelFont_ = labelFont;
+    keypadSize_ = keypadSize;
+    keypadIconSize_ = keypadIconSize;
+    keypadLabelPos_ = keypadLabelPos;
+    keypadLabel2Margin_ = keypadLabel2Margin;
+    keypadIconMargin_ = keypadIconMargin;
     switch (buttonType_)
     {
         case PUSH_BUTTON_RED:
@@ -112,18 +219,36 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label)
             buttonSize.y = 30;
         break;
    }
-    upBitmapPointer = new wxBitmap(buttonSize);
-    downBitmapPointer = new wxBitmap(buttonSize);
+
+    // <size> in the front panel item is authoritative for every bitmap push button; the form only
+    // selects the artwork. Stretch the artwork with a nine slice instead of leaving it at its native
+    // size, so form="rectangle" is not needed just to get a non standard size.
+    if (upBitmap->IsOk() && downBitmap->IsOk() &&
+        requestedSize.x > 0 && requestedSize.y > 0 &&
+        ((requestedSize.x != buttonSize.x) || (requestedSize.y != buttonSize.y)))
+    {
+        wxImage upImage = upBitmap->ConvertToImage();
+        wxImage downImage = downBitmap->ConvertToImage();
+
+        delete upBitmap;
+        delete downBitmap;
+
+        upBitmap = new wxBitmap(nineSliceImage(upImage, requestedSize.x, requestedSize.y, HEX_BUTTON_SLICE_INSET));
+        downBitmap = new wxBitmap(nineSliceImage(downImage, requestedSize.x, requestedSize.y, HEX_BUTTON_SLICE_INSET));
+
+        buttonSize = requestedSize;
+    }
+    buttonSize_ = buttonSize;
+
+    upBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize);
+    downBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize);
     
     wxMemoryDC memDC(*upBitmapPointer);
-    wxSize labelSize = memDC.GetTextExtent(label);
-    wxCoord xPosition = (buttonSize.x - labelSize.x)/2;
-    wxCoord yPosition = (buttonSize.y - labelSize.y)/2;
     memDC.Clear();
     memDC.DrawBitmap(*upBitmap, 0, 0);
     if (buttonType_ >= PUSH_BUTTON_RED && buttonType_ <= PUSH_BUTTON_BLUE)
         memDC.SetTextForeground(*wxWHITE);
-    memDC.DrawText(label, xPosition, yPosition);
+    drawLabel(memDC, label, label2, icon);
     memDC.SelectObject(wxNullBitmap);
     
     memDC.SelectObject(*downBitmapPointer);
@@ -131,12 +256,12 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label)
     memDC.DrawBitmap(*downBitmap, 0, 0);
     if (buttonType_ >= PUSH_BUTTON_RED && buttonType_ <= PUSH_BUTTON_BLUE)
         memDC.SetTextForeground(*wxWHITE);
-    memDC.DrawText(label, xPosition, yPosition);
+    drawLabel(memDC, label, label2, icon);
     memDC.SelectObject(wxNullBitmap);
     
     if (type == PUSH_BUTTON_PIO)
     {
-        disabledBitmapPointer = new wxBitmap(buttonSize);
+        disabledBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize);
         
         disabledBitmap = new wxBitmap (p_Main->getApplicationDir() + IMAGES_FOLDER + "/hex_button_small_disabled.png", wxBITMAP_TYPE_PNG);
         
@@ -144,7 +269,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label)
         memDC.Clear();
         memDC.DrawBitmap(*disabledBitmap, 0, 0);
         memDC.SetTextForeground(*wxLIGHT_GREY);
-        memDC.DrawText(label, xPosition, yPosition);
+        drawLabel(memDC, label, label2, icon);
         memDC.SelectObject(wxNullBitmap);
 
         delete disabledBitmap;
@@ -162,6 +287,154 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label)
     focusTimer = new wxTimer(this, wxID_ANY);
 
     dc.DrawBitmap(*upBitmapPointer, x, y);
+}
+
+static wxString mephistoPieceGlyph(const wxString& name)
+{
+#if wxUSE_UNICODE
+    // Solid (black-series) Unicode chess glyphs; colour follows the button text colour.
+    wxUint32 code = 0;
+    if (name == "pawn")        code = 0x265F;
+    else if (name == "knight") code = 0x265E;
+    else if (name == "bishop") code = 0x265D;
+    else if (name == "rook")   code = 0x265C;
+    else if (name == "queen")  code = 0x265B;
+    else if (name == "king")   code = 0x265A;
+    else return name;
+
+    wxString glyph;
+    glyph += wxUniChar(code);
+    return glyph;
+#else
+    // wx 2.8 ANSI build (W2K line): chess glyphs are not available; use a piece letter.
+    if (name == "pawn")        return "P";
+    if (name == "knight")      return "N";
+    if (name == "bishop")      return "B";
+    if (name == "rook")        return "R";
+    if (name == "queen")       return "Q";
+    if (name == "king")        return "K";
+    return name;
+#endif
+}
+
+void HexButton::drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon)
+{
+    // Platform defaults for the keypad layout, used when the XML item does not override them
+    // with the <type> attributes keypadsize / iconsize / labelpos / label2margin / iconmargin
+    // (see parseXml_FrontPanelItem; the _mac / _win / _linux attribute suffix selects a value
+    // for one platform only).
+#if defined(__WXMSW__)
+    int keypadFontSize = 12;
+    int pieceFontSize = 12;
+    int labelY = 3;
+    int iconY = 2;
+    int digitBottomMargin = 2;
+#elif defined(__linux__)
+    int keypadFontSize = 12;
+    int pieceFontSize = 12;
+    int labelY = 1;
+    int iconY = 0;
+    int digitBottomMargin = 0;
+#else
+    int keypadFontSize = 14;
+    int pieceFontSize = 20;
+    int labelY = 5;
+    int iconY = 0;
+    int digitBottomMargin = 4;
+#endif
+    int labelX = 5;
+    int digitRightMargin = 5;
+    int pieceRightMargin = 4;
+
+    // Platform / piece specific defaults (overridden by the XML attributes when present)
+#if defined(__linux__)
+    // The pawn glyph renders larger than the other pieces on Linux: 2 pt smaller, 2 px lower
+    if (icon == "pawn")
+    {
+        pieceFontSize -= 2;
+        iconY += 2;
+    }
+#elif defined(__WXMAC__)
+    // The king glyph renders smaller than the other pieces on macOS: 24 pt and 3 px higher
+    if (icon == "king")
+    {
+        pieceFontSize = 24;
+        iconY -= 3;
+    }
+#endif
+    if (keypadSize_ > 0)
+        keypadFontSize = keypadSize_;
+    if (keypadIconSize_ > 0)
+        pieceFontSize = keypadIconSize_;
+    if (keypadLabelPos_.x != -1000)
+        labelX = keypadLabelPos_.x;
+    if (keypadLabelPos_.y != -1000)
+        labelY = keypadLabelPos_.y;
+    if (keypadLabel2Margin_.x != -1000)
+        digitRightMargin = keypadLabel2Margin_.x;
+    if (keypadLabel2Margin_.y != -1000)
+        digitBottomMargin = keypadLabel2Margin_.y;
+    if (keypadIconMargin_.x != -1000)
+        pieceRightMargin = keypadIconMargin_.x;
+    if (keypadIconMargin_.y != -1000)
+        iconY = keypadIconMargin_.y;
+
+    if (label2.IsEmpty())
+    {
+        if (labelFont_ == 1)
+        {
+            wxFont font(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+            dc.SetFont(font);
+            wxSize labelSize = dc.GetTextExtent(label);
+            dc.DrawText(label, (buttonSize_.x - labelSize.x) / 2, (buttonSize_.y - labelSize.y) / 2);
+            return;
+        }
+
+        wxSize labelSize = dc.GetTextExtent(label);
+        dc.DrawText(label, (buttonSize_.x - labelSize.x) / 2, (buttonSize_.y - labelSize.y) / 2);
+        return;
+    }
+
+    // Quadrant layout: letter top-left, digit bottom-right, piece glyph top-right.
+    wxFont quadrantFont(keypadFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+    dc.SetFont(quadrantFont);
+    dc.DrawText(label, labelX, labelY);
+
+    wxSize digitSize = dc.GetTextExtent(label2);
+    dc.DrawText(label2, buttonSize_.x - digitSize.x - digitRightMargin, buttonSize_.y - digitSize.y - digitBottomMargin);
+
+    if (!icon.IsEmpty())
+    {
+        wxString glyph = mephistoPieceGlyph(icon);
+#if defined(__linux__)
+        // Draw all chess piece glyphs with one installed family that covers U+265A..U+265F:
+        // the wxGTK default font's per-character fallback can pick a different (lighter and
+        // larger) font for the pawn (U+265F) than for the other pieces.
+        static wxString pieceFaceName;
+        static bool pieceFaceNameChecked = false;
+        if (!pieceFaceNameChecked)
+        {
+            pieceFaceNameChecked = true;
+            const wxChar* candidates[] = { wxT("Noto Sans"), wxT("DejaVu Sans"), wxT("Noto Sans Symbols2"),
+                                           wxT("Noto Sans Symbols"), wxT("FreeSerif"), NULL };
+            for (int i = 0; candidates[i] != NULL; i++)
+            {
+                if (wxFontEnumerator::IsValidFacename(candidates[i]))
+                {
+                    pieceFaceName = candidates[i];
+                    break;
+                }
+            }
+        }
+        wxFont iconFont(pieceFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL,
+                        false, pieceFaceName);
+#else
+        wxFont iconFont(pieceFontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+#endif
+        dc.SetFont(iconFont);
+        wxSize iconSize = dc.GetTextExtent(glyph);
+        dc.DrawText(glyph, buttonSize_.x - iconSize.x - pieceRightMargin, iconY);
+    }
 }
 
 HexButton::~HexButton()
@@ -196,7 +469,7 @@ void HexButton::onPaint(wxDC& dc)
 bool HexButton::onMousePress(wxDC& dc, wxCoord x, wxCoord y)
 {
     focusTimer->Stop();
-    if ((x >= x_) &&(x <= (x_+30)) &&(y >= y_) &&(y <= (y_+30)))
+    if ((x >= x_) && (x < (x_ + buttonSize_.x)) && (y >= y_) && (y < (y_ + buttonSize_.y)))
     {
         state_ = BUTTON_DOWN;
         dc.DrawBitmap(*downBitmapPointer, x_, y_);
@@ -207,7 +480,7 @@ bool HexButton::onMousePress(wxDC& dc, wxCoord x, wxCoord y)
 
 bool HexButton::onMouseRelease(wxDC& WXUNUSED(dc), wxCoord x, wxCoord y)
 {
-    if ((x >= x_) &&(x <= (x_+30)) &&(y >= y_) &&(y <= (y_+30)))
+    if ((x >= x_) && (x < (x_ + buttonSize_.x)) && (y >= y_) && (y < (y_ + buttonSize_.y)))
     {
         focusTimer->Start(50, wxTIMER_ONE_SHOT);
         return true;
@@ -218,6 +491,8 @@ bool HexButton::onMouseRelease(wxDC& WXUNUSED(dc), wxCoord x, wxCoord y)
 void HexButton::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
     state_ = BUTTON_UP;
+    if (p_Computer == NULL)
+        return;
     p_Computer->releaseButtonOnScreen(this);
 }
 
@@ -246,6 +521,13 @@ void HexButton::enable(wxDC& dc, bool enabled)
     }
 }
 
+// State-only variant for the paint-handler path. onPaint() chooses the
+// enabled or disabled bitmap from enabled_.
+void HexButton::enable(bool enabled)
+{
+    enabled_ = enabled;
+}
+
 BEGIN_EVENT_TABLE(HexButtonCdp1851, wxEvtHandler )
     EVT_TIMER(wxID_ANY, HexButtonCdp1852::OnTimer)
 END_EVENT_TABLE()
@@ -259,6 +541,8 @@ HexButtonCdp1851::HexButtonCdp1851(wxDC& dc, int type, wxCoord x, wxCoord y, wxS
 void HexButtonCdp1851::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
     state_ = BUTTON_UP;
+    if (p_Computer == NULL)
+        return;
     p_Computer->releaseButtonOnScreen1851(this, buttonType_, pioNumber_);
 }
 
@@ -275,11 +559,14 @@ HexButtonCdp1852::HexButtonCdp1852(wxDC& dc, int type, wxCoord x, wxCoord y, wxS
 void HexButtonCdp1852::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
     state_ = BUTTON_UP;
+    if (p_Computer == NULL)
+        return;
     p_Computer->releaseButtonOnScreen1852(this, buttonType_, pioNumber_);
 }
 
 SwitchButton::SwitchButton(wxDC& dc, int type, wxColour bkgrClr, bool state, wxCoord x, wxCoord y, wxString label)
 {
+    (void)bkgrClr;
     wxBitmap *upBitmap;
     wxBitmap *downBitmap;
 
@@ -329,8 +616,11 @@ SwitchButton::SwitchButton(wxDC& dc, int type, wxColour bkgrClr, bool state, wxC
             disabledUpBitmapPointer = new wxBitmap (p_Main->getApplicationDir() + IMAGES_FOLDER + linuxExtension + "/swdisabledup.png", wxBITMAP_TYPE_PNG);
             disabledDownBitmapPointer = new wxBitmap (p_Main->getApplicationDir() + IMAGES_FOLDER + linuxExtension + "/swdisableddown.png", wxBITMAP_TYPE_PNG);
             
-            maskDisabledUp = new wxMask (*upBitmapPointer, maskColour);
-            maskDisabledDown = new wxMask (*downBitmapPointer, maskColour);
+            // Mask each disabled bitmap from its own artwork: the images_linux
+            // disabled PNGs are alpha-keyed (no magenta key), and the enabled
+            // bitmaps are not the disabled silhouette anyway.
+            maskDisabledUp = new wxMask (*disabledUpBitmapPointer, maskColour);
+            maskDisabledDown = new wxMask (*disabledDownBitmapPointer, maskColour);
             disabledUpBitmapPointer->SetMask(maskDisabledUp);
             disabledDownBitmapPointer->SetMask(maskDisabledDown);
         break;
@@ -462,7 +752,7 @@ SwitchButton::SwitchButton(wxDC& dc, int type, wxColour bkgrClr, bool state, wxC
 
 void SwitchButton::maskBitmap(wxString label, wxBitmap *upBitmap, wxBitmap *downBitmap)
 {
-    upBitmapPointer = new wxBitmap(buttonSize_);
+    upBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize_);
 
     wxMemoryDC memDC(*upBitmapPointer);
     wxSize labelSize = memDC.GetTextExtent(label);
@@ -474,7 +764,7 @@ void SwitchButton::maskBitmap(wxString label, wxBitmap *upBitmap, wxBitmap *down
     memDC.DrawText(label, xPosition, yPosition);
     memDC.SelectObject(wxNullBitmap);
     
-    downBitmapPointer = new wxBitmap(buttonSize_);
+    downBitmapPointer = new EMMA_BITMAP_SIZE(buttonSize_);
 
     memDC.SelectObject(*downBitmapPointer);
     memDC.Clear();
@@ -530,7 +820,7 @@ bool SwitchButton::onMousePress(wxDC& dc, wxCoord x, wxCoord y)
 {
     if ((x >= (x_+buttonStartX_)) &&(x <= (x_+buttonSize_.x)) &&(y >= (y_+buttonStartY_)) &&(y <= (y_+buttonSize_.y)))
     {
-        if (type_ >= PUSH_BUTTON)
+        if (type_ >= PUSH_SWITCH_BUTTON)
         {
             state_ = !state_;
             if (state_ == BUTTON_UP)
@@ -584,6 +874,14 @@ void SwitchButton::setState(wxDC& dc, bool state)
     }
 }
 
+// State-only variant, used on the paint-handler path (macOS and Linux): the caller asks
+// the GUI thread for a repaint and onPaint() draws the item from the current state. The
+// wxDC variant above still draws immediately, which is what Windows keeps using.
+void SwitchButton::setState(bool state)
+{
+    state_ = state;
+}
+
 void SwitchButton::enable(wxDC& dc, bool enabled)
 {
     enabled_ = enabled;
@@ -611,13 +909,20 @@ void SwitchButton::enable(wxDC& dc, bool enabled)
     }
 }
 
+// State-only variant, used on the paint-handler path. The next onPaint() draws
+// the enabled/disabled artwork from this stored state.
+void SwitchButton::enable(bool enabled)
+{
+    enabled_ = enabled;
+}
+
 RotButton::RotButton(wxDC& dc, int state, wxCoord x, wxCoord y)
 {
     wxBitmap *bitmap;
-    wxString linuxExtension = "";
+/*    wxString linuxExtension = "";
 #if defined (__linux__)
     linuxExtension = "_linux";
-#endif
+#endif*/
     
     buttonSize_.x = 60;
     buttonSize_.y = 60;
@@ -694,9 +999,7 @@ void *RunComputer::Entry()
     {
         p_Computer->cpuInstruction();
     }
-    wxCommandEvent event(KILL_COMPUTER, 809);
-    event.SetEventObject(p_Main);
-    wxPostEvent(p_Main, event);
+    p_Main->guiKillComputer();
     return NULL;
 }
 
@@ -727,9 +1030,12 @@ END_EVENT_TABLE()
 Panel::Panel(wxWindow *parent, const wxSize& size)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    backgroundColorCode_ = -1;
     updateQLed_ = false;
     updateReadyLed_ = false;
     updateStopLed_ = false;
+    updateMnLed_ = false;
+    updateNbLed_ = false;
     updatePowerLed_ = false;
     updateErrorLed_ = false;
     for (int i=0; i<MAX_DATA_TIL; i++)
@@ -754,9 +1060,12 @@ Panel::Panel(wxWindow *parent, const wxSize& size)
     {
         for (int i=0; i<8; i++)
         {
-            if (ledOutPointerDefined[output][i])
-                updateOutLed_[output][i] = false;
+            ledOutPointerDefined[output][i] = false;
+            updateOutLed_[output][i] = false;
+            bitTextStatus[output][i] = false;
         }
+        for (int i=0; i<2; i++)
+            tilOutPointerDefined[output][i] = false;
         updateTilOut_[output] = false;
     }
     for (int i=0; i<MAX_ADDRESS_TIL; i++)
@@ -774,6 +1083,7 @@ Panel::Panel(wxWindow *parent, const wxSize& size)
         segStatus[i] = 0;
         updateSeg_[i] = false;
         tilMultiPointerDefined[i] = false;
+        lcdColonPointerDefined[i] = false;
         updateMulti_[i] = false;
     }
     updateAddress_ = false;
@@ -784,6 +1094,8 @@ Panel::Panel(wxWindow *parent, const wxSize& size)
     stopLedStatus = 0;
     powerLedStatus = 0;
     errorLedStatus = 0;
+    mnLedStatus = 0;
+    nbLedStatus = 0;
     addressStatus = 0;
     dataStatus = 0;
     ms_ = 100;
@@ -792,6 +1104,16 @@ Panel::Panel(wxWindow *parent, const wxSize& size)
 
     functionKeyReleaseTwo_ = false;
     xmlButtonDefined_ = false;
+
+    // PIO push buttons are platform specific: the text_* wxButtons are created on
+    // Windows/Linux and the osx_* HexButtons on macOS, never both. Start all six at NULL
+    // so an unguarded use is a predictable null instead of an indeterminate value.
+    text_stbButtonPointer = NULL;
+    text_ardyButtonPointer = NULL;
+    text_brdyButtonPointer = NULL;
+    osx_stbButtonPointer = NULL;
+    osx_ardyButtonPointer = NULL;
+    osx_brdyButtonPointer = NULL;
 }
 
 Panel::~Panel()
@@ -847,6 +1169,7 @@ Panel::~Panel()
             break;
 
             case PUSH_BUTTON:
+            case PUSH_SWITCH_BUTTON:
             case PUSH_BUTTON_SMALL:
             case PUSH_BUTTON_RECTANGLE:
             case PUSH_BUTTON_RECTANGLE_SMALL:
@@ -857,6 +1180,10 @@ Panel::~Panel()
 //#endif
             break;
 
+            case PUSH_BUTTON_FLEX:
+                 delete button->windowsButton;
+            break;
+                
             case PUSH_BUTTON_RED:
             case PUSH_BUTTON_ORANGE:
             case PUSH_BUTTON_YELLOW:
@@ -892,6 +1219,12 @@ Panel::~Panel()
                     case LED_FUNC_Q:
                         delete qLedPointer;
                     break;
+                    case LED_FUNC_MN:
+                        delete mnLedPointer;
+                    break;
+                    case LED_FUNC_NB:
+                        delete nbLedPointer;
+                    break;
                     case LED_FUNC_NIBBLE:
                         delete nibbleLedPointer[button->value];
                     break;
@@ -905,7 +1238,10 @@ Panel::~Panel()
                     break;
                     case LED_FUNC_BIT_OUT:
                         if (ledOutPointerDefined[button->output.portNumber[0]][button->value])
+                        {
                             delete ledOutPointer[button->output.portNumber[0]][button->value];
+                            ledOutPointerDefined[button->output.portNumber[0]][button->value] = false;
+                        }
                     break;
                     case LED_FUNC_ADDRESS:
                         delete ledPointer[button->value+8];
@@ -919,6 +1255,7 @@ Panel::~Panel()
             case TIL_311:
             case TIL_313:
             case TIL_313_ITALIC:
+            case TIL_MAN2815:
                 switch (button->function)
                 {
                     case TIL_DATA:
@@ -938,23 +1275,44 @@ Panel::~Panel()
                     break;
                 }
             break;
-                
+
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                    delete multiPointer[button->value];
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                    delete lcdColonPointer[button->value];
+            break;
+
+            case LCD_CD4056:
+                delete tilOutPointer[button->tilOutput.portNumber[0]][button->value];
+            break;
+
             case PANEL_PNG:
                 delete button->bitmapPointer;
+            break;
+
+            case PANEL_RECTANGLE:
+            case PANEL_LINE:
             break;
         }
     }
 }
 
-void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber)
+void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber, int backgroundColorCode)
 {    
     picInterruptNumber_ = picInterruptNumber;
+    backgroundColorCode_ = backgroundColorCode;
 
     readyLedPointerDefined = false;
     stopLedPointerDefined = false;
     powerLedPointerDefined = false;
     errorLedPointerDefined = false;
     qLedPointerDefined = false;
+    mnLedPointerDefined = false;
+    nbLedPointerDefined = false;
     for (int i=0; i<MAX_DATA_TIL; i++)
     {
         tilDataPointerDefined[i] = false;
@@ -992,6 +1350,7 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
     clearRunButtonDefined = false;
     clearResetButtonDefined = false;
     inButtonDefined = false;
+    amButtonDefined = false;
     spinCtrlAdiDefined = false;
     spinCtrlAdiVoltDefined = false;
     spinCtrlAdsDefined = false;
@@ -1015,7 +1374,12 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                 p_Computer->setOutType(button->output.portNumber[0], BITLED_OUT, 0);
             break;
 
+            case LCD_TEXT_FUNC_BIT_OUT:
+                p_Computer->setOutType(button->output.portNumber[0], BITTEXT_OUT, 0);
+            break;
+
             case TIL_FUNC_OUT:
+            case LCD_FUNC_OUT:
                 p_Computer->setOutType(button->tilOutput.portNumber[0], TIL_OUT, 0);
             break;
 
@@ -1063,6 +1427,12 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                         waitButtonDefined = true;
                     break;
 
+                    case BUTTON_FUNC_STOP_SYS00:
+                        p_Computer->setWaitButtonState(1);
+                        waitButton = button;
+                        waitButtonDefined = true;
+                    break;
+
                     case BUTTON_FUNC_CLEAR:
                         clearButton = button;
                         clearButtonDefined = true;
@@ -1085,6 +1455,11 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                         inButtonDefined = true;
                     break;
 
+                    case BUTTON_FUNC_AM:
+                        amButton = button;
+                        amButtonDefined = true;
+                    break;
+
                     case BUTTON_FUNC_THUMB_PLUS:
                     case BUTTON_FUNC_THUMB_MINUS:
                         p_Computer->setThumbSwitch(0);
@@ -1102,22 +1477,22 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
 
             case ADI_SPINCTRL:
                 spinCtrlAdiDefined = false;
-                spinCtrlAdi = new wxSpinCtrl(this, 0x70, wxEmptyString, button->position, wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
+                spinCtrlAdi = new wxSpinCtrl(this, 0x70, wxEmptyString, button->position, (button->size.x > 0 && button->size.y > 0) ? button->size : wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
             break;
 
             case ADI_VOLT_SPINCTRL:
                 spinCtrlAdiVoltDefined = false;
-                spinCtrlAdiVolt = new wxSpinCtrl(this, 0x71, wxEmptyString, button->position, wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
+                spinCtrlAdiVolt = new wxSpinCtrl(this, 0x71, wxEmptyString, button->position, (button->size.x > 0 && button->size.y > 0) ? button->size : wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
             break;
 
             case ADS_SPINCTRL:
                 spinCtrlAdsDefined = false;
-                spinCtrlAds = new wxSpinCtrl(this, 0x72, wxEmptyString, button->position, wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
+                spinCtrlAds = new wxSpinCtrl(this, 0x72, wxEmptyString, button->position, (button->size.x > 0 && button->size.y > 0) ? button->size : wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
             break;
 
             case ADS_VOLT_SPINCTRL:
                 spinCtrlAdsVoltDefined = false;
-                spinCtrlAdsVolt = new wxSpinCtrl(this, 0x73, wxEmptyString, button->position, wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
+                spinCtrlAdsVolt = new wxSpinCtrl(this, 0x73, wxEmptyString, button->position, (button->size.x > 0 && button->size.y > 0) ? button->size : wxDefaultSize, wxSP_ARROW_KEYS, button->rangeLow, button->rangeHigh);
             break;
                 
             case CPU_SLIDER:
@@ -1126,14 +1501,24 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             break;
                 
             case PUSH_BUTTON:
+            case PUSH_SWITCH_BUTTON:
             case PUSH_BUTTON_SMALL:
             case PUSH_BUTTON_RECTANGLE:
             case PUSH_BUTTON_RECTANGLE_SMALL:
 //#if defined (__WXMAC__)
-                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label);
+                if (button->function == BUTTON_FUNC_COIN)
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, p_Main->getCoinLogText( button->value), button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
+                else
+                    button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
 //#else
 //                button->windowsButton = new wxButton(this, button->value, button->label, button->position, button->size, 0, wxDefaultValidator, "");
 //#endif
+            break;
+
+            case PUSH_BUTTON_FLEX:
+                button->windowsButton = new wxButton(this, button->value, button->label, button->position, button->size, wxBU_LEFT, wxDefaultValidator, "");
             break;
 
             case PUSH_BUTTON_RED:
@@ -1141,6 +1526,10 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
             case PUSH_BUTTON_YELLOW:
             case PUSH_BUTTON_GREEN:
             case PUSH_BUTTON_BLUE:
+                button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label, button->size, button->label2, button->icon, button->buttonFont,
+                        button->keypadSize, button->keypadIconSize, button->keypadLabelPos, button->keypadLabel2Margin, button->keypadIconMargin);
+            break;
+
             case PUSH_BUTTON_PIO:
                 button->hexButton = new HexButton(dc, button->type, button->position.x, button->position.y, button->label);
             break;
@@ -1175,6 +1564,14 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                     case LED_FUNC_Q:
                         qLedPointer = new Led(dc, button->position.x, button->position.y, button->type, button->reversePol);
                         qLedPointerDefined = true;
+                    break;
+                    case LED_FUNC_MN:
+                        mnLedPointer = new Led(dc, button->position.x, button->position.y, button->type, button->reversePol);
+                        mnLedPointerDefined = true;
+                    break;
+                    case LED_FUNC_NB:
+                        nbLedPointer = new Led(dc, button->position.x, button->position.y, button->type, button->reversePol);
+                        nbLedPointerDefined = true;
                     break;
                     case LED_FUNC_NIBBLE:
                         if (button->value >= 2)
@@ -1283,6 +1680,13 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                 }
             break;
 
+            case LCD_CD4056:
+                tilOutPointer[button->tilOutput.portNumber[0]][button->value] = new Til313("cd4056");
+                tilOutPointer[button->tilOutput.portNumber[0]][button->value]->init(dc, button->position.x, button->position.y);
+                tilOutPointerDefined[button->tilOutput.portNumber[0]][button->value] = true;
+                updateTilOut_[button->tilOutput.portNumber[0]] = true;
+            break;
+            
             case TIL_313_ITALIC:
                 switch (button->function)
                 {
@@ -1317,11 +1721,45 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
                 }
             break;
 
+            case TIL_MAN2815:
+                if (button->function == TIL_MULTI)
+                {
+                    multiPointer[button->value] = new TilMan2815();
+                    multiPointer[button->value]->init(dc, button->position.x, button->position.y);
+                    tilMultiPointerDefined[button->value] = true;
+                    updateMulti_[button->value] = true;
+                }
+            break;
+
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                {
+                    multiPointer[button->value] = new TilLcd();
+                    multiPointer[button->value]->init(dc, button->position.x, button->position.y);
+                    tilMultiPointerDefined[button->value] = true;
+                    updateMulti_[button->value] = true;
+                }
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                {
+                    lcdColonPointer[button->value] = new TilLcdColon();
+                    lcdColonPointer[button->value]->init(dc, button->position.x, button->position.y);
+                    lcdColonPointerDefined[button->value] = true;
+                    updateMulti_[button->value] = true;
+                }
+            break;
+
             case PANEL_PNG:
                 if (button->useImageDir)
                     button->bitmapPointer = new wxBitmap(p_Main->getApplicationDir() + IMAGES_FOLDER + p_Main->getPathSep() + button->fileName, wxBITMAP_TYPE_PNG);
                 else
                     button->bitmapPointer = new wxBitmap(button->dirName + button->fileName, wxBITMAP_TYPE_PNG);
+            break;
+
+            case PANEL_RECTANGLE:
+            case PANEL_LINE:
             break;
         }
     }
@@ -1357,13 +1795,9 @@ void Panel::connectKeyEvent(wxWindow* pclComponent)
                           (wxObject*) NULL,
                           this);
 
-    wxWindowListNode* pclNode = pclComponent->GetChildren().GetFirst();
-    while(pclNode)
+    for (wxWindowList::compatibility_iterator node = pclComponent->GetChildren().GetFirst(); node; node = node->GetNext())
     {
-      wxWindow* pclChild = pclNode->GetData();
-      this->connectKeyEvent(pclChild);
-     
-      pclNode = pclNode->GetNext();
+      this->connectKeyEvent((wxWindow*)node->GetData());
     }
   }
 }
@@ -1373,15 +1807,63 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
     wxPaintDC dc(this);
 
 #if defined(__WXMAC__)
-    rePaintLeds(dc);
+    // The panel's bitmaps are 1x while the paint DC is 2x on a Retina display, and every
+    // wxDC on macOS is a wxGCDC, so DrawBitmap/Blit go through wxGraphicsContext which
+    // interpolates the 2x upscale - the panel looks soft/blurred. Disable interpolation
+    // so the upscale is a crisp nearest-neighbour one.
+    if (wxGraphicsContext* gc = dc.GetGraphicsContext())
+        gc->SetInterpolationQuality(wxINTERPOLATION_NONE);
 #endif
 
-    dc.SetPen(p_Main->getGuiTextColour(GUI_COL_WHITE));
-    dc.SetBrush(p_Main->getGuiTextColour(GUI_COL_WHITE));
+    // On the paint-handler path (macOS and Linux) the LED/segment setters only mark an item
+    // dirty and ask for a refresh. Bring those items up to date here, on the GUI thread,
+    // before the panel is painted from the item states below. Windows draws in the setter.
+    if (videoPaintFromPaintHandler_)
+        rePaintLeds(dc);
+
+#if defined(__WXMAC__)
+    // rePaintLeds() blits the dirty LED/TIL bitmaps. On macOS our wxGCDC DoStretchBlit
+    // patch (dcgraph.cpp) forces ANTIALIAS_NONE for the blit but only restores it in the
+    // XOR branch, so it leaks. The panel's labels are drawn below, after rePaintLeds, so
+    // on frames where an item was dirty the labels were aliased and on others they were
+    // antialiased - visible as the labels flickering at the LED update rate. Restore the
+    // normal antialiasing now that the blits are done (interpolation stays NONE so the
+    // 1x bitmaps keep their crisp nearest-neighbour upscale).
+    if (wxGraphicsContext* gc = dc.GetGraphicsContext())
+        gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
+#endif
+
+//    wxColour panelBg = p_Main->isDarkMode() ? p_Main->getGuiBackGround() : p_Main->getGuiTextColour(GUI_COL_WHITE);
+    // Fixed colour from XML <background color="white_fixed"/>, otherwise follow the light/dark mode selector
+    wxColour panelBg = (backgroundColorCode_ != -1) ? p_Main->getGuiTextColour(backgroundColorCode_)
+                                                    : (p_Main->isDarkMode() ? *wxBLACK : *wxWHITE);
+    dc.SetPen(panelBg);
+    dc.SetBrush(panelBg);
     dc.DrawRectangle(0, 0, panelSize_.x, panelSize_.y);
 
     for (std::vector<GuiItemConfiguration>::iterator button = guiItemConfiguration.begin (); button != guiItemConfiguration.end (); ++button)
     {
+        wxFont defaultFont;
+        if (button->fontStyle == 1)
+        {
+            int scriptSize = button->textSize;
+#if defined(__linux__)
+            // Linux maps wxFONTFAMILY_SCRIPT to a wider cursive face (Z003 / URW Chancery) than
+            // macOS Apple Chancery: the Mephisto Junior script label overflows the 232 px panel.
+            // Shrink script labels that would not fit the remaining panel width on Linux only.
+            if (button->type == PANEL_TEXT && button->position.x < panelSize_.x)
+            {
+                dc.SetFont(wxFont(scriptSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL));
+                int available = panelSize_.x - button->position.x;
+                int textWidth = dc.GetTextExtent(button->label).x;
+                if (textWidth > available && textWidth > 0)
+                    scriptSize = (scriptSize * available * 98) / (textWidth * 100);
+            }
+#endif
+            defaultFont = wxFont(scriptSize, wxFONTFAMILY_SCRIPT, wxFONTSTYLE_ITALIC, wxFONTWEIGHT_NORMAL);
+        }
+        else
+            defaultFont = wxFont(button->textSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
         switch (button->type)
         {
             case PUSH_BUTTON_ROUND_RED:
@@ -1411,6 +1893,7 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
             break;
 
             case PUSH_BUTTON:
+            case PUSH_SWITCH_BUTTON:
             case PUSH_BUTTON_SMALL:
             case PUSH_BUTTON_RECTANGLE:
             case PUSH_BUTTON_RECTANGLE_SMALL:
@@ -1454,6 +1937,13 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                     case LED_FUNC_Q:
                         qLedPointer->onPaint(dc);
                     break;
+                    case LED_FUNC_MN:
+                        mnLedPointer->onPaint(dc);
+                    break;
+                    case LED_FUNC_NB:
+                        nbLedPointer->onPaint(dc);
+                    break;
+                    break;
                     case LED_FUNC_NIBBLE:
                         nibbleLedPointer[button->value]->onPaint(dc);
                     break;
@@ -1477,17 +1967,100 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                 }
             break;
 
+            case PANEL_BIT_TEXT:
+                dc.SetFont(defaultFont);
+                if (bitTextStatus[button->output.portNumber[0]][button->value])
+                {
+                    if (button->systemColor2 == -1)
+                        dc.SetTextForeground(button->color2);
+                    else
+                        dc.SetTextForeground(p_Main->getGuiTextColour(button->systemColor2));
+                    dc.DrawText(button->label2, button->position.x, button->position.y);
+                }
+                else
+                {
+                    if (button->systemColor1 == -1)
+                        dc.SetTextForeground(button->color1);
+                    else
+                        dc.SetTextForeground(p_Main->getGuiTextColour(button->systemColor1));
+                    dc.DrawText(button->label, button->position.x, button->position.y);
+                }
+            break;
+
             case PANEL_PNG:
                 dc.DrawBitmap(*button->bitmapPointer, button->position.x, button->position.y);
             break;
 
+            case PANEL_RECTANGLE:
+                dc.SetPen(wxPen(button->color1));
+                dc.SetBrush(wxBrush(button->color1));
+                dc.DrawRectangle(button->position.x, button->position.y, button->size.x, button->size.y);
+            break;
+
+            case PANEL_LINE:
+            {
+                // Rounded orthogonal leader: straight down from the label, across at
+                // lineRun, then down at the DP. Two quarter-circle corners of lineRadius.
+                int x1 = button->position.x, y1 = button->position.y;
+                int x2 = button->size.x, y2 = button->size.y;
+                int yr = button->lineRun;
+                if (yr == 0)
+                    yr = (y1 + y2) / 2;
+                int r = (button->lineRadius > 0) ? button->lineRadius : 2;
+                int dirX  = (x2 >= x1) ? 1 : -1;
+                int dirY1 = (yr >= y1) ? 1 : -1;
+                int dirY2 = (y2 >= yr) ? 1 : -1;
+                int lenY1 = (yr > y1) ? (yr - y1) : (y1 - yr);
+                int lenX  = (x2 > x1) ? (x2 - x1) : (x1 - x2);
+                int lenY2 = (y2 > yr) ? (y2 - yr) : (yr - y2);
+                if (r > lenY1) r = lenY1;
+                if (r > lenY2) r = lenY2;
+                if (r > lenX / 2) r = lenX / 2;
+
+                wxPoint pts[24];
+                int n = 0;
+                pts[n++] = wxPoint(x1, y1);
+                int ay = yr - dirY1 * r;
+                pts[n++] = wxPoint(x1, ay);
+                if (r > 0)
+                {
+                    int bx = x1 + dirX * r;
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        double t = (double)i / 6.0, mt = 1.0 - t;
+                        pts[n++] = wxPoint((int)(mt * mt * x1 + 2 * mt * t * x1 + t * t * bx + 0.5),
+                                           (int)(mt * mt * ay + 2 * mt * t * yr + t * t * yr + 0.5));
+                    }
+                }
+                int cx = x2 - dirX * r;
+                pts[n++] = wxPoint(cx, yr);
+                if (r > 0)
+                {
+                    int dy = yr + dirY2 * r;
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        double t = (double)i / 6.0, mt = 1.0 - t;
+                        pts[n++] = wxPoint((int)(mt * mt * cx + 2 * mt * t * x2 + t * t * x2 + 0.5),
+                                           (int)(mt * mt * yr + 2 * mt * t * yr + t * t * dy + 0.5));
+                    }
+                }
+                pts[n++] = wxPoint(x2, y2);
+                wxColour lineColour = (button->systemColor1 == -1) ? button->color1
+                                                                   : p_Main->getGuiTextColour(button->systemColor1);
+                dc.SetPen(wxPen(lineColour, button->lineWidth > 0 ? button->lineWidth : 1));
+                dc.DrawLines(n, pts);
+            }
+            break;
+
             case PANEL_TEXT:
             case THUMB_TEXT:
-                dc.SetTextForeground(p_Main->getGuiTextColour(button->color));
-                wxFont defaultFont(button->textSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
+                if (button->systemColor1 == -1)
+                    dc.SetTextForeground(button->color1);
+                else
+                    dc.SetTextForeground(p_Main->getGuiTextColour(button->systemColor1));
                 dc.SetFont(defaultFont);
                 if (button->type == PANEL_TEXT)
-                    dc.DrawText(button->label, button->position.x, button->position.y);
+                    dc.DrawText(button->label, button->position.x, button->position.y + button->textOffsetY);
                 else
                 {
                     wxString value ="0";
@@ -1505,6 +2078,7 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
             case TIL_311:
             case TIL_313:
             case TIL_313_ITALIC:
+            case TIL_MAN2815:
                 switch (button->function)
                 {
                     case TIL_DATA:
@@ -1523,6 +2097,20 @@ void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
                         multiPointer[button->value]->onPaint(dc);
                     break;
                 }
+            break;
+
+            case TIL_LCD:
+                if (button->function == TIL_MULTI)
+                    multiPointer[button->value]->onPaint(dc);
+            break;
+
+            case TIL_LCD_DOT:
+                if (button->function == TIL_MULTI)
+                    lcdColonPointer[button->value]->onPaint(dc);
+            break;
+                
+            case LCD_CD4056:
+                tilOutPointer[button->tilOutput.portNumber[0]][button->value]->onPaint(dc);
             break;
         }
     }
@@ -1656,6 +2244,7 @@ void Panel::onMousePress(wxMouseEvent&event)
             break;
                 
             case PUSH_BUTTON:
+            case PUSH_SWITCH_BUTTON:
             case PUSH_BUTTON_SMALL:
             case PUSH_BUTTON_RECTANGLE:
             case PUSH_BUTTON_RECTANGLE_SMALL:
@@ -1717,6 +2306,7 @@ void Panel::onMouseRelease(wxMouseEvent&event)
             break;
 
             case PUSH_BUTTON:
+            case PUSH_SWITCH_BUTTON:
             case PUSH_BUTTON_SMALL:
             case PUSH_BUTTON_RECTANGLE:
             case PUSH_BUTTON_RECTANGLE_SMALL:
@@ -1737,6 +2327,11 @@ void Panel::onMouseRelease(wxMouseEvent&event)
             break;
         }
     }
+
+    // blitting the new state only draws where the new artwork is opaque, and a switch
+    // artwork has transparent areas that move between states (the knob, the white top),
+    // so the pixels it vacated are left behind. Repaint from the item states to erase them.
+    Refresh();
 }
 
 void Panel::onMouseRightRelease(wxMouseEvent&event)
@@ -1784,9 +2379,22 @@ void Panel::executeMousePressFunction(std::vector<GuiItemConfiguration>::iterato
             p_Computer->requestInterrupt(INTERRUPT_TYPE_INPUT, true, picInterruptNumber_);
         break;
 
+        case BUTTON_FUNC_COIN:
+            p_Computer->insertCoin(button->value);
+            
+        break;
+
+        case BUTTON_FUNC_CT2425:
+            p_Computer->answerCall();
+        break;
+
         case BUTTON_FUNC_HEX:
             p_Computer->charEvent(button->value);
             p_Computer->onNumberKeyDown(button->value);
+        break;
+
+        case BUTTON_FUNC_AM:
+            p_Computer->onAmButtonPress();
         break;
 
         case BUTTON_FUNC_EF:
@@ -1849,6 +2457,10 @@ void Panel::executeMouseReleaseFunction(std::vector<GuiItemConfiguration>::itera
             p_Computer->onNumberKeyUp();
         break;
 
+        case BUTTON_FUNC_AM:
+            p_Computer->onAmButtonRelease();
+        break;
+
         case BUTTON_FUNC_EF:
             if (button->rangeLow != -1)
             {
@@ -1860,7 +2472,7 @@ void Panel::executeMouseReleaseFunction(std::vector<GuiItemConfiguration>::itera
         break;
 
         case BUTTON_FUNC_RUN:
-            if (button->type >= PUSH_BUTTON)
+            if (button->type >= PUSH_SWITCH_BUTTON)
                 p_Computer->onRunButtonRelease();
             else
                 p_Computer->onRunButtonPress(false);
@@ -1888,6 +2500,10 @@ void Panel::executeMouseLeftFunction(std::vector<GuiItemConfiguration>::iterator
             p_Computer->onLoadButton(button->type >= PUSH_BUTTON);
         break;
 
+        case BUTTON_FUNC_LOAD_SYS00:
+            p_Computer->onLoadSys00Button();
+        break;
+
         case BUTTON_FUNC_READ:
             p_Computer->onReadButton();
         break;
@@ -1912,6 +2528,10 @@ void Panel::executeMouseLeftFunction(std::vector<GuiItemConfiguration>::iterator
             p_Computer->onWaitButton();
         break;
 
+        case BUTTON_FUNC_STOP_SYS00:
+            p_Computer->setWaitButtonState(0);
+        break;
+
         case BUTTON_FUNC_RESET:
             p_Computer->onResetButton();
         break;
@@ -1926,6 +2546,73 @@ void Panel::executeMouseLeftFunction(std::vector<GuiItemConfiguration>::iterator
 
         case BUTTON_FUNC_CLEAR_RUN:
             p_Computer->onClearSwitch();
+        break;
+
+        case BUTTON_FUNC_CLEAR_SYS00:
+            p_Computer->onClearSys00Button();
+        break;
+
+        case BUTTON_FUNC_ST_SYS00:
+            p_Computer->onStSys00Button();
+        break;
+
+        case BUTTON_FUNC_RS_SYS00:
+            p_Computer->onRsSys00Button();
+        break;
+
+        // System 00 manual test/programming panel (MN, R-Select, Bus-Select,
+        // 0-7 switches, R1/R0 byte select, and the WIN/WP/WR/WM write push
+        // buttons). All write handlers are gated behind MN in Computer.
+        case BUTTON_FUNC_MN:
+            p_Computer->onMnButton();
+        break;
+
+        case BUTTON_FUNC_REG_SEL:
+            p_Computer->onRegSelButton(button->value & 0x3);
+        break;
+
+        case BUTTON_FUNC_BUS_SEL:
+            p_Computer->onBusSelButton(button->value & 0x7);
+        break;
+
+        case BUTTON_FUNC_BIT_SYS00:
+            p_Computer->onSys00BitSwitch(button->value & 0x7);
+        break;
+
+        case BUTTON_FUNC_R1_SYS00:
+            p_Computer->onSys00R1Button();
+        break;
+
+        case BUTTON_FUNC_R0_SYS00:
+            p_Computer->onSys00R0Button();
+        break;
+
+        case BUTTON_FUNC_WIN_SYS00:
+            p_Computer->onWinSys00Button();
+        break;
+
+        case BUTTON_FUNC_WP_SYS00:
+            p_Computer->onWpSys00Button();
+        break;
+
+        case BUTTON_FUNC_WR_SYS00:
+            p_Computer->onWrSys00Button();
+        break;
+
+        case BUTTON_FUNC_WM_SYS00:
+            p_Computer->onWmSys00Button();
+        break;
+
+        case BUTTON_FUNC_RPT_SYS00:
+            p_Computer->onRptSys00Button();
+        break;
+
+        case BUTTON_FUNC_CM_SYS00:
+            p_Computer->onCmSys00Button();
+        break;
+
+        case BUTTON_FUNC_PX_SYS00:
+            p_Computer->onPxSys00Button();
         break;
 
         case BUTTON_FUNC_STEP:
@@ -2008,12 +2695,16 @@ void Panel::executeMouseRightReleaseFunction(std::vector<GuiItemConfiguration>::
 
 void Panel::ledTimeout()
 {
-#if defined(__WXMAC__)
-    p_Main->eventRefreshPanel();
-#else
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshPanel();
+    else
+        CallAfter(&Panel::ledTimeoutGui);
+}
+
+void Panel::ledTimeoutGui()
+{
     wxClientDC dc(this);
     rePaintLeds(dc);
-#endif
 }
 
 void Panel::rePaintLeds(wxDC& dc)
@@ -2023,6 +2714,8 @@ void Panel::rePaintLeds(wxDC& dc)
     updatePowerLed(dc);
     updateErrorLed(dc);
     updateQLed(dc);
+    updateMnLed(dc);
+    updateNbLed(dc);
     for (int i=0; i<2; i++)
     {
         if (nibbleLedPointerDefined[i])
@@ -2064,6 +2757,79 @@ void Panel::setLedMs(long ms)
     ms_ = ms;
 }
 
+// Immediate repaint of one item, called by the setters when ms_ == 0. On the paint-handler
+// path the GUI thread repaints the panel; otherwise the item is drawn on a client DC here.
+void Panel::refreshItem(void (Panel::*update)(wxDC&))
+{
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshPanel();
+    else
+    {
+        wxClientDC dc(this);
+        (this->*update)(dc);
+    }
+}
+
+void Panel::refreshItem(void (Panel::*update)(wxDC&, int), int i)
+{
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshPanel();
+    else
+    {
+        wxClientDC dc(this);
+        (this->*update)(dc, i);
+    }
+}
+
+void Panel::refreshItem(void (Panel::*update)(wxDC&, int, int), int output, int i)
+{
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshPanel();
+    else
+    {
+        wxClientDC dc(this);
+        (this->*update)(dc, output, i);
+    }
+}
+
+// Front-panel switch state, same split as refreshItem(): when painting is deferred, only
+// the state changes and the GUI thread repaints the panel from the item states; otherwise
+// the switch is blitted here on the calling thread as before.
+void Panel::refreshSwitchItem(SwitchButton* button, bool state)
+{
+    if (button == NULL)
+        return;
+
+    if (videoPaintFromPaintHandler_)
+    {
+        button->setState(state);
+        p_Main->guiRefreshPanel();
+    }
+    else
+    {
+        wxClientDC dc(this);
+        button->setState(dc, state);
+    }
+}
+
+// Switch enable state, with the same paint-handler split as refreshSwitchItem().
+void Panel::refreshSwitchEnableItem(SwitchButton* button, bool enabled)
+{
+    if (button == NULL)
+        return;
+
+    if (videoPaintFromPaintHandler_)
+    {
+        button->enable(enabled);
+        p_Main->guiRefreshPanel();
+    }
+    else
+    {
+        wxClientDC dc(this);
+        button->enable(dc, enabled);
+    }
+}
+
 void Panel::updateReadyLed(wxDC& dc)
 {
     if (updateReadyLed_)
@@ -2083,14 +2849,7 @@ void Panel::setReadyLed(int status)
         readyLedStatus = status;
         updateReadyLed_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateReadyLed(dc);
-#endif
-        }
+            refreshItem(&Panel::updateReadyLed);
     }
 }
 
@@ -2098,20 +2857,13 @@ void Panel::setStopLed(int status)
 {
     if (!stopLedPointerDefined)
         return;
-    
+
     if (stopLedStatus != status)
     {
         stopLedStatus = status;
         updateStopLed_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateStopLed(dc);
-#endif
-        }
+            refreshItem(&Panel::updateStopLed);
     }
 }
 
@@ -2121,6 +2873,52 @@ void Panel::updateStopLed(wxDC& dc)
     {
         stopLedPointer->setStatus(dc, stopLedStatus);
         updateStopLed_ = false;
+    }
+}
+
+void Panel::setMnLed(int status)
+{
+    if (!mnLedPointerDefined)
+        return;
+
+    if (mnLedStatus != status)
+    {
+        mnLedStatus = status;
+        updateMnLed_ = true;
+        if (ms_ == 0)
+            refreshItem(&Panel::updateMnLed);
+    }
+}
+
+void Panel::updateMnLed(wxDC& dc)
+{
+    if (updateMnLed_)
+    {
+        mnLedPointer->setStatus(dc, mnLedStatus);
+        updateMnLed_ = false;
+    }
+}
+
+void Panel::setNbLed(int status)
+{
+    if (!nbLedPointerDefined)
+        return;
+
+    if (nbLedStatus != status)
+    {
+        nbLedStatus = status;
+        updateNbLed_ = true;
+        if (ms_ == 0)
+            refreshItem(&Panel::updateNbLed);
+    }
+}
+
+void Panel::updateNbLed(wxDC& dc)
+{
+    if (updateNbLed_)
+    {
+        nbLedPointer->setStatus(dc, nbLedStatus);
+        updateNbLed_ = false;
     }
 }
 
@@ -2134,14 +2932,7 @@ void Panel::setPowerLed(int status)
         powerLedStatus = status;
         updatePowerLed_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updatePowerLed(dc);
-#endif
-        }
+            refreshItem(&Panel::updatePowerLed);
     }
 }
 
@@ -2164,14 +2955,7 @@ void Panel::setErrorLed(int status)
         errorLedStatus = status;
         updateErrorLed_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateErrorLed(dc);
-#endif
-        }
+            refreshItem(&Panel::updateErrorLed);
     }
 }
 
@@ -2194,14 +2978,7 @@ void Panel::setQLed(int status)
         qLedStatus = status;
         updateQLed_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateQLed(dc);
-#endif
-        }
+            refreshItem(&Panel::updateQLed);
     }
 }
 
@@ -2224,14 +3001,7 @@ void Panel::setLed(int i, int status)
         ledStatus[i] = status;
         updateLed_[i] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateLed(dc, i);
-#endif
-        }
+            refreshItem(&Panel::updateLed, i);
     }
 }
 
@@ -2255,26 +3025,35 @@ void Panel::setOutLeds(int output, Byte value)
     Byte status;
     for (int led=0; led<8; led++)
     {
+        status = value & 1;
+        value = value >> 1;
         if (ledOutPointerDefined[output][led])
         {
-            status = value & 1;
-            value = value >> 1;
             if (ledOutStatus[output][led] != status)
             {
                 ledOutStatus[output][led] = status;
                 updateOutLed_[output][led] = true;
                 if (ms_ == 0)
-                {
-#if defined(__WXMAC__)
-                    p_Main->eventRefreshPanel();
-#else
-                    wxClientDC dc(this);
-                    updateOutLed(dc, output, led);
-#endif
-                }
+                    refreshItem(&Panel::updateOutLed, output, led);
             }
         }
     }
+}
+
+void Panel::setOutText(int output, Byte value)
+{
+    bool refreshPanel = false;
+    for (int textBit=0; textBit<8; textBit++)
+    {
+        if (bitTextStatus[output][textBit] != (value & 1))
+        {
+            bitTextStatus[output][textBit] = value & 1;
+            refreshPanel = true;
+        }
+        value = value >> 1;
+    }
+    if (refreshPanel)
+        this->Refresh();
 }
 
 void Panel::updateOutLed(wxDC& dc, int output, int i)
@@ -2302,14 +3081,7 @@ void Panel::setNibbleLed(int i, int status)
         nibbleLedStatus[i] = status;
         updateNibbleLed_[i] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateNibbleLed(dc, i);
-#endif
-        }
+            refreshItem(&Panel::updateNibbleLed, i);
     }
 }
 
@@ -2332,14 +3104,7 @@ void Panel::setMathLed(int i, int status)
         mathLedStatus[i] = status;
         updateMathLed_[i] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateMathLed(dc, i);
-#endif
-        }
+            refreshItem(&Panel::updateMathLed, i);
     }
 }
 
@@ -2362,14 +3127,7 @@ void Panel::setStateLed(int i, int status)
         stateLedStatus[i] = status;
         updateStateLed_[i] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateStateLed(dc, i);
-#endif
-        }
+            refreshItem(&Panel::updateStateLed, i);
     }
 }
 
@@ -2389,14 +3147,7 @@ void Panel::setTilOut(int output, Byte value)
         tilOutStatus[output] = value;
         updateTilOut_[output] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateTilOut(dc, output);
-#endif
-        }
+            refreshItem(&Panel::updateTilOut, output);
     }
 }
 
@@ -2419,14 +3170,7 @@ void Panel::showData(Byte value)
         dataStatus = value;
         updateData_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateData(dc);
-#endif
-        }
+            refreshItem(&Panel::updateData);
     }
 }
 
@@ -2452,14 +3196,7 @@ void Panel::showDp313Italic(bool status, int i)
         dpStatus[i] = status;
         updateDp313_[i] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateDp313Italic(dc);
-#endif
-        }
+            refreshItem(&Panel::updateDp313Italic);
     }
 }
 
@@ -2499,14 +3236,7 @@ void Panel::showSeg(int number, Byte value)
         segStatus[number] = value;
         updateSeg_[number] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateSeg(dc, number);
-#endif
-        }
+            refreshItem(&Panel::updateSeg, number);
     }
 }
 
@@ -2519,9 +3249,9 @@ void Panel::updateSeg(wxDC& dc, int number)
     }
 }
 
-void Panel::showMulti(int number, Byte value)
+void Panel::showMulti(int number, Word value)
 {
-    if (!tilMultiPointerDefined[number])
+    if (!tilMultiPointerDefined[number] && !lcdColonPointerDefined[number])
         return;
     
     if (multiStatus[number] != value)
@@ -2529,14 +3259,7 @@ void Panel::showMulti(int number, Byte value)
         multiStatus[number] = value;
         updateMulti_[number] = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateMulti(dc, number);
-#endif
-        }
+            refreshItem(&Panel::updateMulti, number);
     }
 }
 
@@ -2546,6 +3269,8 @@ void Panel::updateMulti(wxDC& dc, int number)
     {
         if (tilMultiPointerDefined[number])
             multiPointer[number]->update(dc, multiStatus[number], number);
+        if (lcdColonPointerDefined[number])
+            lcdColonPointer[number]->update(dc, multiStatus[number], number);
         updateMulti_[number] = false;
     }
 }
@@ -2557,14 +3282,7 @@ void Panel::showAddress(Word address)
         addressStatus = address;
         updateAddress_ = true;
         if (ms_ == 0)
-        {
-#if defined(__WXMAC__)
-            p_Main->eventRefreshPanel();
-#else
-            wxClientDC dc(this);
-            updateAddress(dc);
-#endif
-        }
+            refreshItem(&Panel::updateAddress);
     }
 }
 
@@ -2597,8 +3315,15 @@ void Panel::inSetState(bool state)
     if (!inButtonDefined)
         return;
 
-    wxClientDC dc(this);
-    inButton->switchButton->setState(dc, state);
+    refreshSwitchItem(inButton->switchButton, state);
+}
+
+void Panel::amSetState(bool state)
+{
+    if (!amButtonDefined)
+        return;
+
+    refreshSwitchItem(amButton->switchButton, state);
 }
 
 void Panel::clearSetState(bool state)
@@ -2606,8 +3331,7 @@ void Panel::clearSetState(bool state)
     if (!clearButtonDefined)
         return;
 
-    wxClientDC dc(this);
-    clearButton->switchButton->setState(dc, state);
+    refreshSwitchItem(clearButton->switchButton, state);
 }
 
 void Panel::clearResetSetState(bool state)
@@ -2615,14 +3339,13 @@ void Panel::clearResetSetState(bool state)
     if (!clearResetButtonDefined)
         return;
 
-    wxClientDC dc(this);
-    clearResetButton->switchButton->setState(dc, state);
+    refreshSwitchItem(clearResetButton->switchButton, state);
 }
 
 //void Panel::resetSetState(bool state)
 //{
 //#if defined(__WXMAC__)
-//    p_Main->eventRefreshPanel();
+//    p_Main->guiRefreshPanel();
 //#else
 //    wxClientDC dc(this);
 //    resetSwitchButton->setState(dc, state);
@@ -2633,9 +3356,8 @@ void Panel::waitSetState(bool state)
 {
     if (!waitButtonDefined)
         return;
-    
-    wxClientDC dc(this);
-    waitButton->switchButton->setState(dc, state);
+
+    refreshSwitchItem(waitButton->switchButton, state);
 }
 
 void Panel::runSetState(bool state)
@@ -2643,17 +3365,15 @@ void Panel::runSetState(bool state)
     if (!runButtonDefined)
         return;
 
-    wxClientDC dc(this);
-    runButton->switchButton->setState(dc, state);
+    refreshSwitchItem(runButton->switchButton, state);
 }
 
 void Panel::powerSetState(bool state)
 {
-    if (powerButtonDefined)
+    if (!powerButtonDefined)
         return;
-    
-    wxClientDC dc(this);
-    powerButton->switchButton->setState(dc, state);
+
+    refreshSwitchItem(powerButton->switchButton, state);
 }
 
 void Panel::releaseButtonOnScreen(HexButton* buttonPoint)

@@ -28,6 +28,31 @@
 #include "main.h"
 #include "video.h"
 
+#if defined(__linux__)
+#include <string.h>
+#endif
+
+// Runtime delivery choice, see video.h. macOS always paints from the paint
+// handler; on Linux it depends on the GDK backend selected at startup; Windows
+// keeps the emulation-thread client-DC blit.
+#if defined(__WXMAC__) || defined(__linux__)
+bool videoPaintFromPaintHandler_ = true;
+#else
+bool videoPaintFromPaintHandler_ = false;
+#endif
+
+void videoInitPaintDelivery()
+{
+#if defined(__linux__)
+    // wxGTK is not thread-safe, on X11 as well as Wayland and for GTK2 as
+    // well as GTK3: blitting a wxClientDC from the emulation thread races
+    // GTK's own idle and repaint work and crashes inside GDK. Always paint
+    // from VideoScreen::onPaint on the GUI thread; the emulation thread only
+    // queues the refresh (see videoPaintFromPaintHandler_).
+    videoPaintFromPaintHandler_ = true;
+#endif
+}
+
 BEGIN_EVENT_TABLE(VideoScreen, wxWindow)
     EVT_PAINT(VideoScreen::onPaint)
     EVT_CHAR(VideoScreen::onChar)
@@ -87,26 +112,34 @@ void VideoScreen::onPaint(wxPaintEvent&WXUNUSED(event))
         return;
     
     wxPaintDC dcWindow(this);
-#ifdef __WXMAC__
-    dcWindow.SetUserScale((double)zoom_*xZoomFactor_, zoom_);
-#endif
-    if (vt100_)
+    if (videoPaintFromPaintHandler_)
     {
-#ifdef __WXMAC__
-        if (p_Vt100[uartNumber_] != NULL)
-            p_Vt100[uartNumber_]->reBlit(dcWindow);
-#else
-        if (p_Vt100[uartNumber_] != NULL)
-            p_Vt100[uartNumber_]->setReBlit();
-#endif
+        // Paint from here (macOS, and GTK3/Wayland): the emulation thread only
+        // asks for a refresh, reBlit() blits dcMemory into this paint DC.
+        dcWindow.SetUserScale((double)zoom_*xZoomFactor_, zoom_);
+        if (vt100_)
+        {
+            if (p_Vt100[uartNumber_] != NULL)
+                p_Vt100[uartNumber_]->reBlit(dcWindow);
+        }
+        else
+        {
+            p_Video[videoNumber_]->reBlit(dcWindow);
+        }
     }
     else
     {
-#ifdef __WXMAC__
-        p_Video[videoNumber_]->reBlit(dcWindow);
-#else
-        p_Video[videoNumber_]->setReBlit();
-#endif
+        // Windows and X11: the emulation thread blits a wxClientDC itself, so
+        // here it is enough to flag that a re-blit is due.
+        if (vt100_)
+        {
+            if (p_Vt100[uartNumber_] != NULL)
+                p_Vt100[uartNumber_]->setReBlit();
+        }
+        else
+        {
+            p_Video[videoNumber_]->setReBlit();
+        }
     }
 }
 
@@ -306,19 +339,72 @@ Video::Video(const wxString& title, const wxPoint& pos, const wxSize& size)
     xZoomFactor_ = 1;
     zoomChanged_ = 0;
     videoType_ = 0;
+    videoNumber_ = 0;
     videoSyncCount_ = 0;
-    memoryDCvalid_ = true;
+    splashScreen_ = NULL;
+//    memoryDCvalid_ = true;
+    memoryDCvalid_ = false;
+    reBlink_ = false;
+    reDraw_ = false;
+    reBlit_ = false;
+    reDrawMultiColor_ = false;
+    reColour_ = false;
+    reCycle_ = false;
+    newBackGround_ = false;
+    extraBackGround_ = false;
+    fullScreenSet_ = false;
+    changeScreenSize_ = false;
+    memoryDCBeingUsed_ = false;
+    v1870Configured_ = false;
+    graphicsOn_ = false;
+    interruptEnabled_ = false;
     colourIndex_ = 0;
+    offsetX_ = 0;
+    offsetY_ = 0;
+    // Must start at 0: the first changeScreenSize() uses destinationWidth_/Height_
+    // as the "previous" size for the unchanged-geometry guard (todo 12.27). Left
+    // uninitialised they can hold a stale value from a previous Video object on
+    // the same heap address, which made the guard skip the first offset
+    // computation and left the TMS9918 picture at (0,0) on some runs.
+    destinationWidth_ = 0;
+    destinationHeight_ = 0;
+
+// Software framebuffer state (see video.h). All per-pixel drawing
+    // funnels through it; there is no fallback draw path and no graphics
+    // context on any platform.
+    macPlaneId_ = 0;
+    macFrameImage_[0] = macFrameImage_[1] = macFrameImage_[2] = NULL;
+    macCurrentColour_[0] = macCurrentColour_[1] = macCurrentColour_[2] = *wxBLACK;
+    macPlaneDirty_[0] = macPlaneDirty_[1] = macPlaneDirty_[2] = false;
 }
 
-void Video::onClose(wxCloseEvent&WXUNUSED(event) )
+Video::~Video()
 {
-    p_Main->stopComputer();
+    delete macFrameImage_[0];
+    delete macFrameImage_[1];
+    delete macFrameImage_[2];
+}
+
+void Video::onClose(wxCloseEvent&event )
+{
+    // This frame is owned by the emulated computer: ~Computer() calls
+    // Destroy() on it (after saving the window position). If we let wx destroy
+    // the frame here as well, it is destroyed twice - the second destruction
+    // runs on freed memory, which shows up as an intermittent crash or as
+    // corrupted GDI ref counts at shutdown. So veto this close while the
+    // machine is running and let stopComputer()/killComputer() do the teardown.
+    if (p_Main->isComputerRunning())
+    {
+        event.Veto();
+        p_Main->stopComputer();
+    }
 }
 
 void Video::onSize(wxSizeEvent&event)
 {
     event.Skip();
+    if (p_Main->isZoomEventOngoing())
+        return;
     changeScreenSize_ = true;
 }
 
@@ -449,7 +535,7 @@ void Video::defineColours()
         brushColour_[i] = wxBrush(colour_[i]);
         penColour_[i] = wxPen(colour_[i], 1);
     }
-    for (int i=0; i<screenInfo.numberVideo; i++)
+    for (int i=0; i<VIDEOXMLMAX; i++)
     {
         button.Printf("%d", i);
         button.Trim(false);
@@ -485,7 +571,7 @@ void Video::setScreenSize()
     if (fullScreenSet_)
         return;
     if (wxIsMainThread())
-        SetClientSize(destinationWidth_, destinationHeight_);
+        SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_*xZoomFactor_, (videoHeight_+2*borderY_[videoType_])*zoom_);
     else
     {
         if (videoScreenPointer->isVt())
@@ -500,6 +586,7 @@ void Video::changeScreenSize()
     if (p_Main->isZoomEventOngoing())
         return;
 
+    changeScreenSize_ = false;
     memoryDCvalid_ = false;
 
     double zoomx, zoomy;
@@ -519,23 +606,65 @@ void Video::changeScreenSize()
         else
             size = p_Main->eventGetClientSize(false, videoNumber_);
     }
+    int previousWidth = destinationWidth_;
+    int previousHeight = destinationHeight_;
+    int previousVideoWidth = videoWidth_;
+    int previousVideoHeight = videoHeight_;
+    double previousXZoomFactor = xZoomFactor_;
+    double previousZoom = zoom_;
     destinationWidth_ = size.x;
     destinationHeight_ = size.y;
-    
+
+    // A hidden, iconified or not-yet-laid-out window can report a zero client
+    // size, and the offset computation below divides by the zoom factor. Keep
+    // the previous geometry; the next real resize event rebuilds everything
+    // (todo 7.20).
+    int screenWidth = videoWidth_ + 2*borderX_[videoType_];
+    int screenHeight = videoHeight_ + 2*borderY_[videoType_];
+    if (destinationWidth_ <= 0 || destinationHeight_ <= 0 || screenWidth <= 0 || screenHeight <= 0 || xZoomFactor_ <= 0)
+        return;
+
     if (p_Main->isFullScreenFloat())
     {
-        zoomx = (double)destinationWidth_/(double)((videoWidth_+2*borderX_[videoType_])*xZoomFactor_);
-        zoomy = (double)destinationHeight_/(double)(videoHeight_+2*borderY_[videoType_]);
+        zoomx = (double)destinationWidth_/(double)(screenWidth*xZoomFactor_);
+        zoomy = (double)destinationHeight_/(double)screenHeight;
     }
     else
     {
-        zoomx = (int)(destinationWidth_/((videoWidth_+2*borderX_[videoType_])*xZoomFactor_));
-        zoomy = (int)(destinationHeight_/(videoHeight_+2*borderY_[videoType_]));
+        zoomx = (int)(destinationWidth_/(screenWidth*xZoomFactor_));
+        zoomy = (int)(destinationHeight_/screenHeight);
+        // A client area smaller than the native screen truncates the integer
+        // zoom to 0, which divides by zero in the offset computation below.
+        // Clamp to 1: the bitmap is then built at the client size and the
+        // excess picture is cropped instead of crashing (todo 7.20).
+        if (zoomx < 1)
+            zoomx = 1;
+        if (zoomy < 1)
+            zoomy = 1;
     }
     if (zoomx <= zoomy)
         zoom_ = zoomx;
     else
         zoom_ = zoomy;
+    wxASSERT(zoom_ > 0);
+
+    // A size event that carries an unchanged geometry must not rebuild
+    // anything: the rebuild recreates screenCopyPointer/dcMemory (blank
+    // bitmaps) and re-requests the size just read, and on GTK that request
+    // produces another size event for the same size. Keep the existing DC and
+    // stop there. A real resize, a zoom change or a video geometry change
+    // (e.g. PixieVip2K adjusting videoHeight_) falls through and rebuilds.
+    // Found while chasing the VIP II status-bar flicker (todo 12.27).
+    // previousWidth/Height are 0 until the first successful geometry pass (the
+    // ctor initialises them), so this can never skip the offset calculation.
+    if (previousWidth > 0 && previousHeight > 0 &&
+        previousWidth == destinationWidth_ && previousHeight == destinationHeight_ &&
+        previousVideoWidth == videoWidth_ && previousVideoHeight == videoHeight_ &&
+        previousXZoomFactor == xZoomFactor_ && previousZoom == zoom_)
+    {
+        memoryDCvalid_ = true;
+        return;
+    }
     offsetX_ = (destinationWidth_/(zoom_*xZoomFactor_) - videoWidth_) / 2;
     offsetY_ = (destinationHeight_/zoom_ - videoHeight_) / 2;
 
@@ -556,27 +685,37 @@ void Video::changeScreenSize()
             p_Main->eventSetClientSize(destinationWidth_, destinationHeight_, DON_T_CALL_CHANGE_SCREEN_SIZE, false, videoNumber_);
     }
 
-    dcMemory.SelectObject(wxNullBitmap);
-    delete screenCopyPointer;
-    screenCopyPointer = new wxBitmap(2*offsetX_+videoWidth_, 2*offsetY_+videoHeight_);
-    
-    dcMemory.SelectObject(*screenCopyPointer);
-    
-#ifdef __WXMAC__
-    delete gc;
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+    {
+        // Hold the dcMemory lock while replacing the selected bitmap and any
+        // auxiliary plane surfaces: the GUI paint handler may be blitting
+        // from dcMemory on another thread right now (todo 17).
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
 
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
+        dcMemory.SelectObject(wxNullBitmap);
+        delete screenCopyPointer;
+        screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+        
+        dcMemory.SelectObject(*screenCopyPointer);
 
+        onScreenSizeChanged();
+        
 #ifndef __linux__ // Looks like reDrawing on zooming will (sometimes) crash on linux
-    reDraw_ = true;
-    newBackGround_ = true;
+        reDraw_ = true;
+        newBackGround_ = true;
 #endif
+        // A size change recreates screenCopyPointer/dcMemory (blank bitmaps) and
+        // nothing else marks the software framebuffer for re-flush, so on Linux the
+        // next paint blitted an empty black DC and stayed black until the emulated
+        // machine happened to draw again (12.27: VIP II screen black on Wayland
+        // whenever the VIP II status bar re-lays out the video window). Mark the
+        // planes dirty and re-arm the blit so the existing framebuffer is pushed
+        // into the new DC and a refresh is queued.
+        for (int plane = 0; plane < 3; plane++)
+            macPlaneDirty_[plane] = true;
+        reBlit_ = true;
 
-    memoryDCvalid_ = true;
+        memoryDCvalid_ = true;
+    }
 
     if (wxIsMainThread())
     {
@@ -586,7 +725,7 @@ void Video::changeScreenSize()
             p_Main->zoomEvent(zoom_, videoNumber_);
     }
     else
-        p_Main->eventZoom(zoom_, videoNumber_, videoScreenPointer->isVt());
+        p_Main->guiZoom(zoom_, videoNumber_, videoScreenPointer->isVt());
 }
 
 void Video::onF3()
@@ -656,9 +795,6 @@ void Video::setZoom(double zoom)
 {
     zoom_ = zoom;
 
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
-
     if (fullScreenSet_)
     {
         this->SetClientSize(destinationWidth_, destinationHeight_);
@@ -681,7 +817,10 @@ void Video::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {
@@ -706,8 +845,86 @@ void Video::drawExtraBackground(wxColour clr)
     newBackGround_ = false;
 }
 
+void Video::applyScaleFactor()
+{
+}
+
+void Video::updateReColour()
+{
+    if (!reColour_)
+        return;
+
+    for (int i=0; i<numberOfColours_; i++)
+    {
+        colour_[i] = colourNew_[i];
+        brushColour_[i] = brushColourNew_[i];
+        penColour_[i] = penColourNew_[i];
+    }
+    for (int i=0; i<VIDEOXMLMAX; i++)
+    {
+        borderX_[i] = borderXNew_[i];
+        borderY_[i] = borderYNew_[i];
+    }
+    applyScaleFactor();
+    setScreenSize();
+    reDraw_ = true;
+    reBlit_ = true;
+    newBackGround_ = true;
+    reColour_ = false;
+}
+
+void Video::eventRefreshScreen()
+{
+    p_Main->guiRefreshVideo(false, videoNumber_);
+}
+
 void Video::copyScreen()
 {
+    if (p_Main->isZoomEventOngoing())
+        return;
+
+    updateReColour();
+
+    if (reCycle_)
+        setCycle();
+
+    if (reDraw_)
+        drawScreen();
+
+    if (reBlink_)
+        blinkScreen();
+
+    // The software framebuffer is flushed into dcMemory identically on every
+    // platform; only how dcMemory reaches the window differs. When
+    // videoPaintFromPaintHandler_ is set (macOS, and GTK3/Wayland) the emulation
+    // thread posts an async refresh (onPaint -> reBlit(dc), which also paints
+    // the extra background); otherwise (Windows, GTK3/X11) it paints the extra
+    // background and blits the client DC directly from the emulation thread.
+    if (videoPaintFromPaintHandler_)
+    {
+        flushFramebuffer();
+        if (reBlit_ || reDraw_ || reBlink_)
+        {
+            eventRefreshScreen();
+            reBlit_ = false;
+            reDraw_ = false;
+            reBlink_ = false;
+        }
+    }
+    else
+    {
+        if (extraBackGround_ && newBackGround_)
+            drawExtraBackground(copyScreenBackgroundColour());
+
+        if (reBlit_ || reDraw_ || reBlink_)
+        {
+            flushFramebuffer();
+            videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, copyScreenHeight(), &dcMemory, 0, 0);
+            reBlit_ = false;
+            reDraw_ = false;
+            reBlink_ = false;
+        }
+    }
 }
 
 void Video::reDrawBar()
@@ -735,75 +952,177 @@ void Video::setColour(int clr)
 {
 //    if (p_Main->isZoomEventOngoingButNotFullScreen())
 //        return;
-#if defined(__WXMAC__)
-    gc->SetBrush(brushColour_[clr]);
-    gc->SetPen(penColour_[clr]);
-#else
-    dcMemory.SetBrush(brushColour_[clr]);
-    dcMemory.SetPen(penColour_[clr]);
-#endif
+    // Deferred rendering: remember the colour only. The framebuffer is
+    // flushed to the backing memory DC once per frame in copyScreen().
+    // The colour_[]/brushColour_[]/penColour_[] arrays are already up to
+    // date (defineColours / reColour_).
+    macCurrentColour_[macPlaneId_] = brushColour_[clr].GetColour();
 }
 
 void Video::setColour(wxColour clr)
 {
     //    if (p_Main->isZoomEventOngoingButNotFullScreen())
     //        return;
-#if defined(__WXMAC__)
-    gc->SetBrush(wxBrush(clr));
-    gc->SetPen(wxPen(clr));
-#else
-    dcMemory.SetBrush(wxBrush(clr));
-    dcMemory.SetPen(wxPen(clr));
-#endif
+    macCurrentColour_[macPlaneId_] = clr;
 }
 
 void Video::drawRectangle(wxCoord x, wxCoord y, wxCoord width, wxCoord height)
 {
-#if defined(__WXMAC__)
-    gc->DrawRectangle(x, y, width-1, height-1);
-#else
-    dcMemory.DrawRectangle(x, y, width, height);
-#endif
+    drawRectangleFramebuffer(x, y, width, height);
 }
 
 void Video::drawPoint(wxCoord x, wxCoord y)
 {
-#if defined(__WXMAC__)
-    gc->DrawRectangle(x, y, 0, 0);
-#else
-    dcMemory.DrawPoint(x, y);
-#endif
+    drawPointFramebuffer(x, y);
 }
 
 void Video::setColourMutex(int clr)
 {
-    //    if (p_Main->isZoomEventOngoingButNotFullScreen())
-    //        return;
-#if defined(__WXMAC__)
-    gc->SetBrush(brushColour_[clr]);
-    gc->SetPen(penColour_[clr]);
-#else
-    dcMemory.SetBrush(brushColour_[clr]);
-    dcMemory.SetPen(penColour_[clr]);
-#endif
+    // Delegates to the base Video::setColour so the software framebuffer is
+    // used here too - VIS1870 / TMS9918 / SN76430N draw through these
+    // variants.
+    //
+    // IMPORTANT: the call must be QUALIFIED (Video::setColour), not an
+    // unqualified virtual call. VIS1870 overrides drawPoint() (same signature,
+    // implicitly virtual) and routes it back through drawPointMutex(), so an
+    // unqualified virtual call from here would recurse forever
+    // (drawPoint -> drawPointMutex -> drawPoint -> ...).
+    Video::setColour(clr);
 }
 
 void Video::drawRectangleMutex(wxCoord x, wxCoord y, wxCoord width, wxCoord height)
 {
-#if defined(__WXMAC__)
-    gc->DrawRectangle(x, y, width-1, height-1);
-#else
-    dcMemory.DrawRectangle(x, y, width, height);
-#endif
+    Video::drawRectangle(x, y, width, height);
 }
 
 void Video::drawPointMutex(wxCoord x, wxCoord y)
 {
-#if defined(__WXMAC__)
-    gc->DrawRectangle(x, y, 0, 0);
-#else
-    dcMemory.DrawPoint(x, y);
-#endif
+    Video::drawPoint(x, y);
+}
+
+void Video::setMacPlane(int plane)
+{
+    macPlaneId_ = plane;
+}
+
+void Video::drawPointFramebuffer(wxCoord x, wxCoord y)
+{
+    ensureFramebuffer(macPlaneId_);
+    int w = macFrameImage_[macPlaneId_]->GetWidth();
+    int h = macFrameImage_[macPlaneId_]->GetHeight();
+    if (x < 0 || x >= w || y < 0 || y >= h)
+        return;
+    unsigned char* data = macFrameImage_[macPlaneId_]->GetData();
+    int offset = ((int)y * w + (int)x) * 3;
+    data[offset]     = macCurrentColour_[macPlaneId_].Red();
+    data[offset + 1] = macCurrentColour_[macPlaneId_].Green();
+    data[offset + 2] = macCurrentColour_[macPlaneId_].Blue();
+    macPlaneDirty_[macPlaneId_] = true;
+}
+
+void Video::drawRectangleFramebuffer(wxCoord x, wxCoord y, wxCoord width, wxCoord height)
+{
+    ensureFramebuffer(macPlaneId_);
+    int w = macFrameImage_[macPlaneId_]->GetWidth();
+    int h = macFrameImage_[macPlaneId_]->GetHeight();
+    // Match the base macOS gc->DrawRectangle(x, y, width-1, height-1)
+    // semantics so the framebuffer produces the identical image.
+    //
+    // NOTE on the macOS gc geometry: the CoreGraphics / wxGraphicsContext
+    // rectangle fill endpoint is INCLUSIVE, so gc->DrawRectangle(x, y, w, h)
+    // fills (w+1) x (h+1) pixels. That is why the base mac path passes
+    // (width-1, height-1): it fills exactly width x height pixels. It also
+    // explains drawPoint, which issues gc->DrawRectangle(x, y, 0, 0) and
+    // must produce a single 1x1 pixel. So the exclusive limits below are
+    // x+width and y+height (filling x..x+width-1, y..y+height-1).
+    int x2 = (int)x + (int)width;        // exclusive x limit
+    int y2 = (int)y + (int)height;       // exclusive y limit
+    int cx0 = wxMax((int)x, 0);
+    int cy0 = wxMax((int)y, 0);
+    int cx1 = wxMin(x2, w);
+    int cy1 = wxMin(y2, h);
+    if (cx1 <= cx0 || cy1 <= cy0)
+        return;
+    unsigned char r = macCurrentColour_[macPlaneId_].Red();
+    unsigned char g = macCurrentColour_[macPlaneId_].Green();
+    unsigned char b = macCurrentColour_[macPlaneId_].Blue();
+    unsigned char* data = macFrameImage_[macPlaneId_]->GetData();
+    for (int iy = cy0; iy < cy1; iy++)
+    {
+        int row = iy * w;
+        for (int ix = cx0; ix < cx1; ix++)
+        {
+            int offset = (row + ix) * 3;
+            data[offset]     = r;
+            data[offset + 1] = g;
+            data[offset + 2] = b;
+        }
+    }
+    macPlaneDirty_[macPlaneId_] = true;
+}
+
+void Video::ensureFramebuffer(int plane)
+{
+    int w = minSize(2 * offsetX_ + videoWidth_);
+    int h = minSize(2 * offsetY_ + videoHeight_);
+    if (macFrameImage_[plane] != NULL && macFrameImage_[plane]->GetWidth() == w && macFrameImage_[plane]->GetHeight() == h)
+        return;
+    // Framebuffer must match the dcMemory/screenCopyPointer size, which is
+    // recreated on window size / zoom changes (Video::changeScreenSize).
+    delete macFrameImage_[plane];
+    macFrameImage_[plane] = new wxImage(w, h);
+    macFrameImage_[plane]->SetRGB(wxRect(0, 0, w, h), 0, 0, 0);   // clear to black
+    macPlaneDirty_[plane] = true;
+}
+
+void Video::flushFramebuffer()
+{
+    wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+    for (int plane = 0; plane < 3; plane++)
+    {
+        if (!macPlaneDirty_[plane] || macFrameImage_[plane] == NULL)
+            continue;
+        wxMemoryDC *dcPlane = &dcMemory;
+        if (plane == 1)
+            dcPlane = &dcMemoryMainPlane;
+        else if (plane == 2)
+            dcPlane = &dcMemorySpritePlane;
+        // Planes 1/2 belong to the multi-plane types (TMS9918) and are only
+        // ever dirty when their backing bitmaps exist.
+        if (plane == 1 && mainPlanePointer == NULL)
+            continue;
+        if (plane == 2 && spritePlanePointer == NULL)
+            continue;
+        // ONE bitmap draw into the plane's memory DC replaces the per-pixel
+        // writes. Previously this went through the graphics context
+        // (gcPlane->DrawBitmap + Flush), but a Cairo-backed memory-DC graphics
+        // context (Linux wxGTK) does not reliably propagate back to the
+        // underlying bitmap -- see wxCairoContext::wxCairoContext(const
+        // wxMemoryDC&), whose GTK branch reuses GetCairoContext()/
+        // gdk_cairo_create() instead of mapping the bitmap data directly (as
+        // the MSW branch does with cairo_image_surface_create_for_data).
+        // wxMemoryDC::DrawBitmap is deterministic on every platform and needs
+        // no graphics context.
+        wxBitmap bitmap(*macFrameImage_[plane]);
+        dcPlane->DrawBitmap(bitmap, 0, 0);
+        macPlaneDirty_[plane] = false;
+    }
+}
+
+void Video::copyFramebuffer(int fromPlane, int toPlane)
+{
+    ensureFramebuffer(fromPlane);
+    ensureFramebuffer(toPlane);
+    wxImage *src = macFrameImage_[fromPlane];
+    wxImage *dst = macFrameImage_[toPlane];
+    // Both planes use the same size (2*offsetX_+videoWidth_ x
+    // 2*offsetY_+videoHeight_), so a straight memcpy seeds the target plane
+    // with the source plane's content (e.g. the TMS9918 sprite plane gets the
+    // full main-plane image before sprites are drawn on top). fromPlane keeps
+    // its own dirty state; only the target is marked dirty.
+    memcpy(dst->GetData(), src->GetData(),
+           (size_t)dst->GetWidth() * dst->GetHeight() * 3);
+    macPlaneDirty_[toPlane] = true;
 }
 
 void Video::splashScreen()

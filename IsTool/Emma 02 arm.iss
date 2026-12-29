@@ -3,13 +3,13 @@
 
 [Setup]
 AppName=Emma 02
-AppVerName=Emma 02 - V2.00
-AppVersion=2.00
+AppVerName=Emma 02 - V2.01
+AppVersion=2.01
 AppPublisher=Marcel van Tongeren
 DefaultDirName={pf}\Emma 02
 DefaultGroupName=Emma 02
 OutputDir=arm64
-OutputBaseFilename=emma_02_arm_windows
+OutputBaseFilename=emma_02-windows-arm64
 Compression=lzma
 SolidCompression=true
 SetupIconFile=..\images\app.ico
@@ -58,8 +58,6 @@ Source: ..\menuXml_11.xrc; DestDir: {app}; Components: MAIN
 Source: ..\menuXml_12.xrc; DestDir: {app}; Components: MAIN
 Source: ..\sb_11.xrc; DestDir: {app}; Components: MAIN
 Source: ..\sb_12.xrc; DestDir: {app}; Components: MAIN
-Source: ..\splash_11.xrc; DestDir: {app}; Components: MAIN
-Source: ..\splash_12.xrc; DestDir: {app}; Components: MAIN
 Source: ..\vt_11.xrc; DestDir: {app}; Components: MAIN
 Source: ..\vt_12.xrc; DestDir: {app}; Components: MAIN
 Source: ..\win7_11.ini; DestDir: {app}; Components: MAIN
@@ -92,6 +90,7 @@ Source: ..\data\dutch.ini; DestDir: {app}\data; Components: MAIN
 Source: ..\data\french.ini; DestDir: {app}\data; Components: MAIN
 Source: ..\data\CDP18S020\*.*; DestDir: {app}\data\CDP18S020; Components: MAIN
 Source: ..\data\CDS\*.*; DestDir: {app}\data\CDS; Components: MAIN
+Source: ..\data\Chip-8\*.*; DestDir: {app}\data\Chip-8; Components: MAIN
 Source: ..\data\Chip-8\Chip-8 Demos\*.*; DestDir: {app}\data\Chip-8\Chip-8 Demos; Components: MAIN
 Source: ..\data\Chip-8\Chip-8 ETI660 Games\*.*; DestDir: {app}\data\Chip-8\Chip-8 ETI660 Games; Components: MAIN
 Source: ..\data\Chip-8\Chip-8 ETI660 Hybrids\*.*; DestDir: {app}\data\Chip-8\Chip-8 ETI660 Hybrids; Components: MAIN
@@ -126,6 +125,7 @@ Source: ..\data\Conic\*.*; DestDir: {app}\data\Conic; Components: MAIN
 Source: ..\data\CosmacGameSystem\*.*; DestDir: {app}\data\CosmacGameSystem; Components: MAIN
 Source: ..\data\Cosmicos\*.*; DestDir: {app}\data\Cosmicos; Components: MAIN
 Source: ..\data\Cybervision\*.*; DestDir: {app}\data\Cybervision; Components: MAIN
+Source: ..\data\EDUKIT\*.*; DestDir: {app}\data\EDUKIT; Components: MAIN
 Source: ..\data\EFA-datorn\*.*; DestDir: {app}\data\EFA-datorn; Components: MAIN
 Source: ..\data\Elf\*.*; DestDir: {app}\data\Elf; Components: MAIN
 Source: ..\data\Elf\Biosio\*.*; DestDir: {app}\data\Elf\Biosio; Components: MAIN
@@ -152,13 +152,15 @@ Source: ..\data\Elf2K\1802 Disassembler\*.*; DestDir: {app}\data\Elf2K\1802 Disa
 Source: ..\data\Elf2K\Clock\*.*; DestDir: {app}\data\Elf2K\Clock\; Components: MAIN
 Source: ..\data\Elf2K\Tinyos2k\*.*; DestDir: {app}\data\Elf2K\Tinyos2k; Components: MAIN
 Source: ..\data\Eti\*.*; DestDir: {app}\data\Eti; Components: MAIN
-Source: ..\data\FRED1\*.*; DestDir: {app}\data\FRED1; Components: MAIN
-Source: ..\data\FRED1_5\*.*; DestDir: {app}\data\FRED1_5; Components: MAIN
+Source: ..\data\FREDI\*.*; DestDir: {app}\data\FREDI; Components: MAIN
+Source: ..\data\FREDII\*.*; DestDir: {app}\data\FREDII; Components: MAIN
+Source: ..\data\FREDIII\*.*; DestDir: {app}\data\FREDIII; Components: MAIN
 Source: ..\data\HEC1802\*.*; DestDir: {app}\data\HEC1802; Components: MAIN
 Source: ..\data\HUG1802\*.*; DestDir: {app}\data\HUG1802; Components: MAIN
 Source: ..\data\Macbug\*.*; DestDir: {app}\data\Macbug; Components: MAIN
 Source: ..\data\MCDS\*.*; DestDir: {app}\data\MCDS; Components: MAIN
 Source: ..\data\Membership\*.*; DestDir: {app}\data\Membership; Components: MAIN
+Source: ..\data\Mephisto\*; DestDir: {app}\data\Mephisto; Flags: recursesubdirs createallsubdirs; Components: MAIN
 Source: ..\data\Microboard\*.*; DestDir: {app}\data\Microboard; Components: MAIN
 Source: ..\data\Microboard\BASIC\*.*; DestDir: {app}\data\Microboard\BASIC; Components: MAIN
 Source: ..\data\Microboard\MICRODOS\*.*; DestDir: {app}\data\Microboard\MICRODOS; Components: MAIN
@@ -173,11 +175,15 @@ Source: ..\data\MS2000\MICRODOS\*.*; DestDir: {app}\data\MS2000\MICRODOS; Compon
 Source: ..\data\MS2000\PLM\*.*; DestDir: {app}\data\MS2000\PLM; Components: MAIN
 Source: ..\data\MS2000\RP\*.*; DestDir: {app}\data\MS2000\RP; Components: MAIN
 Source: ..\data\MS2000\Software\*.*; DestDir: {app}\data\MS2000\Software; Components: MAIN
+Source: ..\data\MSI88\*.*; DestDir: {app}\data\MSI88; Components: MAIN
 Source: ..\data\Nano\*.*; DestDir: {app}\data\Nano; Components: MAIN
 Source: ..\data\NetronicsElfII\*.*; DestDir: {app}\data\NetronicsElfII; Components: MAIN
+Source: ..\data\Payphone\*.*; DestDir: {app}\data\Payphone; Components: MAIN
 Source: ..\data\Pecom\*.*; DestDir: {app}\data\Pecom; Components: MAIN
 Source: ..\data\Pico\*.*; DestDir: {app}\data\Pico; Components: MAIN
+Source: ..\data\PTC\*.*; DestDir: {app}\data\PTC; Components: MAIN
 Source: ..\data\SBC1802\*.*; DestDir: {app}\data\SBC1802; Components: MAIN
+Source: ..\data\St2\*.*; DestDir: {app}\data\St2; Components: MAIN
 Source: ..\data\St2\Conic_StudioIII-Cartridges\*.*; DestDir: {app}\data\St2\Conic_StudioIII-Cartridges; Components: MAIN
 Source: ..\data\St2\Conic_StudioIII-Homebrew\*.*; DestDir: {app}\data\St2\Conic_StudioIII-Homebrew; Components: MAIN
 Source: ..\data\St2\Conic_StudioIII-Sarnoff-Collection\*.*; DestDir: {app}\data\St2\Conic_StudioIII-Sarnoff-Collection; Components: MAIN
@@ -188,6 +194,8 @@ Source: ..\data\St2\Visicom-Cartridges\*.*; DestDir: {app}\data\St2\Visicom-Cart
 Source: ..\data\StudioII\*.*; DestDir: {app}\data\StudioII; Components: MAIN
 Source: ..\data\StudioIII\*.*; DestDir: {app}\data\StudioIII; Components: MAIN
 Source: ..\data\StudioIV\*.*; DestDir: {app}\data\StudioIV; Components: MAIN
+Source: ..\data\Studio2020\*.*; DestDir: {app}\data\Studio2020; Components: MAIN
+Source: ..\data\System00\*.*; DestDir: {app}\data\System00; Components: MAIN
 Source: ..\data\TMC600\*.*; DestDir: {app}\data\TMC600; Components: MAIN
 Source: ..\data\TMC1800\*.*; DestDir: {app}\data\TMC1800; Components: MAIN
 Source: ..\data\TMC2000\*.*; DestDir: {app}\data\TMC2000; Components: MAIN
@@ -198,6 +206,8 @@ Source: ..\data\Vip\*.*; DestDir: {app}\data\Vip; Components: MAIN
 Source: ..\data\Vip2K\*.*; DestDir: {app}\data\Vip2K; Components: MAIN
 Source: ..\data\VipII\*.*; DestDir: {app}\data\VipII; Components: MAIN
 Source: ..\data\VIS1802\*.*; DestDir: {app}\data\VIS1802; Components: MAIN
+Source: ..\data\VP3000\*.*; DestDir: {app}\data\VP3000; Components: MAIN
+Source: ..\data\VP4801\*.*; DestDir: {app}\data\VP4801; Components: MAIN
 Source: ..\data\VT1802\*.*; DestDir: {app}\data\VT1802; Components: MAIN
 Source: ..\data\Visicom\*.*; DestDir: {app}\data\Visicom; Components: MAIN
 Source: ..\data\Xml\*.*; DestDir: {app}\data\Xml; Components: MAIN
@@ -212,33 +222,40 @@ Source: ..\data\Xml\CosmacElf\*.*; DestDir: {app}\data\Xml\CosmacElf; Components
 Source: ..\data\Xml\CosmacGameSystem\*.*; DestDir: {app}\data\Xml\CosmacGameSystem; Components: MAIN
 Source: ..\data\Xml\Cosmicos\*.*; DestDir: {app}\data\Xml\Cosmicos; Components: MAIN
 Source: ..\data\Xml\Cybervision\*.*; DestDir: {app}\data\Xml\Cybervision; Components: MAIN
+Source: ..\data\Xml\EDUKIT\*.*; DestDir: {app}\data\Xml\EDUKIT; Components: MAIN
 Source: ..\data\Xml\EFA-datorn\*.*; DestDir: {app}\data\Xml\EFA-datorn; Components: MAIN
 Source: ..\data\Xml\Elf\*.*; DestDir: {app}\data\Xml\Elf; Components: MAIN
 Source: ..\data\Xml\Elf2K\*.*; DestDir: {app}\data\Xml\Elf2K; Components: MAIN
 Source: ..\data\Xml\Eti\*.*; DestDir: {app}\data\Xml\Eti; Components: MAIN
-Source: ..\data\Xml\FRED1\*.*; DestDir: {app}\data\Xml\FRED1; Components: MAIN
-Source: ..\data\Xml\FRED1_5\*.*; DestDir: {app}\data\Xml\FRED1_5; Components: MAIN
+Source: ..\data\Xml\FREDI\*.*; DestDir: {app}\data\Xml\FREDI; Components: MAIN
+Source: ..\data\Xml\FREDII\*.*; DestDir: {app}\data\Xml\FREDII; Components: MAIN
+Source: ..\data\Xml\FREDIII\*.*; DestDir: {app}\data\Xml\FREDIII; Components: MAIN
 Source: ..\data\Xml\HEC1802\*.*; DestDir: {app}\data\Xml\HEC1802; Components: MAIN
 Source: ..\data\Xml\HUG1802\*.*; DestDir: {app}\data\Xml\HUG1802; Components: MAIN
 Source: ..\data\Xml\JVIP\*.*; DestDir: {app}\data\Xml\JVIP; Components: MAIN
 Source: ..\data\Xml\Macbug\*.*; DestDir: {app}\data\Xml\Macbug; Components: MAIN
 Source: ..\data\Xml\MCDS\*.*; DestDir: {app}\data\Xml\MCDS; Components: MAIN
 Source: ..\data\Xml\Membership\*.*; DestDir: {app}\data\Xml\Membership; Components: MAIN
+Source: ..\data\Xml\Mephisto\*.*; DestDir: {app}\data\Xml\Mephisto; Components: MAIN
 Source: ..\data\Xml\Microboard\*.*; DestDir: {app}\data\Xml\Microboard; Components: MAIN
 Source: ..\data\Xml\Microtutor\*.*; DestDir: {app}\data\Xml\Microtutor; Components: MAIN
 Source: ..\data\Xml\MicrotutorII\*.*; DestDir: {app}\data\Xml\MicrotutorII; Components: MAIN
 Source: ..\data\Xml\MS2000\*.*; DestDir: {app}\data\Xml\MS2000; Components: MAIN
+Source: ..\data\Xml\MSI88\*.*; DestDir: {app}\data\Xml\MSI88; Components: MAIN
 Source: ..\data\Xml\Nano\*.*; DestDir: {app}\data\Xml\Nano; Components: MAIN
 Source: ..\data\Xml\NetronicsElfII\*.*; DestDir: {app}\data\Xml\NetronicsElfII; Components: MAIN
+Source: ..\data\Xml\Payphone\*.*; DestDir: {app}\data\Xml\Payphone; Components: MAIN
 Source: ..\data\Xml\Pecom32\*.*; DestDir: {app}\data\Xml\Pecom32; Components: MAIN
 Source: ..\data\Xml\Pecom64\*.*; DestDir: {app}\data\Xml\Pecom64; Components: MAIN
 Source: ..\data\Xml\PicoElfV2\*.*; DestDir: {app}\data\Xml\PicoElfV2; Components: MAIN
+Source: ..\data\Xml\PTC\*.*; DestDir: {app}\data\Xml\PTC; Components: MAIN
 Source: ..\data\Xml\QuestSuperElf\*.*; DestDir: {app}\data\Xml\QuestSuperElf; Components: MAIN
 Source: ..\data\Xml\SBC1802\*.*; DestDir: {app}\data\Xml\SBC1802; Components: MAIN
 Source: ..\data\Xml\Studio2020\*.*; DestDir: {app}\data\Xml\Studio2020; Components: MAIN
 Source: ..\data\Xml\StudioII\*.*; DestDir: {app}\data\Xml\StudioII; Components: MAIN
 Source: ..\data\Xml\StudioIII\*.*; DestDir: {app}\data\Xml\StudioIII; Components: MAIN
 Source: ..\data\Xml\StudioIV\*.*; DestDir: {app}\data\Xml\StudioIV; Components: MAIN
+Source: ..\data\Xml\System00\*.*; DestDir: {app}\data\Xml\System00; Components: MAIN
 Source: ..\data\Xml\TMC600\*.*; DestDir: {app}\data\Xml\TMC600; Components: MAIN
 Source: ..\data\Xml\TMC1800\*.*; DestDir: {app}\data\Xml\TMC1800; Components: MAIN
 Source: ..\data\Xml\TMC2000\*.*; DestDir: {app}\data\Xml\TMC2000; Components: MAIN
@@ -248,13 +265,11 @@ Source: ..\data\Xml\Vip\*.*; DestDir: {app}\data\Xml\Vip; Components: MAIN
 Source: ..\data\Xml\Vip2K\*.*; DestDir: {app}\data\Xml\Vip2K; Components: MAIN
 Source: ..\data\Xml\VipII\*.*; DestDir: {app}\data\Xml\VipII; Components: MAIN
 Source: ..\data\Xml\VIS1802\*.*; DestDir: {app}\data\Xml\VIS1802; Components: MAIN
+Source: ..\data\Xml\VP3000\*.*; DestDir: {app}\data\Xml\VP3000; Components: MAIN
+Source: ..\data\Xml\VP4801\*.*; DestDir: {app}\data\Xml\VP4801; Components: MAIN
 Source: ..\data\Xml\VT1802\*.*; DestDir: {app}\data\Xml\VT1802; Components: MAIN
 Source: ..\data\Xml\Visicom\*.*; DestDir: {app}\data\Xml\Visicom; Components: MAIN
 Source: ..\images\*.*; DestDir: {app}\images; Components: MAIN
-Source: ..\src\*.*; DestDir: {app}\src; Components: SOURCEFILES
-Source: ..\Emma 02 vc17.sln; DestDir: {app}; Components: SOURCEFILES
-Source: ..\Emma 02 vc17.vcxproj; DestDir: {app}; Components: SOURCEFILES
-Source: ..\Emma 02.rc; DestDir: {app}; Components: SOURCEFILES
 
 [Icons]
 Name: {group}\Emma 02; Filename: {app}\Emma 02.exe; WorkingDir: {app}; Components: MAIN
@@ -267,7 +282,6 @@ Filename: {app}\Emma 02.exe; Description: {cm:LaunchProgram,Emma 02}; WorkingDir
 
 [Components]
 Name: MAIN; Description: Main Files; Types: full compact custom minimum; Flags: disablenouninstallwarning fixed
-Name: SOURCEFILES; Description: Install Source Files; Types: full; Flags: disablenouninstallwarning
 
 [Types]
 Name: full; Description: Full installation
@@ -290,19 +304,18 @@ procedure CurStepChanged(CurStep: TSetupStep);
   cdpDir: String;
   MajorVersion: Cardinal;
   MinorVersion: Cardinal;
-
   begin
     if (CurStep = ssInstall) then
     begin
       fredDirOld :=  ExpandConstant('{app}') + '\data\FRED2';
-      fredDirNew :=  ExpandConstant('{app}') + '\data\FRED1_5';
+      fredDirNew :=  ExpandConstant('{app}') + '\data\FREDII';
       if DirExists(fredDirOld) then
       begin
         RenameFile(fredDirOld, fredDirNew);
       end;
 
       fredDirOld :=  ExpandConstant('{app}') + '\Configurations\FRED2';
-      fredDirNew :=  ExpandConstant('{app}') + '\Configurations\FRED1_5';
+      fredDirNew :=  ExpandConstant('{app}') + '\Configurations\FREDII';
       if DirExists(fredDirOld) then
       begin
         RenameFile(fredDirOld, fredDirNew);

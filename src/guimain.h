@@ -58,7 +58,17 @@
 #define GUI_COL_GREY 7
 #define GUI_COL_GREEN 8
 #define GUI_COL_WHITE 9
-#define GUI_COL_MAX 10
+#define GUI_COL_BLACK_FIXED 10
+#define GUI_COL_BLUE_FIXED 11
+#define GUI_COL_PINK_FIXED 12
+#define GUI_COL_RED_FIXED 13
+#define GUI_COL_ORANGE_FIXED 14
+#define GUI_COL_PURPLE_FIXED 15
+#define GUI_COL_STEEL_FIXED 16
+#define GUI_COL_GREY_FIXED 17
+#define GUI_COL_GREEN_FIXED 18
+#define GUI_COL_WHITE_FIXED 19
+#define GUI_COL_MAX 20
 
 DECLARE_EVENT_TYPE(OPEN_PRINTER_WINDOW, 800) 
 
@@ -103,7 +113,6 @@ public:
     void onStretchDot(wxCommandEvent& event);
     void onScreenDump(wxCommandEvent& event);
     void onVolume(wxScrollEvent&event);
-    void onAutoLoad(wxCommandEvent& event);
     void onRealCas(wxCommandEvent& event);
     void onTurbo(wxCommandEvent&event);
     void onTurboClock(wxCommandEvent& event);
@@ -152,14 +161,12 @@ public:
     bool getGuiMode() {return mode_.gui;};
 
     wxString getCharRomDir() {return computerConfiguration.characterRomConfiguration.directory;};
-    wxString getVtCharRomDir() {return computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory;};
+    wxString getVtCharRomDir() {return computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomDirectory;};
     void setWaveDir(wxString fileDir) {computerConfiguration.wavConfiguration[0].directory = fileDir;};
     wxString getTerminalPath(int filenumber) {return computerConfiguration.videoTerminalConfiguration.terminalPaths[filenumber];}
     wxArrayString getTerminalFiles() {return computerConfiguration.videoTerminalConfiguration.terminalFiles;}
     size_t getNumberOfTerminalFiles() {return computerConfiguration.videoTerminalConfiguration.numberOfTerminalFiles;}
-    int getIoMask(size_t number) {return computerConfiguration.ioMask[number];};
 
-    wxString getSplashDialog() {return computerConfiguration.splashConfiguration.dialog;};
     wxString getSplashText() {return computerConfiguration.splashConfiguration.text;};
 
     wxString getSelectedComputerText() {return computerInfo.name;};
@@ -171,19 +178,25 @@ public:
     wxString getSaveStartString() {return computerConfiguration.memAccessConfiguration.saveStartString;}; 
     wxString getSaveEndString() {return computerConfiguration.memAccessConfiguration.saveEndString;}; 
     wxString getSaveExecString() {return computerConfiguration.memAccessConfiguration.saveExecString;}; 
-    int getBarLedPosX1() {return windowInfo.ledPosX1;};
-    int getBarLedPosX2() {return windowInfo.ledPosX2;};
-    int getBarLedSpacing() {return windowInfo.ledSpacing;};
-    int getBarLedPosY() {return windowInfo.ledPosY;};
+    int getBarLedPosComxX1() {return windowInfo.ledPosComxX1;};
+    int getBarLedPosComxX2() {return windowInfo.ledPosComxX2;};
+    double getBarLedSpacingComx() {return windowInfo.ledSpacingComx;};
+    double getBarLedSpacingCidelsa() {return windowInfo.ledSpacingCidelsa;};
+    double getBarLedSpacingVip2() {return windowInfo.ledSpacingVip2;};
+    double getBarLedSpacingDiag() {return windowInfo.ledSpacingDiag;};
+    int getBarLedPosComxY() {return windowInfo.ledPosComxY;};
     int getBarLedPosDiagY() {return windowInfo.ledPosDiagY;};
     int getBarLedPosVip2Y() {return windowInfo.ledPosVip2Y;};
+    int getBarLedPosCidelsaY() {return windowInfo.ledPosCidelsaY;};
     int getStatusBarElementMeasure(int number) {return windowInfo.statusBarElementMeasure[number];};
-    wxString getBarLeader() {return windowInfo.statusBarLeader;};
+    wxString getBarLeaderComx() {return windowInfo.statusBarLeaderComx;};
     wxString getBarLeaderCidelsa() {return windowInfo.statusBarLeaderCidelsa;};
+    wxString getBarLeaderDiag() {return windowInfo.statusBarLeaderDiag;};
+    wxString getBarLeaderVIP2() {return windowInfo.statusBarLeaderVIP2;};
     int getPrintX() {return printX_;};
 
     wxString getCharRomFile() {return computerConfiguration.characterRomConfiguration.fileName;};
-    wxString getVtCharRomFile() {return computerConfiguration.videoTerminalConfiguration.vtCharRomFileName;};
+    wxString getVtCharRomFile() {return computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomFileName;};
     wxString getXmodemFile() {return computerConfiguration.videoTerminalConfiguration.xmodemFileName;};
     wxString getXmodemFileFullStr() {return computerConfiguration.videoTerminalConfiguration.xmodemFullFileName;};
     void setWaveFile(wxString fileName) {computerConfiguration.wavConfiguration[0].fileName = fileName;};
@@ -193,10 +206,11 @@ public:
     wxString getScreenDumpFile();
     wxString getPrintFile();
 
-    void setConfiguration(ComputerConfiguration computerConfig) { computerConfiguration = computerConfig;};
+    void setConfiguration(const ComputerConfiguration& computerConfig) { computerConfiguration = computerConfig;};
     ComputerConfiguration getConfiguration(){ return computerConfiguration;};
 
     long getBitValue(wxString reference);
+    long get4BitValue(wxString reference);
     long get8BitValue(wxString reference);
     long get12BitValue(wxString reference);
     long get16BitValue(wxString reference);
@@ -214,7 +228,10 @@ public:
     bool getConfigBool(wxString Item, bool DefaultValue);
     void setConfigBool(wxString Item, bool Value);
     int getChoiceSelection(wxString info);
-    void setTextCtrl(wxString info, wxString value);
+    void setTextCtrl(wxString info, wxString value, bool noEvent = false);
+    void setTextCtrl(wxString info, Word value);
+    void setTextCtrl(wxString info, Byte value);
+    void setRadioButton(wxString info, bool value);
     void setCheckBox(wxString info, bool status);
     void onHexKeyDef(wxCommandEvent&event);
 
@@ -236,10 +253,14 @@ public:
     void setTmsPos(wxPoint position);
     wxPoint getVtPos();
     void setVtPos(wxPoint position);
+    wxPoint getScn2672Pos();
+    void setScn2672Pos(wxPoint position);
     wxPoint get6845Pos();
     void set6845Pos(wxPoint position);
     wxPoint get6847Pos();
     void set6847Pos(wxPoint position);
+    void setHd44780Pos(wxPoint position);
+    wxPoint getHd44780Pos();
     wxPoint get8275Pos();
     void set8275Pos(wxPoint position);
     wxPoint getV1870Pos();
@@ -273,6 +294,8 @@ public:
     void stopAutoTerminal();
     void stopTerminal();
     void startYsTerminalSave(int protocol);
+    void startNet();
+    void stopNet();
     void turboOn();
     void turboOff();
     void enableStartButtonGui(bool status);
@@ -283,8 +306,7 @@ public:
     void setTapeState(int tapeState, wxString tapeNumber);
     void turboGui();
     void setComputerInfo(wxString name, wxString ploadExtension);
-    void setScreenInfo(int start, int end, wxString colour[]);
-    void setScreenInfo(int start, int end, wxString colour[], int numberVideo, int borderX[], int borderY[]);
+    void setScreenInfo(int start, int end, wxString colour[], int borderX[], int borderY[]);
     void setVtType(int Selection, bool GuiChange);
     void setBaudChoice();
     void setRealCas();
@@ -295,10 +317,10 @@ public:
     ScreenInfo getScreenInfo();
     bool isFullScreenFloat() {return fullScreenFloat_;};
     void onFullScreenFloat(wxCommandEvent&event);
-    void correctZoomAndValue(bool setSpin, int videoNumber);
-    void correctZoom(bool setSpin, int videoNumber);
-    void correctZoomVtAndValue(bool setSpin);
-    void correctZoomVt(bool setSpin);
+    void correctZoomAndValue(bool setSpin, int videoNumber, bool applyZoom = true);
+    void correctZoom(bool setSpin, int videoNumber, bool applyZoom = true);
+    void correctZoomVtAndValue(bool setSpin, bool applyZoom = true);
+    void correctZoomVt(bool setSpin, bool applyZoom = true);
     int getCpuType();
     void setCpuType(wxString type);
     bool isXmlRomRamOptionGui() {return XmlRomRamOptionGui_;};
@@ -306,6 +328,8 @@ public:
     int getCpuStartupRam() {return cpuStartupRam_;};
     int getCpuStartupVideoRam() {return cpuStartupVideoRam_;};
     bool isComputerRunning() {return computerRunning_;};
+    void setStatusLedUpdate(bool status) {statusLedUpdate_ = status;};
+    void setSlotLedUpdate(bool status) {slotLedUpdate_ = status;};
     bool useNumPad() {return useNumPad_;};
     bool checkWavFile(wxString fileName);
 
@@ -321,6 +345,8 @@ public:
 
     int getMessageBoxAnswer() {return messageBoxAnswer_;};
     wxColour getGuiTextColour(int colour) {return guiTextColour[colour];};
+    wxColour getGuiBackGround() {return guiBackGround_;};
+    bool isDarkMode() {return darkMode_;};
 
     bool isDiagOn();
 
@@ -358,6 +384,14 @@ protected:
     ComputerInfo computerInfo;
     ScreenInfo screenInfo;
 
+    // Set while controls are populated from config. wxTextCtrl::SetValue() and
+    // wxComboBox::SetValue() emit wxEVT_TEXT, so without this the "text changed"
+    // handlers write the displayed value back into config and the per-XML INI
+    // keys. Lives in GuiMain so both GuiXml's apply code and GuiMain's own
+    // population sites (char ROM combo) can test it. See todo 7.5 and
+    // bug_fix_xml_override_leak.md.
+    bool dropdownUpdateOngoing_;
+
     wxString comxPalClock_;
     wxString comxNtscClock_;
     wxString elf2KPixieClock_;
@@ -373,6 +407,7 @@ protected:
 
     bool guiInitialized_;
     int debuggerChoice_;
+    int messageChoice_;
     int selectedTab_;
     bool fullScreenFloat_;
     bool useNumPad_;
@@ -409,14 +444,19 @@ protected:
     bool computerRunning_;
 
     wxTimer *traceTimeoutPointer;
+    wxTimer *beepTimerPointer;
     wxTimer *keyDebounceTimeoutPointer;
     wxTimer *vuPointer;
     wxTimer *directAssPointer;
     wxTimer *guiSizeTimeoutPointer;
     wxTimer *guiRedrawBarTimeOutPointer;
     bool guiSizeTimerStarted_;
+    wxTimer *guiSizeReapplyPointer;
+    bool guiSizeReapplyStarted_;
+    bool guiSizeStartupReapply_;
 
     bool slotLedUpdate_;
+    bool statusLedUpdate_;
 
     wxBitmap ejectBitmap;
  
@@ -463,6 +503,7 @@ protected:
     wxBitmap recPressedBitmap;
 
     bool turboOn_;
+    bool netTurboActive_;
 
 private:
     wxBitmap realCasOffBitmap;

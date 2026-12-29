@@ -1,0 +1,437 @@
+CALL
+const=07CF stack code=16
+const=07D5 stack code=17
+const=07DB stack code=18
+const=07FB stack code=19
+const=1DF7 stack code=1A
+const=0805 stack code=1B
+const=094B stack code=1C
+const=1E2B stack code=1F
+const=08F1 stack code=21
+const=0835 stack code=26
+const=083D stack code=27
+const=0841 stack code=28
+const=084D stack code=29
+const=0853 stack code=2A
+const=0CEF stack code=2C
+const=0CF7 stack code=2D
+const=1E91 stack code=2E
+const=1E99 stack code=2F
+const=1ECF stack code=30
+const=1EED stack code=31
+const=1EEF stack code=32
+const=1F45 stack code=35
+const=1D71 stack code=36
+const=0D0B stack code=37
+const=0D41 stack code=3A
+const=0F35 stack code=40
+const=0F37 stack code=41
+const=1007 stack code=4F
+const=10F3 stack code=5E
+const=111B stack code=67
+const=11B1 stack code=6B
+const=11E5 stack code=6E
+const=1245 stack code=70
+const=124B stack code=71
+const=1253 stack code=72
+const=1279 stack code=73
+const=128B stack code=74
+const=1295 stack code=75
+const=129D stack code=76
+const=12A1 stack code=77
+const=12C5 stack code=78
+const=1C65 stack code=79
+const=1339 stack code=7A
+const=136B stack code=7B
+const=0333 stack code=D5
+const=0341 stack code=D6
+const=05ED stack code=F0
+const=05F3 stack code=F1
+const=05F7 stack code=F2
+const=0605 stack code=F3
+const=060D stack code=F4
+const=0617 stack code=F5
+const=061B stack code=F6
+const=061F stack code=F7
+const=062B stack code=F8
+const=062F stack code=F9
+const=0643 stack code=FA
+const=065F stack code=FE
+const=0671 stack code=FF
+/CALL
+
+PUSH
+const=0000 stack code=96
+const=0001 stack code=97
+const=0002 stack code=98
+const=0010 stack code=99
+const=0020 stack code=9A
+const=0040 stack code=9B
+const=810B stack code=C6
+const=81D7 stack hide_trace code=0A
+const=81D9 stack hide_trace code=0B
+const=8133 stack hide_trace code=0F
+const=0693 stack hide_trace code=06
+const=0D23 stack hide_trace code=39
+const=1043 stack hide_trace code=51
+const=1095 stack hide_trace code=52
+const=10B7 stack hide_trace code=53
+const=10BF stack hide_trace code=54
+const=10C7 stack hide_trace code=55
+const=10CD stack hide_trace code=56
+const=10D3 stack hide_trace code=57
+const=10D9 stack hide_trace code=58
+const=8026 stack hide_trace code=45
+const=8027 stack hide_trace code=64
+const=8028 stack hide_trace code=65
+const=802A stack hide_trace code=66
+const=80A0 stack hide_trace code=5C
+const=80A2 stack hide_trace code=5D
+const=80A4 stack hide_trace code=5F
+const=80A6 stack hide_trace code=60
+const=80A8 stack hide_trace code=61
+const=80AA stack hide_trace code=62
+const=80AC stack hide_trace code=63
+const=8100 stack hide_trace code=BD
+const=8101 stack hide_trace code=BE
+const=8102 stack hide_trace code=BF
+const=8103 stack hide_trace code=C0
+const=8105 stack hide_trace code=C1
+const=8107 stack hide_trace code=C2
+const=8108 stack hide_trace code=C3
+const=8109 stack hide_trace code=C4
+const=810A stack hide_trace code=C5
+mem=810A-810A stack hide_trace code=CE
+const=810B stack hide_trace code=4E
+810B + mem=810A-810A stack hide_trace code=CF
+mem=8107-8107 stack hide_trace code=D2
+const=812D stack hide_trace code=CC
+const=812F stack hide_trace code=CD
+const=8131 stack hide_trace code=0E
+const=8135 stack hide_trace code=10
+const=8140 stack hide_trace code=11
+const=8142 stack hide_trace code=12
+const=8143 stack hide_trace code=13
+const=81D5 stack hide_trace code=6C
+const=81DB stack hide_trace code=C7
+const=81FB stack hide_trace code=09
+const=81FD stack hide_trace code=38
+const=81FD stack hide_trace code=59
+const=81FE stack hide_trace code=5A
+const=81FF stack hide_trace code=5B
+R stack code=A4
+hex=0000-00FF stack code=90aa
+hex=0000-FFFF stack code=8Faaaa
+hex=0000-FFFF , RC stack code=91aaaa
+EF1 stack code=24
+EF2 stack code=25
+EF3 stack code=23
+RE stack code=47
+R2 stack code=4B
+SW stack code=50
+R2 , 4 stack code=A5
+/PUSH
+
+PUSHB
+0 stack code=D3
+/PUSHB
+
+INP1
+TOS , TOS.0 stack code=E3
+const=08 stack hide_trace code=E4
+const=20 stack hide_trace code=E5
+/INP1
+
+JP
+brf code=9Fkk
+brb code=93kk
+/JP
+
+DROP
+stack code=A7
+/DROP
+
+SWAP
+force_ds code=A9
+/SWAP
+
+SWAPB
+TOS force_ds code=6F
+/SWAPB
+
+DUP
+stack code=A8
+/DUP
+
+OVER
+stack code=AA
+/OVER
+
+ADD
+TOS , NOS stack code=B3
+TOS , const=1 force_ds code=C8
+TOS , const=2 force_ds code=C9
+[TOS] , NOS det_mtos16 stack code=AF
+[TOS] , NOS.0 det_mtos8 stack code=FD
+/ADD
+
+XOR
+TOS , NOS stack code=4C
+/XOR
+
+SHL
+NOS , TOS.0 stack code=4D
+TOS force_ds code=D4
+/SHL
+
+ISEQ
+TOS , NOS stack code=B9
+/ISEQ
+
+CKRAM
+TOS force_ds code=1D
+/CKRAM
+
+OUT
+2 , TOS.0 stack code=E1
+2 , const=40 stack hide_trace code=E8
+2 , const=20 stack hide_trace code=EA
+/OUT
+
+OUTM
+2 , TOS.0 stack code=E2
+2 , const=40 stack hide_trace code=E9
+2 , const=20 stack hide_trace code=EB
+/OUTM
+
+PULSE
+2 , const=08 stack hide_trace code=03
+/PULSE
+
+RET
+det stack code=8C
+DROP , 4 det stack code=8D
+DROP , 8 det stack code=8E
+/RET
+
+JZ
+brf stack code=9Ekk
+brb stack code=92kk
+/JZ
+
+SEQ
+code=04
+/SEQ
+
+REQ
+code=05
+/REQ
+
+ISNEG
+TOS force_ds code=B6
+/ISNEG
+
+ABS
+TOS force_ds hide_trace code=02
+/ABS
+
+SUB
+TOS , NOS stack code=B2
+TOS , const=1 force_ds code=CA
+TOS , const=2 force_ds code=CB
+TOS , const=0 force_ds code=B4
+[TOS] , NOS det_mtos16 stack code=14
+[TOS] , NOS.0 det_mtos8 stack code=15
+/SUB
+
+LD
+TOS , [TOS] force_ds code=AB
+TOS , [80AC] stack hide_trace code=6A
+[81D5] , [80A8] , TOS det stack hide_trace code=6D
+[TOS] , NOS det_mtos16 stack code=AD
+TOS.0 , [TOS] force_ds code=AC
+TOS.0 , 810B+[810A] stack hide_trace code=D0
+810B+[810A] , NOS.0 det stack hide_trace code=D1
+[TOS] , NOS.0 det_mtos8 stack code=AE
+[TOS] , const=1 det_mtos8 stack code=DE
+[TOS] , const=0001 det_mtos16 stack code=E0
+[TOS] , const=0 det_mtos8 stack code=DD
+/LD
+
+MOD
+NOS , TOS.0 force_ds stack hide_trace code=D8
+/MOD
+
+SVM
+stack hide_trace code=DA
+/SVM
+
+LDM
+stack hide_trace code=DB
+/LDM
+
+HASH
+TOS stack code=07
+TOS , NOS stack code=48
+/HASH
+
+FILL
+TOS.0 , NOS.0 , [3OS] stack code=49
+/FILL
+
+CLS
+code=D9
+/CLS
+
+NOOP
+code=80
+/NOOP
+
+PUSHR
+stack code=A2
+0 stack code=A1
+TOS , NOS stack code=A0
+/PUSHR
+
+POPR
+stack code=A3
+/POPR
+
+MCPY
+[NOS] , [3OS] stack code=BA
+/MCPY
+
+DIV
+NOS , TOS.0 force_ds code=BC
+/DIV
+
+DIVR
+NOS , TOS.0 force_ds hide_trace code=D7
+/DIVR
+
+LDMSG
+TOS stack hide_trace code=DC
+/LDMSG
+
+ISGT
+NOS , TOS stack code=B7
+/ISGT
+
+LOOP
+brb force_ds force_rs code=94kk
+TOS , brb force_ds force_rs code=95kk
+/LOOP
+
+DISPA
+TOS stack code=9D
+TOS , NOS.0 stack code=9C
+/DISPA
+
+LDVAL
+TOS stack hide_trace code=0C
+/LDVAL
+
+TIN
+TOS stack code=0D
+/TIN
+
+TOUT
+TOS stack code=3B
+/TOUT
+
+SEND
+stack code=EF
+/SEND
+
+AND
+TOS , NOS stack code=B0
+/AND
+
+OR
+TOS , NOS stack code=B1
+/OR
+
+ISZ
+TOS stack code=B5
+/ISZ
+
+ISLT
+NOS , TOS stack code=B8
+/ISLT
+
+MAX
+NOS , TOS stack hide_trace code=00
+/MAX
+
+MUL
+TOS.0 , NOS.0 stack code=BB
+/MUL
+
+ROT
+force_ds code=E7
+/ROT
+
+DUPR
+force_rs code=A6
+/DUPR
+
+INC
+[TOS] det_mtos16 stack code=ED
+/INC
+
+INCB
+[TOS] det_mtos8 stack code=FB
+/INCB
+
+DEC
+[TOS] det_mtos16 stack code=EE
+/DEC
+
+DECB
+[TOS] det_mtos8 stack code=FC
+/DECB
+
+SCAN
+stack code=E6
+/SCAN
+
+IDLE
+stack code=EC
+stack hide_trace code=01
+/IDLE
+
+RSTOR
+force_ds force_rs code=3F
+/RSTOR
+
+SYS
+const=072C stack code=08
+const=08BC stack code=1E
+const=1DC0 stack code=20
+const=090C stack code=22
+const=0C00 stack code=2B
+const=1F0E stack code=33
+const=1F34 stack code=34
+const=0E40 stack code=3C
+const=0E92 stack code=3D
+const=0F0E stack code=3E
+const=0F3A stack code=42
+const=0F3A stack code=43
+const=0F3C stack code=44
+const=0F76 stack code=46
+const=0FC6 stack code=4A
+const=0D4A stack code=68
+const=11A2 stack code=69
+const=0040 stack code=81
+const=0044 stack code=82
+const=0044 stack code=83
+const=0044 stack code=84
+const=0044 stack code=85
+const=0044 stack code=86
+const=0044 stack code=87
+const=0044 stack code=88
+const=0044 stack code=89
+const=0044 stack code=8A
+const=0050 stack code=8B
+const=1E02 stack code=DF
+/SYS

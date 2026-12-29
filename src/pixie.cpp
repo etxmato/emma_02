@@ -42,12 +42,13 @@
 #include "pixie.h"
 #include "statusbar.h"
 
-Pixie::Pixie(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType)
+Pixie::Pixie(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType, int statusBarType)
 : Video(title, pos, size)
 {
     cdp1861Configuration_ = cdp1861Configuration;
     cdp1862Configuration_ = cdp1862Configuration;
     cdp1864Configuration_ = cdp1864Configuration;
+    statusBarType_ = statusBarType;
     videoNumber_ = videoNumber;
     
     videoType_ = videoType;
@@ -113,77 +114,61 @@ Pixie::Pixie(const wxString& title, const wxPoint& pos, const wxSize& size, doub
 
     this->SetClientSize(size);
 
-    videoScreenPointer = new VideoScreen(this, size, zoom, videoNumber_, xZoomFactor_, (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2 && bootStrapType != BOOTSTRAPRUN));
+    videoScreenPointer = new VideoScreen(this, size, zoom, videoNumber_, xZoomFactor_, (statusBarType_ == STATUSBAR_VIP2 && bootStrapType != BOOTSTRAPRUN));
 
 #ifndef __WXMAC__
     SetIcon(wxICON(app_icon));
 #endif
 
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
     {
         vipIIStatusBarPointer = new VipIIStatusBar(this);
         SetStatusBar(vipIIStatusBarPointer);
     }
 
-    screenCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
     
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
-
     fullScreenSet_ = false;
     zoom_ = zoom;
-
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
 
     offsetX_ = 0;
     offsetY_ = 0;
     
-    defineColours();
-
-    plotListPointer = NULL;
     colourType_ = cdp1861Configuration_.colorType;
     bgChanged = false;
+    graphicsOffFrames_ = 0;
 }
 
 Pixie::~Pixie()
 {
-    PlotList *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
     delete screenCopyPointer;
     delete videoScreenPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updatePlot_ > 0)
-    {
-        while(plotListPointer != NULL)
-        {
-            temp = plotListPointer;
-            plotListPointer = temp->nextPlot;
-            delete temp;
-        }
-    }
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
         delete vipIIStatusBarPointer;
 }
+
+// Software-framebuffer rendering now lives in the Video base class
+// (Video::setColour / drawPoint / drawRectangle + flushFramebuffer).
+// All pixie-family drawing funnels through the base framebuffer path
+// (per-pixel CoreGraphics calls kept the pixie displays below real-time
+// and starved the audio ring - see video.cpp for the full rationale).
 
 void Pixie::reset()
 {
     graphicsOn_ = false;
-#if defined(__WXMAC__)
-    p_Main->eventRefreshVideo(false, videoNumber_);
-#else
-    videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-#endif
+    graphicsOffFrames_ = PIXIE_OFF_BLANK_SEED;   // blank at the first vsync after reset
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshVideo(false, videoNumber_);
+    else
+        videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
 }
 
 void Pixie::configurePixie()
 {
+    defineColours();
+
     p_Main->configureMessage(&cdp1861Configuration_.ioGroupVector, "CDP 1861");
     p_Computer->setOutType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.output, "disable graphics");
     p_Computer->setInType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.input, "enable graphics");
@@ -201,6 +186,8 @@ void Pixie::configurePixie()
 
 void Pixie::configurePixieIn()
 {
+    defineColours();
+
     p_Main->configureMessage(&cdp1861Configuration_.ioGroupVector, "CDP 1861");
     p_Computer->setInType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.output, "disable graphics");
     p_Computer->setInType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.input, "enable graphics");
@@ -218,6 +205,8 @@ void Pixie::configurePixieIn()
 
 void Pixie::configurePixieOut()
 {
+    defineColours();
+
     p_Main->configureMessage(&cdp1861Configuration_.ioGroupVector, "CDP 1861");
     p_Computer->setOutType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.output, "disable graphics");
     p_Computer->setOutType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.input, "enable graphics");
@@ -235,6 +224,8 @@ void Pixie::configurePixieOut()
 
 void Pixie::configurePixieSuper()
 {
+    defineColours();
+
     p_Main->configureMessage(&cdp1861Configuration_.ioGroupVector, "CDP 1861");
     p_Computer->setInType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.output, "disable graphics");
     p_Computer->setOutType(&cdp1861Configuration_.ioGroupVector, cdp1861Configuration_.output, "disable graphics");
@@ -251,6 +242,8 @@ void Pixie::configurePixieSuper()
 
 void Pixie::configurePixieCoinArcade(CoinConfiguration coinConfiguration)
 {
+    defineColours();
+
     p_Main->configureMessage(&coinConfiguration.ioGroupVector, "Coin Arcade Video");
     p_Computer->setOutType(&coinConfiguration.ioGroupVector, coinConfiguration.output, "enable graphics");
     p_Computer->setCycleType(CYCLE_TYPE_VIDEO_COIN, COIN_VIDEO_CYCLE);
@@ -263,6 +256,8 @@ void Pixie::configurePixieCoinArcade(CoinConfiguration coinConfiguration)
 
 void Pixie::configureCdp1862(bool autoBoot)
 {
+    defineColours();
+
     wxString printBuffer = "";
 
     p_Main->configureMessage(&cdp1862Configuration_.ioGroupVector, "CDP 1862");
@@ -270,7 +265,7 @@ void Pixie::configureCdp1862(bool autoBoot)
     p_Computer->setOutType(&cdp1862Configuration_.ioGroupVector, cdp1862Configuration_.background, "switch background colour");
     if (cdp1862Configuration_.colorMemory.portNumber[0] != -1)
     {
-        printBuffer.Printf("color RAM (mask %02X)", p_Main->getIoMask(CDP1862_COLORRAM_OUT));
+        printBuffer.Printf("color RAM (mask %02X)", cdp1862Configuration_.colorMemory.mask);
         p_Computer->setOutType(&cdp1862Configuration_.ioGroupVector, cdp1862Configuration_.colorMemory, printBuffer);
     }
     p_Computer->setCycleType(CYCLE_TYPE_VIDEO_CDP1861, CDP1862_CYCLE);
@@ -278,15 +273,18 @@ void Pixie::configureCdp1862(bool autoBoot)
     p_Main->message("");
 
     backGroundInit_ = COL_CDP1862_BACK_BLUE-COL_CDP1862_WHITE;
+    p_Main->setCdp1862RegisterNible(CDP1862_BACKGROUND, (Byte)backGround_ - backGroundInit_, DO_NOT_SHOW_ANY_TRACE);
     colourMask_ = 0;
     colourType_ = cdp1862Configuration_.colorType;
     
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
         vipIIStatusBarPointer->initVipIIBar(autoBoot);
 }
 
 void Pixie::configureCdp1864(CDP1864Configuration cdp1864Configuration)
 {
+    defineColours();
+
     wxString printBuffer = "";
 
     p_Main->configureMessage(&cdp1864Configuration.ioGroupVector, "CDP 1864");
@@ -296,7 +294,7 @@ void Pixie::configureCdp1864(CDP1864Configuration cdp1864Configuration)
     p_Computer->setOutType(&cdp1864Configuration.ioGroupVector, cdp1864Configuration.background, "switch background colour");
     if (cdp1864Configuration.colorMemory.portNumber[0] != -1)
     {
-        printBuffer.Printf("color RAM (mask %02X)", p_Main->getIoMask(CDP1864_COLORRAM_OUT));
+        printBuffer.Printf("color RAM (mask %02X)", cdp1864Configuration.colorMemory.mask);
         p_Computer->setOutType(&cdp1864Configuration.ioGroupVector, cdp1864Configuration.colorMemory, printBuffer);
     }
     if (cdp1864Configuration.colorLatch)
@@ -305,10 +303,12 @@ void Pixie::configureCdp1864(CDP1864Configuration cdp1864Configuration)
         p_Computer->setOutType(&cdp1864Configuration.ioGroupVector, cdp1864Configuration.toneLatch, "tone latch");
         
     p_Computer->setEfType(&cdp1864Configuration_.ioGroupVector, cdp1864Configuration_.ef, "in frame indicator");
+    p_Main->message("");
 
     p_Computer->setCycleType(CYCLE_TYPE_VIDEO_CDP1864, CDP1864_CYCLE);
 
     backGroundInit_ = COL_CDP1864_BACK_BLUE-COL_CDP1864_WHITE;
+    p_Main->setCdp1864RegisterNible(CDP1864_BACKGROUND, (Byte)backGround_ - backGroundInit_, DO_NOT_SHOW_ANY_TRACE);
     colourMask_ = 0;
     colourType_ = cdp1864Configuration.colorType;
     
@@ -346,21 +346,20 @@ void Pixie::initPixie()
         p_Main->eventSetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_*xZoomFactor_, (videoHeight_+2*borderY_[videoType_])*zoom_, DON_T_CALL_CHANGE_SCREEN_SIZE, false, videoNumber_);
 
     graphicsOn_ = false;
+    graphicsOffFrames_ = PIXIE_OFF_BLANK_SEED;   // blank at the first vsync (screen starts off)
     graphicsNext_ = 0;
     graphicsMode_ = 0;
 
     newBackGround_ = false;
     reBlit_ = true;
     reDraw_ = false;
-    updatePlot_ = 0;
     backGround_ = backGroundInit_;
 
     changeScreenSize();
-#if defined(__WXMAC__)
-    p_Main->eventRefreshVideo(false, videoNumber_);
-#else
-    videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-#endif
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshVideo(false, videoNumber_);
+    else
+        videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
     drawScreen();
 }
 
@@ -387,13 +386,42 @@ void Pixie::outPixie()
     reBlit_ = true;
 }
 
-void Pixie::outPixieBackGround()
+void Pixie::outCdp1862BackGround()
 {
     graphicsOn_ = true;
     backGround_++;
     if (backGround_ == 12)  backGround_ = 8;
     newBackGround_ = true;
     reBlit_ = true;
+    p_Main->setCdp1862RegisterNible(CDP1862_BACKGROUND, (Byte)(backGround_ - backGroundInit_));
+}
+
+void Pixie::outCdp1862BackGround(Byte background)
+{
+    graphicsOn_ = true;
+    backGround_ = background + backGroundInit_;
+    newBackGround_ = true;
+    reBlit_ = true;
+    p_Main->setCdp1862RegisterNible(CDP1862_BACKGROUND, (Byte)backGround_ - backGroundInit_, DO_NOT_SHOW_ADDRESS_TRACE);
+}
+
+void Pixie::outCdp1864BackGround()
+{
+    graphicsOn_ = true;
+    backGround_++;
+    if (backGround_ == 12)  backGround_ = 8;
+    newBackGround_ = true;
+    reBlit_ = true;
+    p_Main->setCdp1864RegisterNible(CDP1864_BACKGROUND, (Byte)(backGround_ - backGroundInit_));
+}
+
+void Pixie::outCdp1864BackGround(Byte background)
+{
+    graphicsOn_ = true;
+    backGround_ = background + backGroundInit_;
+    newBackGround_ = true;
+    reBlit_ = true;
+    p_Main->setCdp1864RegisterNible(CDP1864_BACKGROUND, (Byte)backGround_ - backGroundInit_, DO_NOT_SHOW_ADDRESS_TRACE);
 }
 
 void Pixie::cyclePixie()
@@ -404,7 +432,8 @@ void Pixie::cyclePixie()
 
     if (graphicsNext_ == 0)
     {
-        p_Computer->debugTrace("----  H.Sync");
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Horizontal Sync CDP1861");
         graphicsMode_++;
         if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.interrupt-2)
             pixieEf_ = 0;
@@ -421,11 +450,13 @@ void Pixie::cyclePixie()
                 changeScreenSize();
                 if (!fullScreenSet_)
                     p_Main->pixieBarSizeEvent();
-                changeScreenSize_ = false;
             }
             graphicsMode_ = 0;
+            blankGraphicsOffScreen();
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync CDP1861");
         }
     }
     if (graphicsNext_ == 2)
@@ -485,22 +516,6 @@ void Pixie::cyclePixie()
         graphicsNext_ = 0;
 }
 
-void Pixie::dmaEnable()
-{
-    Byte v;
-    int color;
-
-    for(int j=0; j<128; j+=8)
-    {
-        v = p_Computer->pixieDmaOut(&color, colourType_);
-        for (int i=0; i<8; i++)
-        {
-            plot(j+i, (int)graphicsMode_ - cdp1861Configuration_.pixieGraphics.start,(v & 128) ? 1 : 0, (color|colourMask_)&7);
-            v <<= 1;
-        }
-    }
-}
-
 void Pixie::cyclePixieCoinArcade()
 {
     int j;
@@ -510,18 +525,19 @@ void Pixie::cyclePixieCoinArcade()
     
     if (graphicsNext_ == 0)
     {
-        p_Computer->debugTrace("----  H.Sync");
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Horizontal Sync Coin Video");
         graphicsMode_++;
         if (graphicsMode_ >= cdp1861Configuration_.pixieGraphics.screenend)
         {
             if (changeScreenSize_)
-            {
                 changeScreenSize();
-                changeScreenSize_ = false;
-            }
             graphicsMode_ = 0;
+            blankGraphicsOffScreen();
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync Coin Video");
         }
     }
     if (graphicsNext_ == 2)
@@ -571,7 +587,8 @@ void Pixie::cyclePixieCdp1864()
 
     if (graphicsNext_ == 0)
     {
-        p_Computer->debugTrace("----  H.Sync");
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Horizontal Sync CDP1864");
         graphicsMode_++;
         if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.interrupt-2) pixieEf_ = 0;
         if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.start) pixieEf_ = 1;
@@ -584,11 +601,13 @@ void Pixie::cyclePixieCdp1864()
                 changeScreenSize();
                 if (!fullScreenSet_)
                     p_Main->pixieBarSizeEvent();
-                changeScreenSize_ = false;
             }
             graphicsMode_ = 0;
+            blankGraphicsOffScreen();
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync CDP1864");
         }
     }
     if (graphicsNext_ == 2)
@@ -628,80 +647,10 @@ void Pixie::cyclePixieCdp1864()
         graphicsNext_ = 0;
 }
 
-void Pixie::copyScreen()
+void Pixie::applyScaleFactor()
 {
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-//    if (!graphicsOn_) // TO BE CHECKED - for ETI
-//        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        xZoomFactor_ = xZoomFactorNew_/highRes_;
-        videoScreenPointer->setScale(xZoomFactor_);
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reDraw_)
-        drawScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[colourIndex_+backGround_]);
-
-    PlotList *temp;
-
-    if (reBlit_ || reDraw_ )
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updatePlot_ > 0)
-        {
-            updatePlot_ = 0;
-            while(plotListPointer != NULL)
-            {
-                temp = plotListPointer;
-                plotListPointer = temp->nextPlot;
-                delete temp;
-            }
-        }
-    }
-    if (updatePlot_ > 0)
-    {
-        updatePlot_ = 0;
-        while(plotListPointer != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+ plotListPointer->x, offsetY_+plotListPointer->y, plotListPointer->width, plotListPointer->height, &dcMemory, offsetX_+plotListPointer->x, offsetY_+plotListPointer->y);
-            temp = plotListPointer;
-            plotListPointer = temp->nextPlot;
-            delete temp;
-        }
-    }
-#endif
+    xZoomFactor_ = xZoomFactorNew_/highRes_;
+    videoScreenPointer->setScale(xZoomFactor_);
 }
 
 void Pixie::drawScreen()
@@ -758,8 +707,6 @@ void Pixie::drawBackgroundLine()
 
 void Pixie::plot(int x, int y, int c, int color)
 {
-    wxPen penClr;
-
     if (!bgChanged)
         if (pbacking_[x][y] == c)
             if (!c || (color_[x][y] == color))  
@@ -769,48 +716,16 @@ void Pixie::plot(int x, int y, int c, int color)
     pbacking_[x][y] = c;
 
     if (c)
-    {
         setColour(colourIndex_+color);
-#if defined(__WXMAC__) || defined(__linux__)
-        penClr = penColour_[color];
-#endif
-    }
     else
-    {
         setColour(colourIndex_+backGround_);
-#if defined(__WXMAC__) || defined(__linux__)
-        penClr = penColour_[backGround_+colourIndex_];
-#endif
-    }
     drawPoint(x+offsetX_, y+offsetY_);
 
-#if defined(__WXMAC__) || defined(__linux__)
     reBlit_ = true;
-#else
-    if (reBlit_)  return;
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        PlotList *temp = new PlotList;
-        temp->x = x;
-        temp->y = y;
-        temp->width = 1;
-        temp->height = 1;
-        temp->penClr = penClr;
-        temp->nextPlot = plotListPointer;
-        plotListPointer = temp;
-        updatePlot_++;
-        if (updatePlot_ > 40)
-            reBlit_ = true;
-    }
-#endif
 }
 
 void Pixie::plot(int x, int y, int width, int height, int c, int color)
 {
-    wxPen penClr;
-   
     if (pbacking_[x][y] == c)
         if (!c || (color_[x][y] == color))  return;
     
@@ -818,38 +733,12 @@ void Pixie::plot(int x, int y, int width, int height, int c, int color)
     pbacking_[x][y] = c;
 
     if (c)
-    {
         setColour(colourIndex_+color);
-        penClr = penColour_[color];
-    }
     else
-    {
         setColour(colourIndex_+backGround_);
-        penClr = penColour_[backGround_+colourIndex_];
-    }
     drawRectangle(x+offsetX_, y+offsetY_, width, height);
     
-#if defined(__WXMAC__) || defined(__linux__)
     reBlit_ = true;
-#else
-    if (reBlit_)  return;
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        PlotList *temp = new PlotList;
-        temp->x = x;
-        temp->y = y;
-        temp->width = width;
-        temp->height = height;
-        temp->penClr = penClr;
-        temp->nextPlot = plotListPointer;
-        plotListPointer = temp;
-        updatePlot_++;
-        if (updatePlot_ > 40)
-            reBlit_ = true;
-    }
-#endif
 }
 
 void Pixie::setFullScreen(bool fullScreenSet)
@@ -861,24 +750,24 @@ void Pixie::setFullScreen(bool fullScreenSet)
 void Pixie::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, videoNumber_);
 }
 
 void Pixie::pixieBarSize()
 {
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
         vipIIStatusBarPointer->reDrawBar();
 }
 
 void Pixie::reDrawBar()
 {
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
         vipIIStatusBarPointer->reDrawBar();
 }
 
 void Pixie::updateVipLedStatus(bool status, int led)
 {
-    if (cdp1861Configuration_.statusBarType == STATUSBAR_VIP2)
+    if (statusBarType_ == STATUSBAR_VIP2)
         vipIIStatusBarPointer->updateLedStatus(status, led);
 }
 
@@ -893,7 +782,10 @@ void Pixie::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
     
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
     
     if (extraBackGround_ && newBackGround_)
     {
@@ -910,28 +802,67 @@ void Pixie::reBlit(wxDC &dc)
 
         newBackGround_ = false;
     }
-    if (!graphicsOn_)
+}
+
+void Pixie::blankGraphicsOffScreen()
+{
+    // Called from the cycle handlers at every vsync, just before copyScreen().
+    //
+    // Blanking when the display is disabled must NOT happen at paint time
+    // (reBlit): on macOS the refresh is asynchronous, so a paint queued while
+    // graphics were on can be serviced after the next OUT 1, and firmware
+    // such as BIOSIO toggles OUT 1 / INP 1 around every text line - the
+    // result was a black flash on every line. Instead the blank is decided
+    // here on the emulation thread and only after graphics have been off
+    // FOR PIXIE_OFF_BLANK_FRAMES consecutive vsyncs. A 2-vsync debounce was
+    // tested and still flashed: the BIOSIO boot OFF gaps are 115-515 ms,
+    // i.e. multiple frames, so any short debounce still blanks per text
+    // line. The long debounce keeps the frozen frame through boot text
+    // output (matching Windows/Linux freeze behaviour) while a persistent
+    // off (reset, program end) clears the screen after ~1.3 s at 60 Hz.
+    // The counter restarts at 0 after blanking (never registers above the
+    // threshold), so a sustained off period keeps the blank valid.
+    if (graphicsOn_)
     {
-        dc.SetUserScale(zoom_*xZoomFactor_, zoom_);
-        dc.SetBrush(wxBrush(colour_[colourIndex_+backGround_]));
-        dc.SetPen(wxPen(colour_[colourIndex_+backGround_]));
-        dc.DrawRectangle(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
+        graphicsOffFrames_ = 0;
+        return;
+    }
+    if (graphicsOffFrames_ < PIXIE_OFF_BLANK_FRAMES)
+        graphicsOffFrames_++;
+    if (graphicsOffFrames_ == PIXIE_OFF_BLANK_FRAMES)
+    {
+        // Blank the framebuffer (flushed to dcMemory by copyScreen right
+        // after this call) and drop the backing store so the next enabled
+        // frame redraws every pixel instead of being suppressed by the
+        // unchanged-pixel optimisation in plot().
+        setColour(colourIndex_+backGround_);
+        drawRectangle(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
+        for (int x=0; x<384; x++) for (int y=0; y<208; y++)
+        {
+            pbacking_[x][y] = 0;
+            color_[x][y] = 0;
+        }
+        bgChanged = false;
+        reBlit_ = true;
+        graphicsOffFrames_ = 0;   // blank done; wait for the next off period
     }
 }
 
-PixieFred::PixieFred(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType)
-: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType)
+PixieFred::PixieFred(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType, int statusBarType)
+: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType, statusBarType)
 {
     displayType_ = 3;
-    setDisplayType(displayType_);
+    setDisplayType(displayType_, DO_NOT_SHOW_ANY_TRACE);
     colourIndex_ = COL_PIXIE_FORE;
     videoNumber_ = videoNumber;
 }
 
 void PixieFred::configureFredVideo(FredVideoConfiguration fredVideoConfiguration)
 {
+    defineColours();
+
     p_Main->configureMessage(&fredVideoConfiguration.ioGroupVector, "FRED Video");
-    p_Computer->setOutType(&fredVideoConfiguration.ioGroupVector, fredVideoConfiguration.output, "bit 0-2 background colour, bit 3 white foreground, bit 4-5 enable graphics, bit 6 PAL/NTSC");
+    p_Computer->setOutType(&fredVideoConfiguration.ioGroupVector, fredVideoConfiguration.output, "display type 0 = TV off, 1 = 32x32, 2 = 64x16, 3 = 64x32");
     p_Computer->setCycleType(CYCLE_TYPE_VIDEO_FRED, FRED_VIDEO_CYCLE);
 
     p_Main->message("");
@@ -966,9 +897,27 @@ void PixieFred::drawScreen()
     }
 }
 
-void PixieFred::setDisplayType(int displayType)
+void PixieFred::enableScreen(bool enable, int showTrace)
+{
+    if (enable)
+	{
+		fredVideoPointer->inPixie();
+    	p_Main->setFredVideoRegister(FRED_VIDEO_ENABLE, true, showTrace);
+    	p_Main->setFredVideoRegister(FRED_VIDEO_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
+	}
+    else
+	{
+		fredVideoPointer->outPixie();
+		p_Main->setFredVideoRegister(FRED_VIDEO_DISABLE, true, showTrace);
+    	p_Main->setFredVideoRegister(FRED_VIDEO_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
+	}
+}
+
+void PixieFred::setDisplayType(int displayType, int showTrace)
 {
     displayType_ = displayType;
+    p_Main->setFredVideoRegisterNible(FRED_VIDEO_TYPE, (Byte)displayType, showTrace);
+	
     if ((displayType & 0x2) == 0)
     {
         xInterlace_ = 6;
@@ -1009,18 +958,19 @@ void PixieFred::cyclePixie()
 
     if (graphicsNext_ == 0)
     {
-        p_Computer->debugTrace("----  H.Sync");
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Horizontal Sync FRED Video");
         graphicsMode_++;
         if (graphicsMode_ >= 64)
         {
             if (changeScreenSize_)
-            {
                 changeScreenSize();
-                changeScreenSize_ = false;
-            }
             graphicsMode_ = 0;
+            blankGraphicsOffScreen();
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync FRED Video");
         }
         
         if (graphicsMode_ == 1)
@@ -1078,8 +1028,8 @@ void PixieFred::cyclePixie()
         graphicsNext_ = 0;
 }
 
-PixieVip2K::PixieVip2K(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType)
-: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType)
+PixieVip2K::PixieVip2K(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType, int statusBarType)
+: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType, statusBarType)
 {
     colourIndex_ = COL_PIXIE_FORE;
     videoNumber_ = videoNumber;
@@ -1087,6 +1037,8 @@ PixieVip2K::PixieVip2K(const wxString& title, const wxPoint& pos, const wxSize& 
 
 void PixieVip2K::configureVip2K(Vip2KVideoConfiguration vip2KVideoConfiguration)
 {
+    defineColours();
+
     vip2KVideoConfiguration_ = vip2KVideoConfiguration;
     
     p_Main->configureMessage(&vip2KVideoConfiguration.ioGroupVector, "VIP2K Video");
@@ -1260,15 +1212,14 @@ void PixieVip2K::executeSequencer(Byte sequencerValue)
         }
         
         if (changeScreenSize_)
-        {
             changeScreenSize();
-            changeScreenSize_ = false;
-        }
         
         scanLine_ = 0;
         viewableLines_ = 0;
         copyScreen();
         videoSyncCount_++;
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Vertical Sync VIP2K Video");
     }
     
     pixieEf_ = (sequencerValue & 0x20) >> 5;
@@ -1305,21 +1256,23 @@ Byte PixieVip2K::inPixie()
 void PixieVip2K::outPixie()
 {
     graphicsOn_ = false;
-#if defined(__WXMAC__)
-    p_Main->eventRefreshVideo(false, videoNumber_);
-#else
-    videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-#endif
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshVideo(false, videoNumber_);
+    else
+        videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
     sequencerAddress_ &= 0x3fff;
 }
 
-PixieStudioIV::PixieStudioIV(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType)
-: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType)
+PixieStudioIV::PixieStudioIV(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType, int statusBarType)
+: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType, statusBarType)
 {
+    videoMode_ = ST4_NTSC;
 }
 
 void PixieStudioIV::configureSt4(Studio4VideoConfiguration studio4VideoConfiguration)
 {
+    defineColours();
+
     studio4VideoConfiguration_ = studio4VideoConfiguration;
     
     p_Main->configureMessage(&studio4VideoConfiguration.ioGroupVector, "RCA Studio IV Video Chip");
@@ -1342,18 +1295,18 @@ void PixieStudioIV::cyclePixie()
     
     if (graphicsNext_ == 0)
     {
-        p_Computer->debugTrace("----  H.Sync");
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Horizontal Sync Studio IV Video");
         graphicsMode_++;
         if (graphicsMode_ >= cdp1861Configuration_.pixieGraphics.screenend)
         {
             if (changeScreenSize_)
-            {
                 changeScreenSize();
-                changeScreenSize_ = false;
-            }
             graphicsMode_ = 0;
             copyScreen();
             videoSyncCount_++;
+            if (p_Main->getTraceSync())
+                p_Main->debugTrace("      Vertical Sync Studio IV Video");
         }
     }
     
@@ -1406,24 +1359,30 @@ Byte PixieStudioIV::efPixie()
 void PixieStudioIV::outPixie()
 {
     graphicsOn_ = false;
-#if defined(__WXMAC__)
-    p_Main->eventRefreshVideo(false, videoNumber_);
-#else
-    videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-#endif
+    if (videoPaintFromPaintHandler_)
+        p_Main->guiRefreshVideo(false, videoNumber_);
+    else
+        videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
 }
 
-void PixieStudioIV::outPixieBackGround()
+void PixieStudioIV::dmaEnable(int showTrace)
 {
-    graphicsOn_ = true;
-    backGround_++;
-    if (backGround_ == 12)  backGround_ = 8;
-    newBackGround_ = true;
-    reBlit_ = true;
-    drawScreen();
+    Byte v;
+    int color;
+
+    for(int j=0; j<128; j+=8)
+    {
+        v = p_Computer->pixieDmaOut(&color, colourType_);
+        for (int i=0; i<8; i++)
+        {
+            plot(j+i, (int)graphicsMode_ - cdp1861Configuration_.pixieGraphics.start,(v & 128) ? 1 : 0, (color|colourMask_)&7);
+            v <<= 1;
+        }
+    }
+    p_Main->setSt4VideoRegister(ST4_VIDEO_DMA_ENABLE, false, showTrace);
 }
 
-void PixieStudioIV::outPixieStudioIV(int value)
+int PixieStudioIV::st4BackGround(int value, int showTrace)
 {
     int newBackground = (value &0x7) + 8;
     
@@ -1434,8 +1393,34 @@ void PixieStudioIV::outPixieStudioIV(int value)
         reBlit_ = true;
         drawScreen();
     }
-    
-    if ((value & 0x8) == 0x8)
+    return p_Main->setSt4VideoRegisterNibleBackground(ST4_VIDEO_BACKGROUND, (Byte)(value &0x7), showTrace);
+}
+
+int PixieStudioIV::enableScreen(bool enable, int showTrace)
+{
+    if (enable)
+    {
+        inPixie();
+        p_Main->setSt4VideoRegister(ST4_VIDEO_DISABLE, false, DO_NOT_SHOW_ANY_TRACE);
+        return p_Main->setSt4VideoRegister(ST4_VIDEO_ENABLE, true, showTrace);
+    }
+    else
+    {
+        outPixie();
+        p_Main->setSt4VideoRegister(ST4_VIDEO_ENABLE, false, DO_NOT_SHOW_ANY_TRACE);
+        return p_Main->setSt4VideoRegister(ST4_VIDEO_DISABLE, true, showTrace);
+    }
+}
+
+int PixieStudioIV::st4PalNtsc(int palNtsc, int showTrace)
+{
+    switchVideoMode(palNtsc);
+    return p_Main->setSt4SelectorValue(ST4_VIDEO_STANDARD, palNtsc == ST4_PAL, showTrace);
+}
+
+int PixieStudioIV::st4WhiteForeground(bool white, int showTrace)
+{
+    if (white)
     {
         if (colourMask_ != 7)
         {
@@ -1454,27 +1439,28 @@ void PixieStudioIV::outPixieStudioIV(int value)
         }
         colourMask_ = 0;
     }
-    
-    if ((value & 0x30) == 0x30)
-        inPixie();
-    else
-        outPixie();
-    
-//           if ((value&0x40) == 0x40)
-//               switchVideoMode(PAL);
-//           else
-//               switchVideoMode(NTSC);
+    return p_Main->setSt4SelectorValue(ST4_VIDEO_WHITE_FOREGROUND, white, showTrace);
 }
 
-/*
+void PixieStudioIV::outPixieStudioIV(int value, int showTrace)
+{
+    showTrace = p_Main->setSt4VideoRegister(ST4_VIDEO_MODE, (Byte)value, showTrace);
+
+    showTrace = st4BackGround(value, showTrace);
+    showTrace = st4WhiteForeground((value & 0x8) == 0x8, showTrace);
+    showTrace = enableScreen((value & 0x30) == 0x30, showTrace);
+    st4PalNtsc ((value & 0x40) >> 6, showTrace);
+}
+
+
 void PixieStudioIV::switchVideoMode(int videoMode)
 {
-    if (videoMode == p_videoMode_)
+    if (videoMode == videoMode_)
         return;
     
-    p_videoMode_ = videoMode;
+    videoMode_ = videoMode;
     
-    if (p_videoMode_ == PAL)
+    if (videoMode_ == ST4_PAL)
     {
         cdp1861Configuration_.pixieGraphics.interrupt = 74;
         cdp1861Configuration_.pixieGraphics.start = 76;
@@ -1491,192 +1477,5 @@ void PixieStudioIV::switchVideoMode(int videoMode)
         videoHeight_ = 128;
     }
     p_Main->eventSetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_*xZoomFactor_, (videoHeight_+2*borderY_[videoType_])*zoom_, DON_T_CALL_CHANGE_SCREEN_SIZE, false, videoNumber_);
-}*/
-
-PixieEti::PixieEti(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double zoomfactor, int videoNumber, int videoType, CDP1861Configuration cdp1861Configuration, CDP1862Configuration cdp1862Configuration, CDP1864Configuration cdp1864Configuration, int bootStrapType)
-: Pixie(title, pos, size, zoom, zoomfactor, videoNumber, videoType, cdp1861Configuration, cdp1862Configuration, cdp1864Configuration, bootStrapType)
-{
-}
-
-void PixieEti::copyScreen()
-{
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-    if (!graphicsOn_)
-        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        xZoomFactor_ = xZoomFactorNew_/highRes_;
-        videoScreenPointer->setScale(xZoomFactor_);
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reDraw_)
-        drawScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[colourIndex_+backGround_]);
-
-    PlotList *temp;
-
-    if (reBlit_ || reDraw_ )
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updatePlot_ > 0)
-        {
-            updatePlot_ = 0;
-            while(plotListPointer != NULL)
-            {
-                temp = plotListPointer;
-                plotListPointer = temp->nextPlot;
-                delete temp;
-            }
-        }
-    }
-    if (updatePlot_ > 0)
-    {
-        updatePlot_ = 0;
-        while(plotListPointer != NULL)
-        {
-            videoScreenPointer->blit(offsetX_+ plotListPointer->x, offsetY_+plotListPointer->y, plotListPointer->width, plotListPointer->height, &dcMemory, offsetX_+plotListPointer->x, offsetY_+plotListPointer->y);
-            temp = plotListPointer;
-            plotListPointer = temp->nextPlot;
-            delete temp;
-        }
-    }
-#endif
-}
-
-void PixieEti::drawScreen()
-{
-    int v;
-    int color;
-
-    setColour(backGround_);
-    drawRectangle(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-
-    for (int x=0; x<videoWidth_; x++)
-    {
-        for (int y=0; y<videoHeight_; y++)
-        {
-            v = pbacking_[x][y];
-            color = color_[x][y];
-            if (v)
-            {
-                setColour(colourIndex_+color);
-                drawPoint(x+offsetX_, y+offsetY_);
-            }
-        }
-    }
-}
-
-void PixieEti::cyclePixie()
-{
-    int j;
-    Byte v;
-    int color;
-
-    if (graphicsNext_ == 0)
-    {
-        p_Computer->debugTrace("----  H.Sync");
-        graphicsMode_++;
-        if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.interrupt-2) pixieEf_ = 0;
-        if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.start) pixieEf_ = 1;
-        if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.start+videoHeight_-4) pixieEf_ = 0;
-        if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.start+videoHeight_) pixieEf_ = 1;
-        if (graphicsMode_ >= cdp1861Configuration_.pixieGraphics.screenend)
-        {
-            if (changeScreenSize_)
-            {
-                changeScreenSize();
-                if (!fullScreenSet_)
-                    p_Main->pixieBarSizeEvent();
-                changeScreenSize_ = false;
-            }
-            graphicsMode_ = 0;
-            copyScreen();
-            videoSyncCount_++;
-        }
-    }
-    if (graphicsNext_ == 2)
-    {
-        if (graphicsMode_ == cdp1861Configuration_.pixieGraphics.interrupt)
-        {
-            if (graphicsOn_)
-            {
-                p_Computer->pixieInterrupt();
-                vidInt_ = 1;
-                p_Computer->setCycle0();
-            }
-            else vidInt_ = 0;
-        }
-    }
-    if (graphicsMode_ >= cdp1861Configuration_.pixieGraphics.start && graphicsMode_ <=cdp1861Configuration_.pixieGraphics.end && graphicsOn_ && vidInt_ == 1 && graphicsNext_ >=4 && graphicsNext_ <=11)
-    {
-        j = 0;
-        while(graphicsNext_ >= 4 && graphicsNext_ <= 11)
-        {
-            graphicsNext_ ++;
-            v = p_Computer->pixieDmaOut(&color, colourType_);
-            for (int i=0; i<8; i++)
-            {
-                plot(j+i, (int)graphicsMode_-cdp1861Configuration_.pixieGraphics.start, (v & 128) ? 1 : 0, (color|colourMask_)&7);
-                v <<= 1;
-            }
-            j += 8;
-        }
-        p_Computer->setCycle0();
-        graphicsNext_ -= 1;
-    }
-    graphicsNext_ += 1;
-    if (graphicsNext_ > 13)
-        graphicsNext_ = 0;
-}
-
-void PixieEti::outPixie()
-{
-    graphicsOn_ = false;
-#if defined(__WXMAC__)
-    p_Main->eventRefreshVideo(false, videoNumber_);
-#else
-    videoScreenPointer->disableScreen(colour_[colourIndex_+backGround_], videoWidth_+2*offsetX_, videoHeight_+2*offsetY_);
-#endif
-}
-
-void PixieEti::outPixieBackGround()
-{
-    graphicsOn_ = true;
-    backGround_++;
-    if (backGround_ == 12)  backGround_ = 8;
-    newBackGround_ = true;
-    reBlit_ = true;
-    drawScreen();
 }
 

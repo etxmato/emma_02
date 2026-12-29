@@ -22,6 +22,7 @@
 #include "guisb.h"
 
 #include "wx/xrc/xmlres.h"             
+#include "xrc_compat.h"
 
 BEGIN_EVENT_TABLE(SBDialog, wxDialog)
     EVT_BUTTON(XRCID("SBSave"), SBDialog::onSaveButton)
@@ -120,8 +121,6 @@ SBDialog::SBDialog(wxWindow* parent)
 
 void SBDialog::onSaveButton( wxCommandEvent& WXUNUSED(event) )
 {
-    wxString number;
-
     p_Main->setSbPlayer(XRCCTRL(*this, "OnlinePlayer", wxTextCtrl)->GetValue());
     p_Main->setSbLocation(XRCCTRL(*this, "OnlineLocation", wxTextCtrl)->GetValue());
     p_Main->setSbEmail(XRCCTRL(*this, "OnlineEmailAddress", wxTextCtrl)->GetValue());
@@ -333,6 +332,11 @@ void SBDialog::listBackup(wxFileName directory, wxString name, wxString ext, int
     wxDir *dir;
 
     dir = new wxDir (directory.GetLongPath());
+    if (!dir->IsOpened())
+    {
+        delete dir;
+        return;
+    }
     fileFound = dir->GetFirst(&fileName, name+"*" + ext + ".bak", flags);
 
     while (fileFound)
@@ -363,6 +367,11 @@ void SBDialog::listAllBackup(wxString directory)
 
     directoryName = wxFileName(directory);
     dir = new wxDir (directoryName.GetLongPath());
+    if (!dir->IsOpened())
+    {
+        delete dir;
+        return;
+    }
 
     listBackup(directoryName, "", ".*", wxDIR_FILES);
 

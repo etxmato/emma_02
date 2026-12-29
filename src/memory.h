@@ -46,6 +46,7 @@ public:
     void defineXmlSlotMemoryType(int slot, long start, long end, int type);
     void defineXmlSlotMemoryType(int slot, long address, int type);
     Byte getXmlSlotMemoryType(int slot, long address);
+    bool isXmlSlotCardDefined(int slot);
     void defineMcrMapMemoryType(int map, long start, long end, int type);
     void defineExpansionMemoryType(int slot, long start, long end, int type);
     void defineExpansionMemoryType(int slot, long address, int type); 
@@ -73,8 +74,8 @@ public:
     void initRam(long start, long end);
     void initCpuRam();
 
-    virtual Byte readMem(Word address) = 0;
-    virtual void writeMem(Word address, Byte value, bool writeRom) = 0;
+    virtual Byte readMem(Word address, bool dmaReadWrite = false) = 0;
+    virtual void writeMem(Word address, Byte value, bool writeRom, bool dmaReadWrite = false) = 0;
     virtual Byte readMemDebug(Word address, int function = 0) = 0;
     virtual void writeMemDebug(Word address, Byte value, bool writeRom) = 0;
 
@@ -122,8 +123,6 @@ protected:
     Byte* pagerMemoryType_;
     int colorMemory1862_[255];
     int colorMemory1864_[1024];
-    Byte mc6845ram_[16383];
-    Byte mc6845CharRom_[2048];
     Byte diagRomReplacement_[4096];
     
     MemoryDefinition sequencerMemory;

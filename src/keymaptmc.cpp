@@ -25,6 +25,7 @@
 #define KEY_DEF_SHIFT 1
 
 #include "wx/xrc/xmlres.h"             
+#include "xrc_compat.h"
 
 BEGIN_EVENT_TABLE(KeyMapTmcDialog, wxDialog)
    EVT_BUTTON(XRCID("Save"), KeyMapTmcDialog::onSaveButton)
@@ -145,7 +146,7 @@ void KeyMapTmcDialog::compareButtons(int toBeCheckedKey, int toBeCheckedValue, i
 
 void KeyMapTmcDialog::updateButtons()
 {
-    wxString button, keyStr;
+//    wxString button, keyStr;
 
     for (int i=0; i <=16; i++)
     {
@@ -261,13 +262,9 @@ void KeyMapTmcDialog::connectKeyDownEvent(wxWindow* pclComponent)
                           (wxObject*) NULL, 
                           this); 
 
-    wxWindowListNode* pclNode = pclComponent->GetChildren().GetFirst(); 
-    while(pclNode) 
-    { 
-      wxWindow* pclChild = pclNode->GetData(); 
-      this->connectKeyDownEvent(pclChild); 
-      
-      pclNode = pclNode->GetNext(); 
+    for (wxWindowList::compatibility_iterator node = pclComponent->GetChildren().GetFirst(); node; node = node->GetNext())
+    {
+      this->connectKeyDownEvent((wxWindow*)node->GetData());
     } 
   } 
 } 

@@ -19,6 +19,7 @@ static HWAVEIN __hWaveIn=NULL;
 static int WINDIB_OpenAudioIn(SDL_AudioSpec *, SDL_AudioSpec *);
 static void WINDIB_CloseAudioIn(void);
 static int WINDIB_PauseAudioIn(int);
+static SDL_AudioSpec *__nSpec = NULL;
 
 typedef struct queuebuf
 {
@@ -69,6 +70,7 @@ void CALLBACK waveInProc(HWAVEIN hwi,UINT uMsg, DWORD_PTR dwInstance,
 	SDL_AudioSpec *spec=(SDL_AudioSpec *)dwInstance;
 	void (*CallBack)(void *,Uint8 *, int);
 	WAVEHDR *header;
+	(void)dwParam2;
 
 	switch(uMsg)
 	{
@@ -87,7 +89,7 @@ void CALLBACK waveInProc(HWAVEIN hwi,UINT uMsg, DWORD_PTR dwInstance,
 		header=(WAVEHDR *)dwParam1;
 
 		if(header->dwBytesRecorded)
-			CallBack(spec->userdata,header->lpData,header->dwBytesRecorded);
+			CallBack(spec->userdata,(Uint8 *)header->lpData,header->dwBytesRecorded);
 
 		header->dwBytesRecorded = 0;
 	    header->dwFlags &= ~WHDR_DONE;
@@ -147,7 +149,11 @@ int WINDIB_OpenAudioIn(SDL_AudioSpec *requested, SDL_AudioSpec *result)
 	readsem=SDL_CreateSemaphore(0);
 	writesem=SDL_CreateSemaphore(NUM_BUFFERS);
 
+#if defined (EMMA_SDL12)
+	thread=SDL_CreateThread(enqueue_thread,NULL);
+#else
 	thread=SDL_CreateThread(enqueue_thread,"",NULL);
+#endif
 	if(thread==NULL)
 	{  
 	  SDL_DestroyMutex(mutex); mutex=NULL;
@@ -199,8 +205,8 @@ int WINDIB_OpenAudioIn(SDL_AudioSpec *requested, SDL_AudioSpec *result)
 
 	audioin_status=SDL_AUDIO_PAUSED;
 
-	free(nSpec); // Having this just before if(result) crashed real tape recording 
-				 // but as it causes a memory leak i moved it to the end of this routine... 
+	__nSpec = nSpec;  // keep it alive for the callback
+
 	return(0);
 }
 
@@ -257,11 +263,13 @@ void WINDIB_CloseAudioIn()
 	SDL_DestroySemaphore(writesem); writesem=NULL;	
 
 	audioin_status=SDL_AUDIO_STOPPED;
+    if (__nSpec) { free(__nSpec); __nSpec = NULL; }
 }
 
 int enqueue_thread(void *dat)
 {
   queuebuf buf;
+  (void)dat;
 
   buf=Dequeue();
   while(buf.hdr!=NULL)

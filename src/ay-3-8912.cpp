@@ -18,10 +18,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -32,6 +28,13 @@
 
 #include "main.h"
 #include "ay-3-8912.h"
+
+// AY tone half-period in emulator CPU clocks per tone count N.
+// The firmware clock is 1.2288 MHz (f = clk/(16*N)); 16 gives ~1.7 % sharp, 16.28 matches it.
+static int ayTonePeriod(int n)
+{
+    return (int)(16.28 * n + 0.5);
+}
 
 AY_3_8912Instance::AY_3_8912Instance()
 {
@@ -95,12 +98,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_a_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_a_1] = (periodTone_[ay_3_8912Configuration_.channel_a_1] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_a_1], toneOn_[ay_3_8912Configuration_.channel_a_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_a_1]), toneOn_[ay_3_8912Configuration_.channel_a_1]);
             }
             if (ay_3_8912Configuration_.channel_a_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_a_2] = (periodTone_[ay_3_8912Configuration_.channel_a_2] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_a_2], toneOn_[ay_3_8912Configuration_.channel_a_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_a_2]), toneOn_[ay_3_8912Configuration_.channel_a_2]);
             }
         break;
             
@@ -108,12 +111,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_a_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_a_1] = (periodTone_[ay_3_8912Configuration_.channel_a_1] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_a_1], toneOn_[ay_3_8912Configuration_.channel_a_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_a_1]), toneOn_[ay_3_8912Configuration_.channel_a_1]);
             }
             if (ay_3_8912Configuration_.channel_a_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_a_2] = (periodTone_[ay_3_8912Configuration_.channel_a_2] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_a_2], toneOn_[ay_3_8912Configuration_.channel_a_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_a_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_a_2]), toneOn_[ay_3_8912Configuration_.channel_a_2]);
             }
         break;
             
@@ -121,12 +124,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_b_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_b_1] = (periodTone_[ay_3_8912Configuration_.channel_b_1] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_b_1], toneOn_[ay_3_8912Configuration_.channel_b_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_b_1]), toneOn_[ay_3_8912Configuration_.channel_b_1]);
             }
             if (ay_3_8912Configuration_.channel_b_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_b_2] = (periodTone_[ay_3_8912Configuration_.channel_b_2] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_b_2], toneOn_[ay_3_8912Configuration_.channel_b_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_b_2]), toneOn_[ay_3_8912Configuration_.channel_b_2]);
             }
         break;
             
@@ -134,12 +137,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_b_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_b_1] = (periodTone_[ay_3_8912Configuration_.channel_b_1] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_b_1], toneOn_[ay_3_8912Configuration_.channel_b_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_b_1]), toneOn_[ay_3_8912Configuration_.channel_b_1]);
             }
             if (ay_3_8912Configuration_.channel_b_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_b_2] = (periodTone_[ay_3_8912Configuration_.channel_b_2] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_b_2], toneOn_[ay_3_8912Configuration_.channel_b_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_b_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_b_2]), toneOn_[ay_3_8912Configuration_.channel_b_2]);
             }
         break;
             
@@ -147,12 +150,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_c_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_c_1] = (periodTone_[ay_3_8912Configuration_.channel_c_1] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_c_1], toneOn_[ay_3_8912Configuration_.channel_c_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_c_1]), toneOn_[ay_3_8912Configuration_.channel_c_1]);
             }
             if (ay_3_8912Configuration_.channel_c_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_c_2] = (periodTone_[ay_3_8912Configuration_.channel_c_2] & 0xF00) | value;
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_c_2], toneOn_[ay_3_8912Configuration_.channel_c_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_c_2]), toneOn_[ay_3_8912Configuration_.channel_c_2]);
             }
         break;
             
@@ -160,12 +163,12 @@ void AY_3_8912Instance::writeData(Byte value)
             if (ay_3_8912Configuration_.channel_c_1 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_c_1] = (periodTone_[ay_3_8912Configuration_.channel_c_1] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_1+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_c_1], toneOn_[ay_3_8912Configuration_.channel_c_1]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_1+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_c_1]), toneOn_[ay_3_8912Configuration_.channel_c_1]);
             }
             if (ay_3_8912Configuration_.channel_c_2 != -1)
             {
                 periodTone_[ay_3_8912Configuration_.channel_c_2] = (periodTone_[ay_3_8912Configuration_.channel_c_2] & 0xFF) | ((value & 0xf) << 8);
-                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_2+(ayNumber_*TONE_MAX), 16 * periodTone_[ay_3_8912Configuration_.channel_c_2], toneOn_[ay_3_8912Configuration_.channel_c_2]);
+                p_Computer->setTonePeriod(ay_3_8912Configuration_.channel_c_2+(ayNumber_*TONE_MAX), ayTonePeriod(periodTone_[ay_3_8912Configuration_.channel_c_2]), toneOn_[ay_3_8912Configuration_.channel_c_2]);
             }
         break;
             
@@ -222,7 +225,7 @@ void AY_3_8912Instance::writeData(Byte value)
                 toneOn_[ay_3_8912Configuration_.channel_b_1] = ((value & 2) == 0);
                 p_Computer->startTone(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), toneOn_[ay_3_8912Configuration_.channel_b_1]);
                 noiseOn_[ay_3_8912Configuration_.channel_b_1] = ((value & 0x10) == 0);
-                previousNoisePeriod = p_Computer->startNoise(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), noiseOn_[ay_3_8912Configuration_.channel_b_1], 01);
+                previousNoisePeriod = p_Computer->startNoise(ay_3_8912Configuration_.channel_b_1+(ayNumber_*TONE_MAX), noiseOn_[ay_3_8912Configuration_.channel_b_1], -1);
             }
             if (ay_3_8912Configuration_.channel_b_2 != -1)
             {

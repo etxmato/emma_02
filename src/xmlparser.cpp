@@ -18,21 +18,98 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
 
 #include "wx/xrc/xmlres.h"
+#include "xrc_compat.h"
 #include "wx/spinctrl.h"
+#include "wx/statbox.h"
+#include "wx/filefn.h"
 
 #include "main.h"
 #include "xmlparser.h"
+#include "ami_int_controller.h"
 
-BEGIN_EVENT_TABLE(XmlParser, GuiMain)
+// Front-panel <label> and <label2> sizes from the XML are increased by this
+// amount on macOS only. macOS fonts render at a different size than on
+// Windows/Linux for the same point size, so the XML value is adjusted there.
+// Zero elsewhere, so Windows and Linux are unchanged.
+#if defined(__WXMAC__)
+#define EMMA_LABEL_SIZE_ADJUST 4
+#else
+#define EMMA_LABEL_SIZE_ADJUST 0
+#endif
+
+// OS suffix for platform-specific front-panel attributes: e.g. iconsize_linux="10"
+// overrides iconsize="12" on Linux (iconsize_mac on macOS, iconsize_win on Windows).
+#if defined(__WXMAC__)
+#define EMMA_OS_ATTR_SUFFIX "_mac"
+#elif defined(__WXMSW__)
+#define EMMA_OS_ATTR_SUFFIX "_win"
+#else
+#define EMMA_OS_ATTR_SUFFIX "_linux"
+#endif
+
+// Reads an optional integer attribute; the platform-specific variant takes precedence.
+// Sets platformSpecific when the platform variant was the one found.
+static bool parseXml_PlatformNumber(wxXmlNode& node, const wxString& name, int &value, bool *platformSpecific = NULL)
+{
+    wxString attrName = name + EMMA_OS_ATTR_SUFFIX;
+    bool specific = node.HasAttribute(attrName);
+    if (!specific)
+        attrName = name;
+    if (platformSpecific)
+        *platformSpecific = specific;
+    if (!node.HasAttribute(attrName))
+        return false;
+    wxString text = node.GetAttribute(attrName, wxEmptyString);
+    text.Trim(true).Trim(false);
+    long number = 0;
+    if (!text.ToLong(&number))
+        return false;
+    value = (int)number;
+    return true;
+}
+
+// Reads an optional "x,y" point attribute; the platform-specific variant takes precedence.
+static bool parseXml_PlatformPoint(wxXmlNode& node, const wxString& name, wxPoint &point)
+{
+    wxString attrName = name + EMMA_OS_ATTR_SUFFIX;
+    if (!node.HasAttribute(attrName))
+        attrName = name;
+    if (!node.HasAttribute(attrName))
+        return false;
+    wxString text = node.GetAttribute(attrName, wxEmptyString);
+    int comma = text.Find(',');
+    if (comma == wxNOT_FOUND)
+        return false;
+    wxString first = text.Left(comma);
+    wxString second = text.Mid(comma + 1);
+    first.Trim(true).Trim(false);
+    second.Trim(true).Trim(false);
+    long x = 0, y = 0;
+    if (!first.ToLong(&x) || !second.ToLong(&y))
+        return false;
+    point = wxPoint((int)x, (int)y);
+    return true;
+}
+
+// wxXmlDocument keeps parsed text in the input encoding in an ANSI wxWidgets
+// build (UTF-8 by default). wxMSW ANSI text drawing expects the current Windows
+// code page, so convert panel labels before they reach wxDC::DrawText. Unicode
+// builds already have the correct code points and must not be converted again.
+static wxString xmlTextToNative(const wxString& text)
+{
+#if defined(__WXMSW__) && !wxUSE_UNICODE
+    return wxString::FromUTF8(text.c_str());
+#else
+    return text;
+#endif
+}
+
+BEGIN_EVENT_TABLE(XmlParser, Vis1870Config)
 
 END_EVENT_TABLE()
 
@@ -51,6 +128,21 @@ wxString textKeyList[]=
     "menu",
     "tab",
     "numpad_enter",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+    "CTRL_F1",
+    "CTRL_F2",
+    "del",
     "undefined"
 };
 
@@ -60,7 +152,7 @@ int parserBaudRateValue_[] =
 };
 
 XmlParser::XmlParser(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir)
-: GuiMain(title, pos, size, mode, dataDir, iniDir)
+: Vis1870Config(title, pos, size, mode, dataDir, iniDir)
 {
 }
 
@@ -100,7 +192,6 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         "locations",
         "diagnostic",
         "batchwav",
-        "gpio",
         "cdp1851",
         "cdp1852",
         "cdp1854",
@@ -108,8 +199,13 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         "cdp1877",
         "cdp1878",
         "cd4536b",
+        "payphone",
+        "payphone_fw",
         "mm57109",
+        "scn2671",
         "ad_convertor",
+        "ami_int_controller",
+        "pecomnet",
         "debugger",
         "comment",
         "undefined"
@@ -149,7 +245,6 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         TAG_LOCATIONS,
         TAG_DIAG,
         TAG_BATCHWAV,
-        TAG_GPIO,
         TAG_CDP1851,
         TAG_CDP1852,
         TAG_CDP1854,
@@ -157,8 +252,13 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         TAG_CDP1877,
         TAG_CDP1878,
         TAG_CD4536B,
+        TAG_CT2425,
+        TAG_CT2425_FW,
         TAG_MM57109,
+        TAG_SCN2671,
         TAG_AD_CONVERTOR,
+        TAG_AMI_INT_CONTROLLER,
+        TAG_PECOMNET,
         TAG_DEBUGGER,
         TAG_COMMENT,
         TAG_UNDEFINED
@@ -166,6 +266,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     
     if (!wxFile::Exists(xmlDir + xmlFile) || xmlFile == "" || xmlDir == "")
     {
+//        p_Main->guiShowTextMessage("XML not found: dir=[" + xmlDir + "] file=[" + xmlFile + "]");
         memConfigNumber_ = 2;
         computerConfiguration.memoryConfiguration.resize(memConfigNumber_);
         computerConfiguration.memoryConfiguration[0].filename = "";
@@ -173,6 +274,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         computerConfiguration.fdcType_ = FDCTYPE_17XX;
         computerConfiguration.frontPanelConfiguration.clear();
         computerConfiguration.frontPanelConfiguration.resize(1);
+        computerConfiguration.frontPanelConfiguration[PANEL_MAIN].backgroundColorCode = -1;
         return;
     }
         
@@ -182,8 +284,14 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     if (oldXmlFileName_ == xmlDir + xmlFile)
     {
         if (newDate.IsEqualTo(oldXmlDate_))
+        {
+ //           p_Main->guiShowTextMessage("XML file not reloaded");
             return;
+        }
     }
+    
+    xmlBaseConfigInit();
+	
     memConfigNumber_ = 2;
     computerConfiguration.memoryConfiguration.resize(memConfigNumber_);
     computerConfiguration.memoryConfiguration[0].filename = "";
@@ -205,13 +313,11 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.bootstrapConfiguration.defined = false;
     computerConfiguration.dmaConfiguration.defined = false;
     computerConfiguration.dmaInReset_defined = false;
+    computerConfiguration.waitOnStartup = false;
     computerConfiguration.interruptConfiguration.defined = false;
     
     for (int io=0; io<LAST_IO_DEFINITION; io++)
         computerConfiguration.ioMask[io] = 0xff;
-
-    computerConfiguration.vis1870Configuration.statusBarType = STATUSBAR_NONE;
-    computerConfiguration.vis1870Configuration.statusBarLedOut = -1;
 
     computerConfiguration.keyPadDefinitionFile = "keydefinition.txt";
 
@@ -240,8 +346,10 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.rtcCdp1879Configuration.defined = false;
     computerConfiguration.rtcM48t58Configuration.defined = false;
     computerConfiguration.rtcDs12887Configuration.defined = false;
+    computerConfiguration.rtcMm58174Configuration.defined = false;
     computerConfiguration.superBoardConfiguration.defined = false;
     computerConfiguration.memoryMapperConfiguration.defined = false;
+    computerConfiguration.memoryMapperConfiguration.nvram = false;
     computerConfiguration.multicartEmsNumber_ = -1;
     computerConfiguration.fdcConfiguration.wd1793_defined = false;
     computerConfiguration.fdcConfiguration.wd1770_defined = false;
@@ -249,34 +357,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.ideConfiguration.defined = false;
 
     computerConfiguration.numberOfVideoTypes_ = 0;
-    computerConfiguration.coinConfiguration.defined = false;
     
-    computerConfiguration.cdp1861Configuration.statusBarType = STATUSBAR_NONE;
-    computerConfiguration.cdp1861Configuration.defined = false;
-    computerConfiguration.cdp1861Configuration.efScreenOn = false;
-    computerConfiguration.cdp1861Configuration.highRes = false;
-    computerConfiguration.cdp1861Configuration.colorType = PIXIE_COLOR_DEFAULT;
-    computerConfiguration.cdp1861Configuration.doubleScreenIo = PIXIE_IN_OUT;
-
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoWidth = 64;
-    computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_DEFAULT;
-    computerConfiguration.cdp1862Configuration.defined = false;
-    computerConfiguration.cdp1864Configuration.defined = false;
-    computerConfiguration.cdp1864Configuration.screenOn = false;
-    computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_DEFAULT;
     computerConfiguration.tu58Configuration.defined = false;
 
-    computerConfiguration.studio4VideoConfiguration.defined = false;
-    computerConfiguration.vip2KVideoConfiguration.defined = false;
-    computerConfiguration.fredVideoConfiguration.defined = false;
-    computerConfiguration.mc6845Configuration.defined = false;
-    computerConfiguration.mc6847Configuration.defined = false;
-    computerConfiguration.tmsConfiguration.defined = false;
-    computerConfiguration.i8275Configuration.defined = false;
-    computerConfiguration.sn76430NConfiguration.defined = false;
-    computerConfiguration.vis1870Configuration.defined = false;
-    computerConfiguration.vis1870Configuration.useVideoModeEf = false;
-    computerConfiguration.vis1870Configuration.useBlockWrite = true;
     computerConfiguration.interlace_ = false;
 
     computerConfiguration.useHexKeyboard = false;
@@ -309,20 +392,24 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
 
     computerConfiguration.videoTerminalConfiguration.type = VTNONE;
     computerConfiguration.videoTerminalConfiguration.show = true;
-    computerConfiguration.videoTerminalConfiguration.reverseQ = -1;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = -1;
     computerConfiguration.videoTerminalConfiguration.efInterrupt = init_EfFlag();
     computerConfiguration.videoTerminalConfiguration.ef = init_EfFlag();
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].efReverse = false;
     computerConfiguration.videoTerminalConfiguration.ef.flagNumber = 4;
     computerConfiguration.videoTerminalConfiguration.external = false;
     computerConfiguration.videoTerminalConfiguration.loop_back = false;
-    computerConfiguration.videoTerminalConfiguration.uart1854_defined = false;
-    computerConfiguration.videoTerminalConfiguration.uart16450_defined = false;
+    computerConfiguration.videoTerminalConfiguration.scn2671_defined = false;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart1854_defined = false;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart16450_defined = false;
     computerConfiguration.videoTerminalConfiguration.baudR = 4;
     computerConfiguration.videoTerminalConfiguration.baudT = 4;
     computerConfiguration.videoTerminalConfiguration.baudCorrectionR = 0.5;
     computerConfiguration.videoTerminalConfiguration.baudCorrectionT = 0.5;
-    computerConfiguration.videoTerminalConfiguration.serialPort = "";
-    
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].serialPort = "";
+    for (int i=0; i<XML_VT_MAX; i++)
+        computerConfiguration.videoTerminalConfiguration.specifiedInXml[i] = false;
+
     computerConfiguration.autoCassetteLoad_ = true;
     computerConfiguration.turbo_ = true;
     computerConfiguration.ledTime_ = "100";
@@ -337,10 +424,11 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.screenDumpFileConfiguration.fileName = "screendump.png";
     computerConfiguration.videoTerminalConfiguration.xmodemFileName = "";
 
-    computerConfiguration.vip2KVideoConfiguration.sequencerFile = "2716-ntsc.hex";
     computerConfiguration.useSplashScreen_ = false;
+    computerConfiguration.splashConfiguration.text = "";
     computerConfiguration.debuggerConfiguration.videoLog_active = false;
     computerConfiguration.debuggerConfiguration.videoLog_defined = false;
+    computerConfiguration.debuggerConfiguration.pseudoVariant = "";
 
     
     computerConfiguration.locationTriggerConfiguration.resize(65536);
@@ -358,14 +446,20 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.addressLocationConfiguration.locationInfo.clear();
     computerConfiguration.addressLocationConfiguration.keyInputAddress.clear();
     computerConfiguration.addressLocationConfiguration.writeAddress.clear();
+    computerConfiguration.addressLocationConfiguration.readAddress.clear();
     computerConfiguration.addressLocationConfiguration.inReleaseAddress.clear();
     computerConfiguration.assemblerConfiguration.clear();
     computerConfiguration.cdp1851Configuration.clear();
     computerConfiguration.cdp1852Configuration.clear();
     computerConfiguration.cdp1854Configuration.clear();
     computerConfiguration.cdp1877Configuration.clear();
+    computerConfiguration.amiIntControllerConfiguration.defined = false;
     computerConfiguration.cdp1878Configuration.clear();
     computerConfiguration.cd4536bConfiguration.clear();
+    computerConfiguration.ct2425Configuration.clear();
+    computerConfiguration.ct2425CoinConfiguration.clear();
+    computerConfiguration.scn2671Configuration.clear();
+    computerConfiguration.dipConfiguration.clear();
     computerConfiguration.sepConfiguration.clear();
     computerConfiguration.memoryRamPartConfiguration.clear();
     computerConfiguration.memoryCopyConfiguration.clear();
@@ -379,8 +473,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.memoryConfiguration[1].pulldownExclude.Clear();
     computerConfiguration.memoryConfiguration[1].pulldownExclude2.Clear();
 
-    computerConfiguration.videoTerminalConfiguration.vtCharRomFileName = "vt100.bin";
-    computerConfiguration.videoTerminalConfiguration.wavFileName = "";
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName = "vt100.bin";
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavFileName = "";
 
     computerConfiguration.addressLocationConfiguration.code_start = -1;
     computerConfiguration.addressLocationConfiguration.code_start_high = -1;
@@ -395,6 +489,12 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.serialPrinterConfiguration.defined = false;
     computerConfiguration.thermalPrinterConfiguration.defined = false;
     computerConfiguration.qSerialPrinterConfiguration.defined = false;
+    computerConfiguration.pecomNetConfiguration.defined = false;
+    computerConfiguration.pecomNetConfiguration.ioGroupVector.clear();
+    computerConfiguration.pecomNetConfiguration.ef = init_EfFlag();
+    computerConfiguration.pecomNetConfiguration.dirname = "PecomFiles";
+    computerConfiguration.pecomNetConfiguration.lockfile = ".pecom_locks.json";
+    computerConfiguration.pecomNetConfiguration.printlog = "";
     computerConfiguration.cdp1851PrinterConfiguration.defined = false;
     computerConfiguration.cdp1851PrinterConfiguration.busyCycleTime = 10;
     computerConfiguration.cdp1851PrinterConfiguration.ackCycleTime = 0.5;
@@ -434,9 +534,43 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.videoTerminalConfiguration.hexModem_defined = false;
     computerConfiguration.swTapeConfiguration.defined = false;
     computerConfiguration.swTapeConfiguration.twoDecks = false;
+    computerConfiguration.swTapeConfiguration.ioGroupVector.clear();
+    computerConfiguration.swTapeConfiguration.output = init_IoPort();
+    computerConfiguration.swTapeConfiguration.outputQ = init_IoPort();
+    computerConfiguration.swTapeConfiguration.ef = init_EfFlag();
+    computerConfiguration.swTapeConfiguration.efRun = init_EfFlag();
+    computerConfiguration.swTapeConfiguration.stopDelay = 0;
+    computerConfiguration.swTapeConfiguration.endDelay = 0;
+    computerConfiguration.swTapeConfiguration.keyClear = false;
+    computerConfiguration.swTapeConfiguration.flipq = false;
+
     computerConfiguration.hwTapeConfiguration.defined = false;
     computerConfiguration.hwTapeConfiguration.twoDecks = false;
-    computerConfiguration.hwTapeConfiguration.defined = false;
+    computerConfiguration.hwTapeConfiguration.format = TAPE_FORMAT_AUTO;
+    computerConfiguration.hwTapeConfiguration.ioGroupVector.clear();
+    computerConfiguration.hwTapeConfiguration.output = init_IoPort();
+    computerConfiguration.hwTapeConfiguration.input = init_IoPort();
+    computerConfiguration.hwTapeConfiguration.outputMode = init_IoPort();
+    computerConfiguration.hwTapeConfiguration.outputSound = init_IoPort();
+    computerConfiguration.hwTapeConfiguration.ef = init_EfFlag();
+    computerConfiguration.hwTapeConfiguration.efRun = init_EfFlag();
+    computerConfiguration.hwTapeConfiguration.efBufferEmpty = init_EfFlag();
+    computerConfiguration.hwTapeConfiguration.efError = init_EfFlag();
+    computerConfiguration.hwTapeConfiguration.stopTone = false;
+    computerConfiguration.hwTapeConfiguration.startOnReset = false;
+    computerConfiguration.hwTapeConfiguration.startBit = 1;
+    computerConfiguration.hwTapeConfiguration.dataBits = 8;
+    computerConfiguration.hwTapeConfiguration.stopBit = 0;
+    computerConfiguration.hwTapeConfiguration.stopBitIgnore = false;
+    computerConfiguration.hwTapeConfiguration.stopDelay = 0;
+    computerConfiguration.hwTapeConfiguration.frequency0 = 4000;
+    computerConfiguration.hwTapeConfiguration.frequency1 = 2000;
+    computerConfiguration.hwTapeConfiguration.frequencyBorder = 3000;
+    computerConfiguration.hwTapeConfiguration.threshold8Bit = 10;
+    computerConfiguration.hwTapeConfiguration.threshold16Bit = 120;
+    computerConfiguration.hwTapeConfiguration.threshold24Bit = 1000;
+    computerConfiguration.hwTapeConfiguration.audioChannelLeft = true;
+    computerConfiguration.hwTapeConfiguration.dataChannelLeft = true;
 
     computerConfiguration.soundConfiguration.type = SOUND_OFF;
     computerConfiguration.soundConfiguration.stereo = 1;
@@ -452,12 +586,14 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show = false;
     computerConfiguration.frontPanelConfiguration[PANEL_MAIN].size.x = 0;
     computerConfiguration.frontPanelConfiguration[PANEL_MAIN].size.y = 0;
+    computerConfiguration.frontPanelConfiguration[PANEL_MAIN].backgroundColorCode = -1;
     
     computerConfiguration.mainFrontPanelConfiguration.nibbleLeds = false;
     computerConfiguration.mainFrontPanelConfiguration.dataSwitchButtons = false;
     computerConfiguration.mainFrontPanelConfiguration.dataPushButtons = false;
     computerConfiguration.mainFrontPanelConfiguration.powerButtonDefined = false;
     computerConfiguration.mainFrontPanelConfiguration.waitButtonDefined = false;
+    computerConfiguration.mainFrontPanelConfiguration.amKey = -1;
     computerConfiguration.mainFrontPanelConfiguration.xBorder = windowInfo.xBorder2;
     computerConfiguration.mainFrontPanelConfiguration.yBorder = windowInfo.yBorder2;
 
@@ -467,57 +603,43 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.hexDisplayConfiguration.output = init_IoPort();
     computerConfiguration.hexDisplayConfiguration.input = init_IoPort();
     computerConfiguration.hexDisplayConfiguration.defined = false;
+    computerConfiguration.multiSegDisplayConfiguration.defined = false;
     computerConfiguration.multiSegDisplayConfiguration.multiTilNumber = 0;
     computerConfiguration.multiSegDisplayConfiguration.tilFontFile = "";
     computerConfiguration.multiSegDisplayConfiguration.reversePolarity = false;
     computerConfiguration.multiSegDisplayConfiguration.multitilAddressLineWait = -1;
     computerConfiguration.multiSegDisplayConfiguration.multitilAddressLineHigh = -1;
+    computerConfiguration.multiSegDisplayConfiguration.man2815 = false;
+    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle = false;
+    computerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted = false;
 
     computerConfiguration.flipflopConfiguration.output = init_IoPort();
     computerConfiguration.flipflopConfiguration.ef = init_EfFlag();
 
-    computerConfiguration.dipConfiguration.defined = false;
     computerConfiguration.ioGroupConfiguration.defined = false;
 
     computerConfiguration.cvKeypadConfiguration.defined = false;
 
     computerConfiguration.bitSoundConfiguration.defined = false;
+
+    computerConfiguration.inputSoundConfiguration.defined = false;
+    computerConfiguration.inputSoundConfiguration.port = -1;
+    computerConfiguration.inputSoundConfiguration.pulse = 8;
     
     computerConfiguration.videoTerminalConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.videoTerminalConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.coinConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.coinConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.cdp1861Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.cdp1861Configuration.defaultY = mainWindowY_;
-    computerConfiguration.cdp1864Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.cdp1864Configuration.defaultY = mainWindowY_;
-    computerConfiguration.studio4VideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.studio4VideoConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.vip2KVideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.vip2KVideoConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.fredVideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.fredVideoConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.mc6845Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.mc6845Configuration.defaultY = mainWindowY_;
-    computerConfiguration.mc6847Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.mc6847Configuration.defaultY = mainWindowY_;
-    computerConfiguration.tmsConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.tmsConfiguration.defaultY = mainWindowY_;
-    computerConfiguration.i8275Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.i8275Configuration.defaultY = mainWindowY_;
-    computerConfiguration.vis1870Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.vis1870Configuration.defaultY = mainWindowY_;
-    computerConfiguration.sn76430NConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
-    computerConfiguration.sn76430NConfiguration.defaultY = mainWindowY_;
     defaultFrontPanelX_ = mainWindowX_+windowInfo.xBorder2;
     defaultFrontPanelY_ = mainWindowY_+windowInfo.mainwY+windowInfo.yBorder;
         
-    computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature = 0x4092l;
-    computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature = 0xcad2l;
-    computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature = 0xcad2l;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature = 0x4092l;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature = 0xcad2l;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = false;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = false;
     computerConfiguration.videoTerminalConfiguration.defaultBellFrequency = 800;
 
     configPointer->Read("/Xml/DebugScrt", &computerConfiguration.debuggerConfiguration.mode, true);
+    computerConfiguration.debuggerConfiguration.callAddresses.clear();
+    computerConfiguration.debuggerConfiguration.returnAddresses.clear();
     computerConfiguration.debuggerConfiguration.callRegister = configPointer->Read("/Xml/DebugCallReg", 4);
     computerConfiguration.debuggerConfiguration.callAddress = configPointer->Read("/Xml/DebugCallAddress", -1);
     computerConfiguration.debuggerConfiguration.returnRegister = configPointer->Read("/Xml/DebugRetReg", 5);
@@ -547,8 +669,6 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     for (int ef=1; ef<5; ef++)
         computerConfiguration.bitKeypadEf[ef] = false;
 
-    oldXmlFileName_ = xmlDir + xmlFile;
-    oldXmlDate_ = newDate;
     computerConfiguration.mainDir_ = dataDir_;
 
     int tagTypeInt;
@@ -558,30 +678,22 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     
     wxXmlDocument doc;
     
-    for (int fdcType = 0; fdcType<FDCTYPE_MAX; fdcType++)
-    {
-        for (int disk=0; disk<4; disk++)
-        {
-            floppy_[fdcType][disk] = "";
-            floppyDir_[fdcType][disk] = computerConfiguration.mainDir_;
-            directoryMode_[fdcType][disk] = false;
-        }
-    }
-    for (int tape=0; tape<2; tape++)
-    {
-        computerConfiguration.wavConfiguration[tape].fileName = "";
-        computerConfiguration.wavConfiguration[tape].directory = computerConfiguration.mainDir_;
-    }
-    for (int mem=0; mem<2; mem++)
-        computerConfiguration.memoryConfiguration[mem].dirname = computerConfiguration.mainDir_;
-
     if (!doc.Load(xmlDir + xmlFile))
+    {
+        p_Main->guiShowTextMessage("Error loading XML file");
         return;
+    }
     
     // start processing the XML file
     if (doc.GetRoot()->GetName() != "emmaconfig")
+    {
+        p_Main->guiShowTextMessage("Invalid XML file");
         return;
-    
+    }
+
+    oldXmlFileName_ = xmlDir + xmlFile;
+    oldXmlDate_ = newDate;
+
     wxXmlNode *child = doc.GetRoot()->GetChildren();
     
     tagTypeInt = 0;
@@ -600,6 +712,45 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         }
     }
 
+    // These & reset dirnames - this should come after parseXml_System, so mainDir is set according to system/dirname from xml file
+    videoConfigInit();
+    visConfigInit();
+    tms9918ConfigInit();
+    i8275ConfigInit();
+    scn2672ConfigInit();
+    crt8002ConfigInit();
+    mc6845ConfigInit();
+    hd44780ConfigInit();
+    mc6847ConfigInit();
+    pixieConfigInit();
+    coinVideoConfigInit();
+    sn76430NConfigInit();
+    cdp1862ConfigInit();
+    cdp1864ConfigInit();
+    fredVideoConfigInit();
+    vip2KVideoConfigInit();
+    st4VideoConfigInit();
+
+    otherConfigInit();
+    ct2425ConfigInit();
+
+    for (int fdcType = 0; fdcType<FDCTYPE_MAX; fdcType++)
+    {
+        for (int disk=0; disk<4; disk++)
+        {
+            floppy_[fdcType][disk] = "";
+            floppyDir_[fdcType][disk] = computerConfiguration.mainDir_;
+            directoryMode_[fdcType][disk] = false;
+        }
+    }
+    for (int tape=0; tape<2; tape++)
+    {
+        computerConfiguration.wavConfiguration[tape].fileName = "";
+        computerConfiguration.wavConfiguration[tape].directory = computerConfiguration.mainDir_;
+    }
+    for (int mem=0; mem<2; mem++)
+        computerConfiguration.memoryConfiguration[mem].dirname = computerConfiguration.mainDir_;
+
     computerConfiguration.memAccessConfiguration.directory = computerConfiguration.mainDir_ ;
     computerConfiguration.characterRomConfiguration.directory = computerConfiguration.mainDir_ ;
     computerConfiguration.batchConfiguration.directory = computerConfiguration.mainDir_ ;
@@ -607,10 +758,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.printerFileConfiguration.directory = computerConfiguration.mainDir_;
     computerConfiguration.screenDumpFileConfiguration.directory = computerConfiguration.mainDir_;
     computerConfiguration.videoTerminalConfiguration.xmodemDirectory = computerConfiguration.mainDir_;
-    computerConfiguration.vip2KVideoConfiguration.sequencerDirectory = computerConfiguration.mainDir_;
     computerConfiguration.multiSegDisplayConfiguration.tilFontDirectory = computerConfiguration.mainDir_;
-    computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory = computerConfiguration.mainDir_ ;
-    computerConfiguration.videoTerminalConfiguration.wavDirectory = computerConfiguration.mainDir_ ;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory = computerConfiguration.mainDir_ ;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory = computerConfiguration.mainDir_ ;
     computerConfiguration.videoTerminalConfiguration.qOutput = init_IoPort();
     for (int cassetteNumber=0; cassetteNumber<2; cassetteNumber++)
         computerConfiguration.wavConfiguration[cassetteNumber].directory = computerConfiguration.mainDir_ ;
@@ -656,11 +806,11 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                 }
                 else
                 {
-                    if (child->GetAttribute("type") == "io")
+                    if (child->GetAttribute("type", wxEmptyString) == "io")
                         parseXml_FrontPanel (*child, PANEL_MAIN);
                     else
                     {
-                        if (child->GetAttribute("init") == "on")
+                        if (child->GetAttribute("init", wxEmptyString) == "on")
                             computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show = true;
                         
                         computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined = true;
@@ -677,95 +827,101 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
 
             case TAG_DISK:
                 computerConfiguration.fdcConfiguration.drives = (int) ((parseXml_Number(*child, "drives")-1)&0x3) + 1;
-                if (child->GetAttribute("type") == "upd765")
+                if (child->GetAttribute("type", wxEmptyString) == "upd765")
                     parseXml_Upd765 (*child);
-                if (child->GetAttribute("type") == "1793")
+                if (child->GetAttribute("type", wxEmptyString) == "1793")
                 {
                     computerConfiguration.fdcConfiguration.wd1793_defined = true;
                     parseXml_FdcDisk (*child);
                 }
-                if (child->GetAttribute("type") == "1770")
+                if (child->GetAttribute("type", wxEmptyString) == "1770")
                 {
                     computerConfiguration.fdcConfiguration.wd1770_defined = true;
                     parseXml_FdcDisk (*child);
                 }
-                if (child->GetAttribute("type") == "ide")
+                if (child->GetAttribute("type", wxEmptyString) == "ide")
                     parseXml_IdeDisk (*child);
-                if (child->GetAttribute("type") == "tu58")
+                if (child->GetAttribute("type", wxEmptyString) == "tu58")
                     parseXml_Tu58Disk (*child);
             break;
                 
             case TAG_VIDEO:
-                if (child->GetAttribute("type") == "coin")
+                if (child->GetAttribute("type", wxEmptyString) == "coin")
                     parseXml_CoinVideo (*child);
-                if (child->GetAttribute("type") == "pixie" || child->GetAttribute("type") == "cdp1861" || child->GetAttribute("type") == "1861")
+                if (child->GetAttribute("type", wxEmptyString) == "pixie" || child->GetAttribute("type", wxEmptyString) == "cdp1861" || child->GetAttribute("type", wxEmptyString) == "1861")
                     parseXml_PixieVideo (*child);
-                if (child->GetAttribute("type") == "cdp1862" || child->GetAttribute("type") == "1862")
-                    parseXml_1862Video (*child);
-                if (child->GetAttribute("type") == "cdp1864" || child->GetAttribute("type") == "1864")
-                    parseXml_1864Video (*child);
-                if (child->GetAttribute("type") == "vip2k")
+                if (child->GetAttribute("type", wxEmptyString) == "cdp1862" || child->GetAttribute("type", wxEmptyString) == "1862")
+                    parseXml_Cdp1862Video (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "cdp1864" || child->GetAttribute("type", wxEmptyString) == "1864")
+                    parseXml_Cdp1864Video (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "vip2k")
                     parseXml_Vip2KVideo (*child);
-                if (child->GetAttribute("type") == "fred")
-                    parseXml_fredVideo (*child);
-                if (child->GetAttribute("type") == "mc6845")
+                if (child->GetAttribute("type", wxEmptyString) == "fred")
+                    parseXml_FredVideo (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "scn2672")
+                    parseXml_Scn2672Video (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "crt8002")
+                    parseXml_Crt8002Video (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "mc6845")
                     parseXml_MC6845Video (*child);
-                if (child->GetAttribute("type") == "mc6847")
+                if (child->GetAttribute("type", wxEmptyString) == "mc6847")
                     parseXml_MC6847Video (*child);
-                if (child->GetAttribute("type") == "tms9918")
+                if (child->GetAttribute("type", wxEmptyString) == "hd44780")
+                    parseXml_HD44780Video (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "tms9918")
                     parseXml_TMS9918Video (*child);
-                if (child->GetAttribute("type") == "intel8275")
+                if (child->GetAttribute("type", wxEmptyString) == "intel8275")
                     parseXml_Intel8275Video (*child);
-                if (child->GetAttribute("type") == "1870")
+                if (child->GetAttribute("type", wxEmptyString) == "1870")
                     parseXml_VisVideo (*child);
-                if (child->GetAttribute("type") == "sn76430n")
+                if (child->GetAttribute("type", wxEmptyString) == "sn76430n")
                     parseXml_SN76430NVideo (*child);
-                if (child->GetAttribute("type") == "st4")
+                if (child->GetAttribute("type", wxEmptyString) == "st4")
                     parseXml_St4Video (*child);
             break;
 
             case TAG_KEYBOARD:
-                if (child->GetAttribute("type") == "ps2")
+                if (child->GetAttribute("type", wxEmptyString) == "ps2")
                 {
                    computerConfiguration.ps2KeyboardConfiguration.interrupt = false;
                    parseXml_Ps2Keyboard (*child);
                 }
-                if (child->GetAttribute("type") == "ps2-interrupt")
+                if (child->GetAttribute("type", wxEmptyString) == "ps2-interrupt")
                 {
                    computerConfiguration.ps2KeyboardConfiguration.interrupt = true;
                    parseXml_Ps2Keyboard (*child);
                 }
-                if (child->GetAttribute("type") == "ps2-gpio")
+                if (child->GetAttribute("type", wxEmptyString) == "ps2-gpio")
                 {
                    parseXml_Gpio (*child);
                 }
-                if (child->GetAttribute("type") == "ps2-89C4051")
+                if (child->GetAttribute("type", wxEmptyString) == "ps2-89C4051")
                 {
                    parseXml_Gpio (*child);
                 }
-                if (child->GetAttribute("type") == "ascii")
+                if (child->GetAttribute("type", wxEmptyString) == "ascii")
                    parseXml_AsciiKeyboard (*child);
-                if (child->GetAttribute("type") == "1871")
+                if (child->GetAttribute("type", wxEmptyString) == "1871")
                    parseXml_1871Keyboard (*child);
-                if (child->GetAttribute("type") == "latch")
+                if (child->GetAttribute("type", wxEmptyString) == "latch")
                     parseXml_LatchKeyboard (*child);
-                if (child->GetAttribute("type") == "matrix")
+                if (child->GetAttribute("type", wxEmptyString) == "matrix")
                     parseXml_MatrixKeyboard (*child);
             break;
 
             case TAG_CDP1851:
                 if (child->HasAttribute("connection"))
                 {
-                    if (child->GetAttribute("connection") == "window")
+                    if (child->GetAttribute("connection", wxEmptyString) == "window")
                     {
                         pioConnection = PIO_CONNECTION_WINDOW;
-                        parseXml_Cdp1851 (*child, child->GetAttribute("init") == "on", pioConnection);
+                        parseXml_Cdp1851 (*child, child->GetAttribute("init", wxEmptyString) == "on", pioConnection);
                     }
                     else
                     {
-                        if (child->GetAttribute("connection") == "printer")
+                        if (child->GetAttribute("connection", wxEmptyString) == "printer")
                             pioConnection = PIO_CONNECTION_PRINTER;
-                        if (child->GetAttribute("connection") == "none")
+                        if (child->GetAttribute("connection", wxEmptyString) == "none")
                             pioConnection = PIO_CONNECTION_NONE;
                         parseXml_Cdp1851 (*child, false, pioConnection);
                     }
@@ -773,23 +929,28 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                 else
                 {
                     pioConnection = PIO_CONNECTION_WINDOW;
-                    parseXml_Cdp1851 (*child, child->GetAttribute("init") == "on", pioConnection);
+                    parseXml_Cdp1851 (*child, child->GetAttribute("init", wxEmptyString) == "on", pioConnection);
                 }
             break;
 
             case TAG_CDP1852:
-                parseXml_Cdp1852 (*child, child->GetAttribute("init") == "on");
+                parseXml_Cdp1852 (*child, child->GetAttribute("init", wxEmptyString) == "on");
             break;
 
             case TAG_CDP1854:
-                if (child->GetAttribute("connection") == "tu58")
+                if (child->GetAttribute("connection", wxEmptyString) == "tu58")
                     uartConnection = UART_CONNECTION_TU58;
-                if (child->GetAttribute("connection") == "vt1802")
+                if (child->GetAttribute("connection", wxEmptyString) == "vt1802")
                     uartConnection = UART_CONNECTION_VT1802;
-                if (child->GetAttribute("connection") == "vis1802")
+                if (child->GetAttribute("connection", wxEmptyString) == "vis1802")
                     uartConnection = UART_CONNECTION_VIS1802;
-                if (child->GetAttribute("connection") == "vt100")
+                if (child->GetAttribute("connection", wxEmptyString) == "vt100")
                     uartConnection = UART_CONNECTION_VT100;
+                if (child->GetAttribute("connection", wxEmptyString) == "loop_back")
+                {
+                    computerConfiguration.videoTerminalConfiguration.loop_back = true;
+                    uartConnection = UART_CONNECTION_LOOP_BACK;
+                }
                 parseXml_Cdp1854 (*child, uartConnection);
             break;
 
@@ -809,19 +970,52 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             case TAG_CD4536B:
                 parseXml_Cd4536b (*child);
             break;
+                
+            case TAG_CT2425_FW:
+                parseXml_Ct2425Coins (*child);
+            break;
+                
+            case TAG_CT2425:
+                parseXml_Ct2425 (*child);
+            break;
 
             case TAG_MM57109:
                 parseXml_Mm57109 (*child);
+            break;
+
+            case TAG_SCN2671:
+                if (child->GetAttribute("connection", wxEmptyString) == "tu58")
+                    uartConnection = UART_CONNECTION_TU58;
+                if (child->GetAttribute("connection", wxEmptyString) == "vt1802")
+                    uartConnection = UART_CONNECTION_VT1802;
+                if (child->GetAttribute("connection", wxEmptyString) == "vis1802")
+                    uartConnection = UART_CONNECTION_VIS1802;
+                if (child->GetAttribute("connection", wxEmptyString) == "vt100")
+                    uartConnection = UART_CONNECTION_VT100;
+                if (child->GetAttribute("connection", wxEmptyString) == "loop_back")
+                {
+                    computerConfiguration.videoTerminalConfiguration.loop_back = true;
+                    uartConnection = UART_CONNECTION_LOOP_BACK;
+                }
+                parseXml_Scn2671 (*child, uartConnection);
             break;
 
             case TAG_AD_CONVERTOR:
                 parseXml_AdConvertor (*child);
             break;
 
+            case TAG_AMI_INT_CONTROLLER:
+                parseXml_AmiIntController (*child);
+            break;
+
+            case TAG_PECOMNET:
+                parseXml_PecomNet (*child);
+            break;
+
             case TAG_KEYPAD:
-                if (child->GetAttribute("type") == "elf")
+                if (child->GetAttribute("type", wxEmptyString) == "elf")
                     parseXml_ElfKeypad (*child);
-                if (child->GetAttribute("type") == "latch")
+                if (child->GetAttribute("type", wxEmptyString) == "latch")
                 {
                     if (child->HasAttribute("pad"))
                     {
@@ -829,10 +1023,10 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                         {
                             padLetter.Printf("%c", pad+97-1);
                             padNumber.Printf("%c", pad+49-1);
-                            if (child->GetAttribute("pad") == padLetter || child->GetAttribute("pad") == padNumber)
+                            if (child->GetAttribute("pad", wxEmptyString) == padLetter || child->GetAttribute("pad", wxEmptyString) == padNumber)
                             {
-                                computerConfiguration.keyLatchConfiguration[pad].padNumberStr = " " + child->GetAttribute("pad");
-                                computerConfiguration.keyLatchConfiguration[pad].padNumberStr = computerConfiguration.keyLatchConfiguration[pad].padNumberStr.Capitalize();
+                                computerConfiguration.keyLatchConfiguration[pad].padNumberStr = " " + child->GetAttribute("pad", wxEmptyString);
+                                computerConfiguration.keyLatchConfiguration[pad].padNumberStr = EMMA_CAPITALIZE(computerConfiguration.keyLatchConfiguration[pad].padNumberStr);
                                 if (parseXml_Number(*child, "keys") == 10)
                                     computerConfiguration.numberOfPadKeys = 10;
                                 parseXml_LatchKeypad (pad, *child);
@@ -847,22 +1041,22 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                         parseXml_LatchKeypad (1, *child);
                     }
                 }
-                if (child->GetAttribute("type") == "fred")
+                if (child->GetAttribute("type", wxEmptyString) == "fred")
                     parseXml_FredKeypad (*child);
-                if (child->GetAttribute("type") == "hug" || child->GetAttribute("type") == "eti")
+                if (child->GetAttribute("type", wxEmptyString) == "hug" || child->GetAttribute("type", wxEmptyString) == "eti")
                     parseXml_EtiKeypad (*child);
-                if (child->GetAttribute("type") == "cv")
+                if (child->GetAttribute("type", wxEmptyString) == "cv")
                     parseXml_CvKeypad (*child);
-                if (child->GetAttribute("type") == "bit")
+                if (child->GetAttribute("type", wxEmptyString) == "bit")
                 {
                     for (int pad=0; pad<MAX_BITKEYPADS; pad++)
                     {
                         padLetter.Printf("%c", pad+97);
                         padNumber.Printf("%c", pad+49);
-                        if (child->GetAttribute("pad") == padLetter || child->GetAttribute("pad") == padNumber)
+                        if (child->GetAttribute("pad", wxEmptyString) == padLetter || child->GetAttribute("pad", wxEmptyString) == padNumber)
                         {
-                            computerConfiguration.bitKeypadConfiguration[pad].number = child->GetAttribute("pad");
-                            computerConfiguration.bitKeypadConfiguration[pad].number = computerConfiguration.bitKeypadConfiguration[pad].number.Capitalize();
+                            computerConfiguration.bitKeypadConfiguration[pad].number = child->GetAttribute("pad", wxEmptyString);
+                            computerConfiguration.bitKeypadConfiguration[pad].number = EMMA_CAPITALIZE(computerConfiguration.bitKeypadConfiguration[pad].number);
                             if (parseXml_Number(*child, "keys") == 10)
                                 computerConfiguration.numberOfPadKeys = 10;
                             parseXml_BitKeypad (pad, *child);
@@ -876,10 +1070,10 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                 {
                     padLetter.Printf("%c", pad+97);
                     padNumber.Printf("%c", pad+49);
-                    if (child->GetAttribute("pad") == padLetter || child->GetAttribute("pad") == padNumber)
+                    if (child->GetAttribute("pad", wxEmptyString) == padLetter || child->GetAttribute("pad", wxEmptyString) == padNumber)
                     {
-                        computerConfiguration.bitKeypadConfiguration[pad].number = child->GetAttribute("pad");
-                        computerConfiguration.bitKeypadConfiguration[pad].number = computerConfiguration.bitKeypadConfiguration[pad].number.Capitalize();
+                        computerConfiguration.bitKeypadConfiguration[pad].number = child->GetAttribute("pad", wxEmptyString);
+                        computerConfiguration.bitKeypadConfiguration[pad].number = EMMA_CAPITALIZE(computerConfiguration.bitKeypadConfiguration[pad].number);
                         if (parseXml_Number(*child, "keys") == 10)
                             computerConfiguration.numberOfPadKeys = 10;
                         parseXml_BitKeypad (pad, *child);
@@ -892,33 +1086,46 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_VT:
-                if (child->GetAttribute("type") == "vt100")
+                if (child->GetAttribute("type", wxEmptyString) == "vt100")
                     computerConfiguration.videoTerminalConfiguration.type = VT100;
-                if (child->GetAttribute("type") == "vt52")
+                if (child->GetAttribute("type", wxEmptyString) == "vt52")
                 {
                     computerConfiguration.videoTerminalConfiguration.type = VT52;
-                    computerConfiguration.videoTerminalConfiguration.vtCharRomFileName = "vt52.a.bin";
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName = "vt52.a.bin";
                 }
-                if (child->GetAttribute("type") == "external")
+                if (child->GetAttribute("type", wxEmptyString) == "external")
                 {
                     computerConfiguration.videoTerminalConfiguration.external = true;
                     computerConfiguration.videoTerminalConfiguration.type = VTNONE;
                 }
-                if (child->GetAttribute("type") == "loop_back")
+                if (child->GetAttribute("type", wxEmptyString) == "loop_back")
                 {
                     computerConfiguration.videoTerminalConfiguration.loop_back = true;
                     computerConfiguration.videoTerminalConfiguration.type = VTNONE;
                 }
-                if (child->GetAttribute("connection") == "serial")
-                    parseXml_SerialVt (*child);
-                if (child->GetAttribute("connection") == "uart1854")
+                if (child->GetAttribute("connection", wxEmptyString) == "serial")
                 {
-                    computerConfiguration.videoTerminalConfiguration.uart1854_defined = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_16450] = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_1854] = true;
+                    parseXml_SerialVt (*child);
+                }
+                if (child->GetAttribute("connection", wxEmptyString) == "scn2671")
+                {
+                    computerConfiguration.videoTerminalConfiguration.scn2671_defined = true;
+                    parseXml_Scn2671Vt (*child);
+                }
+                if (child->GetAttribute("connection", wxEmptyString) == "uart1854")
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart1854_defined = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_16450] = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_1854] = true;
                     parseXml_UartVt (*child, false);
                 }
-                if (child->GetAttribute("connection") == "uart16450")
+                if (child->GetAttribute("connection", wxEmptyString) == "uart16450")
                 {
-                    computerConfiguration.videoTerminalConfiguration.uart16450_defined = true;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart16450_defined = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_16450] = true;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_UART_1854] = true;
                     parseXml_UartVt (*child, true);
                 }
             break;
@@ -926,39 +1133,39 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             case TAG_PRINTER:
                 if (child->HasAttribute("connection"))
                 {
-                    if (child->GetAttribute("connection") == "cdp1851")
+                    if (child->GetAttribute("connection", wxEmptyString) == "cdp1851")
                     {
                         parseXml_Cdp1851_Printer (*child);
                     }
                 }
                 else
                 {
-                    if (child->GetAttribute("type") == "")
+                    if (child->GetAttribute("type", wxEmptyString) == "")
                     {
                         computerConfiguration.basicPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, PRINTER_BASIC);
                     }
-                    if (child->GetAttribute("type") == "q")
+                    if (child->GetAttribute("type", wxEmptyString) == "q")
                     {
                         computerConfiguration.qSerialPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, PRINTER_SERIAL_Q);
                     }
-                    if (child->GetAttribute("type") == "centronics")
+                    if (child->GetAttribute("type", wxEmptyString) == "centronics")
                     {
                         computerConfiguration.centronicsPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, PRINTER_CENTRONICS);
                     }
-                    if (child->GetAttribute("type") == "parallel")
+                    if (child->GetAttribute("type", wxEmptyString) == "parallel")
                     {
                         computerConfiguration.parallelPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, PRINTER_PARALLEL);
                     }
-                    if (child->GetAttribute("type") == "serial")
+                    if (child->GetAttribute("type", wxEmptyString) == "serial")
                     {
                         computerConfiguration.serialPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, PRINTER_SERIAL);
                     }
-                    if (child->GetAttribute("type") == "thermal")
+                    if (child->GetAttribute("type", wxEmptyString) == "thermal")
                     {
                         computerConfiguration.thermalPrinterConfiguration.defined = true;
                         parseXml_Printer (*child, COMXTHPRINTER);
@@ -967,9 +1174,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_CASSETTE:
-                if (child->GetAttribute("type") == "cv")
+                if (child->GetAttribute("type", wxEmptyString) == "cv")
                 {
-                    if (child->GetAttribute("decks") == "2")
+                    if (child->GetAttribute("decks", wxEmptyString) == "2")
                         computerConfiguration.hwTapeConfiguration.twoDecks = true;
                     computerConfiguration.hwTapeConfiguration.defined = true;
                     computerConfiguration.hwTapeConfiguration.format = TAPE_FORMAT_CV;
@@ -977,9 +1184,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                 }
                 else
                 {
-                    if (child->GetAttribute("type") == "fred")
+                    if (child->GetAttribute("type", wxEmptyString) == "fred")
                     {
-                        if (child->GetAttribute("decks") == "2")
+                        if (child->GetAttribute("decks", wxEmptyString) == "2")
                             computerConfiguration.hwTapeConfiguration.twoDecks = true;
                         computerConfiguration.hwTapeConfiguration.defined = true;
                         computerConfiguration.hwTapeConfiguration.format = TAPE_FORMAT_AUTO;
@@ -987,7 +1194,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
                     }
                     else
                     {
-                        if (child->GetAttribute("decks") == "2")
+                        if (child->GetAttribute("decks", wxEmptyString) == "2")
                             computerConfiguration.swTapeConfiguration.twoDecks = true;
                         computerConfiguration.swTapeConfiguration.defined = true;
                         parseXml_SwCassette (*child);
@@ -996,21 +1203,25 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_SOUND:
-                if (child->GetAttribute("type") == "q")
+                if (child->GetAttribute("type", wxEmptyString) == "q")
                     parseXml_QSound (*child);
-                if (child->GetAttribute("type") == "studio")
+                if (child->GetAttribute("type", wxEmptyString) == "studio")
                     parseXml_StudioSound (*child);
-                if (child->GetAttribute("type") == "bit")
+                if (child->GetAttribute("type", wxEmptyString) == "bit")
                     parseXml_OutBitSound (*child);
-                if (child->GetAttribute("type") == "cdp1863" || child->GetAttribute("type") == "1863")
+                if (child->GetAttribute("type", wxEmptyString) == "coin")
+                    parseXml_CoinSound (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "input")
+                    parseXml_InputSound (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "cdp1863" || child->GetAttribute("type", wxEmptyString) == "1863")
                     parseXml_Cdp1863Sound (*child);
-                if (child->GetAttribute("type") == "8912")
+                if (child->GetAttribute("type", wxEmptyString) == "8912")
                     parseXml_AY_3_8912Sound (*child);
-                if (child->GetAttribute("type") == "vp550")
+                if (child->GetAttribute("type", wxEmptyString) == "vp550")
                     computerConfiguration.soundConfiguration.type = SOUND_SUPER_VP550;
-                if (child->GetAttribute("type") == "vp551")
+                if (child->GetAttribute("type", wxEmptyString) == "vp551")
                     computerConfiguration.soundConfiguration.type = SOUND_SUPER_VP551;
-                if (child->GetAttribute("stereo") == "on")
+                if (child->GetAttribute("stereo", wxEmptyString) == "on")
                     computerConfiguration.soundConfiguration.stereo = 2;
             break;
 
@@ -1020,6 +1231,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_HEXMODEM:
+                computerConfiguration.videoTerminalConfiguration.hexModem_cdp18s020 = (child->GetAttribute("type", wxEmptyString) == "cdp18S020");
                 computerConfiguration.videoTerminalConfiguration.hexModem_defined = true;
                 parseXml_Xmodem (*child);
             break;
@@ -1041,16 +1253,18 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_RTC:
-                if (child->GetAttribute("type") == "cdp1879")
+                if (child->GetAttribute("type", wxEmptyString) == "cdp1879")
                     parseXml_RtcCdp1879 (*child);
-                if (child->GetAttribute("type") == "m48t58")
+                if (child->GetAttribute("type", wxEmptyString) == "m48t58")
                     parseXml_RtcM48T58 (*child);
-                if (child->GetAttribute("type") == "ds12887")
+                if (child->GetAttribute("type", wxEmptyString) == "ds12887")
                     parseXml_RtcDS12887 (*child);
+                if (child->GetAttribute("type", wxEmptyString) == "mm58174")
+                    parseXml_RtcMM58174 (*child);
             break;
 
             case TAG_USB:
-                if (child->GetAttribute("type") == "superboard")
+                if (child->GetAttribute("type", wxEmptyString) == "superboard")
                     parseXml_UsbSuperBoard (*child);
             break;
 
@@ -1150,6 +1364,15 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         lastPosition = position;
         numberOfFrontPanels_++;
     }
+    
+    if (!mode_.gui)
+        return;
+
+    position = XRCCTRL(*this, "VideoTraceWindow", wxTextCtrl)->GetPosition();
+    XRCCTRL(*this, "VideoTraceWindow", wxTextCtrl)->SetPosition(wxPoint(videoConfigWidth_, position.y));
+
+    position = XRCCTRL(*this, "OtherTraceWindow", wxTextCtrl)->GetPosition();
+    XRCCTRL(*this, "OtherTraceWindow", wxTextCtrl)->SetPosition(wxPoint(otherConfigWidth_, position.y));
 }
 
 void XmlParser::parseXml_System(wxXmlNode &node)
@@ -1170,6 +1393,7 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         "int",
         "statusbar",
         "comment",
+        "wait",
         "undefined"
     };
 
@@ -1189,6 +1413,7 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         TAG_INT,
         TAG_STATUSBAR,
         TAG_COMMENT,
+        TAG_WAIT,
         TAG_UNDEFINED
     };
     
@@ -1199,6 +1424,8 @@ void XmlParser::parseXml_System(wxXmlNode &node)
     computerInfo.configuration = "";
     computerConfiguration.monitorConfiguration.ef = init_EfFlag();
     computerConfiguration.monitorConfiguration.ioGroupVector.clear();
+    computerConfiguration.statusBarType = STATUSBAR_NONE;
+    computerConfiguration.vis1870Configuration.statusBarLedOut = -1;
 
     wxString guiName;
 
@@ -1214,11 +1441,11 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_NAME:
-                computerInfo.name = child->GetNodeContent();
+                computerInfo.name = xmlTextToNative(child->GetNodeContent());
             break;
 
             case TAG_CONFIG:
-                computerInfo.configuration = child->GetNodeContent();
+                computerInfo.configuration = xmlTextToNative(child->GetNodeContent());
             break;
                 
             case TAG_CPU:
@@ -1231,11 +1458,11 @@ void XmlParser::parseXml_System(wxXmlNode &node)
                 
             case TAG_BOOT:
                 computerConfiguration.autoBootConfiguration.defined = true;
-                if (child->GetAttribute("start") == "no")
+                if (child->GetAttribute("start", wxEmptyString) == "no")
                  computerConfiguration.autoBootConfiguration.defined = false;
-                if (child->GetAttribute("dma") == "out")
+                if (child->GetAttribute("dma", wxEmptyString) == "out")
                     computerConfiguration.autoBootConfiguration.dmaOutOnBoot = true;
-                if (child->GetAttribute("dma") == "zero")
+                if (child->GetAttribute("dma", wxEmptyString) == "zero")
                     computerConfiguration.autoBootConfiguration.dmaOutOnBootIfMem0is0 = true;
 
                 computerConfiguration.autoBootConfiguration.address = getHexDec(child->GetNodeContent());
@@ -1247,13 +1474,13 @@ void XmlParser::parseXml_System(wxXmlNode &node)
             break;
                 
             case TAG_INIT:
-                if (child->GetAttribute("ef") == "1")
+                if (child->GetAttribute("ef", wxEmptyString) == "1")
                     computerConfiguration.defaultEfConfiguration.ef1 = (int)parseXml_Number(*child);
-                if (child->GetAttribute("ef") == "2")
+                if (child->GetAttribute("ef", wxEmptyString) == "2")
                     computerConfiguration.defaultEfConfiguration.ef2 = (int)parseXml_Number(*child);
-                if (child->GetAttribute("ef") == "3")
+                if (child->GetAttribute("ef", wxEmptyString) == "3")
                     computerConfiguration.defaultEfConfiguration.ef3 = (int)parseXml_Number(*child);
-                if (child->GetAttribute("ef") == "4")
+                if (child->GetAttribute("ef", wxEmptyString) == "4")
                     computerConfiguration.defaultEfConfiguration.ef4 = (int)parseXml_Number(*child);
             break;
 
@@ -1263,14 +1490,15 @@ void XmlParser::parseXml_System(wxXmlNode &node)
             break;
 
             case TAG_DIRNAME:
-                computerConfiguration.mainDir_ = dataDir_ + child->GetNodeContent();
+                computerConfiguration.mainComputerFolder_ = child->GetNodeContent();
+                computerConfiguration.mainDir_ = dataDir_ + computerConfiguration.mainComputerFolder_;
                 if (computerConfiguration.mainDir_.Right(1) != pathSeparator_)
                     computerConfiguration.mainDir_ += pathSeparator_;
             break;
                 
             case TAG_DMA:
                 computerConfiguration.dmaConfiguration.defined = true;
-                if (child->GetAttribute("out") == "q")
+                if (child->GetAttribute("out", wxEmptyString) == "q")
                     computerConfiguration.dmaConfiguration.startOnFirstQ = true;
                 else
                     computerConfiguration.dmaConfiguration.startOnFirstOut = (int)parseXml_Number(*child, "out");
@@ -1287,19 +1515,23 @@ void XmlParser::parseXml_System(wxXmlNode &node)
                 computerConfiguration.interruptConfiguration.cycleValue = (int)parseXml_Number(*child);
             break;
 
+            case TAG_WAIT:
+                computerConfiguration.waitOnStartup = (child->GetNodeContent() == "on");
+            break;
+
             case TAG_STATUSBAR:
                 if (child->GetNodeContent() == "comx")
-                    computerConfiguration.vis1870Configuration.statusBarType = STATUSBAR_COMX;
+                    computerConfiguration.statusBarType = STATUSBAR_COMX;
                 if (child->GetNodeContent() == "diag")
-                    computerConfiguration.vis1870Configuration.statusBarType = STATUSBAR_DIAG;
+                    computerConfiguration.statusBarType = STATUSBAR_DIAG;
                 if (child->GetNodeContent() == "cidelsa")
                 {
-                    computerConfiguration.vis1870Configuration.statusBarType = STATUSBAR_CIDELSA;
+                    computerConfiguration.statusBarType = STATUSBAR_CIDELSA;
                     if (child->HasAttribute("out"))
                         computerConfiguration.vis1870Configuration.statusBarLedOut = (int)parseXml_Number(*child, "out");
                 }
                 if (child->GetNodeContent() == "vip2")
-                    computerConfiguration.cdp1861Configuration.statusBarType = STATUSBAR_VIP2;
+                    computerConfiguration.statusBarType = STATUSBAR_VIP2;
             break;
 
             case TAG_COMMENT:
@@ -1570,6 +1802,7 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
     {
         "key_input",
         "write_address",
+        "read_address",
         "in_release",
         "code_start",
         "code_start_high",
@@ -1615,6 +1848,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
         "vis_buildin_game",
         "set_pseudo_am4kbas2020",
         "set_pseudo_am4kbas1978",
+        "start_net",
+        "stop_net",
         "comment",
         "undefined"
     };
@@ -1623,6 +1858,7 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
     {
         TAG_KEYINPUT,
         TAG_WRITE_ADDRESS,
+        TAG_READ_ADDRESS,
         TAG_IN_RELEASE,
         TAG_CODE_START,
         TAG_CODE_START_HIGH,
@@ -1668,6 +1904,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
         TAG_VISICOM_BUILD_IN_GAME,
         TAG_SET_PSEUDO_AM4KBAS2020,
         TAG_SET_PSEUDO_AM4KBAS1978,
+        TAG_START_NET,
+        TAG_STOP_NET,
         TAG_COMMENT,
         TAG_UNDEFINED,
     };
@@ -1680,7 +1918,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
     CheckRegInfo newRegInfo;
     char newtrigger;
     WriteAddress writeAddress;
-        
+    ReadAddress readAddress;
+
     wxXmlNode *child = node.GetChildren();
     while (child)
     {
@@ -1707,12 +1946,21 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
                 writeAddress.address = (Word)getHexDec(child->GetNodeContent());
                 writeAddress.value = (int)parseXml_Number(*child, "value");
                 
-                if (child->GetAttribute("function") == "debug")
+                if (child->GetAttribute("function", wxEmptyString) == "debug")
                     writeAddress.function = WRITE_ADDRESS_DEBUG;
 
                 computerConfiguration.addressLocationConfiguration.writeAddress.push_back(writeAddress);
             break;
+               
+            case TAG_READ_ADDRESS:
+                readAddress.address = (Word)getHexDec(child->GetNodeContent());
                 
+                if (child->GetAttribute("function", wxEmptyString) == "debug")
+                    readAddress.function = READ_ADDRESS_DEBUG;
+
+                computerConfiguration.addressLocationConfiguration.readAddress.push_back(readAddress);
+            break;
+
             case TAG_IN_RELEASE:
                 addressLocationConfiguration = child->GetNodeContent();
                 while (addressLocationConfiguration != "")
@@ -1788,14 +2036,16 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
             case TAG_VISICOM_BUILD_IN_GAME:
             case TAG_SET_PSEUDO_AM4KBAS2020:
             case TAG_SET_PSEUDO_AM4KBAS1978:
+            case TAG_START_NET:
+            case TAG_STOP_NET:
                 newInfo.type = tagTypeInt-TAG_RESET_STATE;
 
-                newInfo.additionalAddress = getHexDec(child->GetAttribute("info"));
+                newInfo.additionalAddress = getHexDec(child->GetAttribute("info", wxEmptyString));
 
                 if (child->HasAttribute("address"))
                 {
-                    addressLocationConfiguration = child->GetAttribute("address");
-                    addressValues = child->GetAttribute("value");
+                    addressLocationConfiguration = child->GetAttribute("address", wxEmptyString);
+                    addressValues = child->GetAttribute("value", wxEmptyString);
                     while (addressLocationConfiguration != "")
                     {
                         newAddressInfo.checkAddress = getNextHexDec(&addressLocationConfiguration);
@@ -1808,8 +2058,8 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
 
                 if (child->HasAttribute("reg"))
                 {
-                    addressLocationConfiguration = child->GetAttribute("reg");
-                    addressValues = child->GetAttribute("value");
+                    addressLocationConfiguration = child->GetAttribute("reg", wxEmptyString);
+                    addressValues = child->GetAttribute("value", wxEmptyString);
                     while (addressLocationConfiguration != "")
                     {
                         newRegInfo.checkReg = getNextHexDec(&addressLocationConfiguration);
@@ -1825,16 +2075,16 @@ void XmlParser::parseXml_Locations(wxXmlNode &node)
                     switch (tagTypeInt)
                     {
                         case TAG_RESET_STATE:
-                            computerConfiguration.stateCommand_[RESETSTATE] = child->GetAttribute("command");
+                            computerConfiguration.stateCommand_[RESETSTATE] = child->GetAttribute("command", wxEmptyString);
                         break;
                         case TAG_UT_STATE:
-                            computerConfiguration.stateCommand_[UTSTATE] = child->GetAttribute("command");
+                            computerConfiguration.stateCommand_[UTSTATE] = child->GetAttribute("command", wxEmptyString);
                         break;
                         case TAG_BASIC_STATE:
-                            computerConfiguration.stateCommand_[BASICSTATE] = child->GetAttribute("command");
+                            computerConfiguration.stateCommand_[BASICSTATE] = child->GetAttribute("command", wxEmptyString);
                         break;
                         case TAG_BASIC_STATE_CW:
-                            computerConfiguration.stateCommand_[BASICSTATECW] = child->GetAttribute("command");
+                            computerConfiguration.stateCommand_[BASICSTATECW] = child->GetAttribute("command", wxEmptyString);
                         break;
                     }
                 }
@@ -1963,7 +2213,7 @@ void XmlParser::parseXml_Bootstrap(wxXmlNode &node)
             break;
 
             case TAG_TIMER:
-                if (child->GetAttribute("type") == "onin")
+                if (child->GetAttribute("type", wxEmptyString) == "onin")
                     computerConfiguration.bootstrapConfiguration.type = BOOTSTRAPTIMER_ONIN;
                 else
                     computerConfiguration.bootstrapConfiguration.type = BOOTSTRAPTIMER;
@@ -2072,16 +2322,16 @@ void XmlParser::parseXml_IdeDisk(wxXmlNode &node)
             break;
 
             case TAG_IN:
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                     computerConfiguration.ideConfiguration.status = parseXml_IoPort(*child, IDE_READ_STATUS_IN);
-                if (child->GetAttribute("type") == "read")
+                if (child->GetAttribute("type", wxEmptyString) == "read")
                     computerConfiguration.ideConfiguration.input = parseXml_IoPort(*child, IDE_READ_PORT_IN);
             break;
 
            case TAG_OUT:
-                if (child->GetAttribute("type") == "select")
+                if (child->GetAttribute("type", wxEmptyString) == "select")
                     computerConfiguration.ideConfiguration.selectOutput = parseXml_IoPort(*child, IDE_SELECT_PORT_OUT);
-                if (child->GetAttribute("type") == "write")
+                if (child->GetAttribute("type", wxEmptyString) == "write")
                     computerConfiguration.ideConfiguration.writeOutput = parseXml_IoPort(*child, IDE_WRITE_PORT_OUT);
             break;
                 
@@ -2186,16 +2436,16 @@ void XmlParser::parseXml_FdcDisk(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_IN:
-                if (child->GetAttribute("type") == "read")
+                if (child->GetAttribute("type", wxEmptyString) == "read")
                     computerConfiguration.fdcConfiguration.readInput = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "intrq")
+                if (child->GetAttribute("type", wxEmptyString) == "intrq")
                     computerConfiguration.fdcConfiguration.intrqInput = parseXml_IoPort(*child);
             break;
                 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "select")
+                if (child->GetAttribute("type", wxEmptyString) == "select")
                     computerConfiguration.fdcConfiguration.selectOutput = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "write")
+                if (child->GetAttribute("type", wxEmptyString) == "write")
                     computerConfiguration.fdcConfiguration.writeOutput = parseXml_IoPort(*child);
             break;
                 
@@ -2317,18 +2567,18 @@ void XmlParser::parseXml_Upd765(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_IN:
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                     computerConfiguration.upd765Configuration.readStatus = parseXml_IoPort(*child, UPD765_READ_STATUS_IN);
-                if (child->GetAttribute("type") == "command")
+                if (child->GetAttribute("type", wxEmptyString) == "command")
                     computerConfiguration.upd765Configuration.readCommand = parseXml_IoPort(*child, UPD765_READ_COMMAND_IN);
             break;
                 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "control")
+                if (child->GetAttribute("type", wxEmptyString) == "control")
                     computerConfiguration.upd765Configuration.dmaControl = parseXml_IoPort(*child, UPD765_DMA_CONTROL_OUT);
-                if (child->GetAttribute("type") == "count")
+                if (child->GetAttribute("type", wxEmptyString) == "count")
                     computerConfiguration.upd765Configuration.dmaCount = parseXml_IoPort(*child, UPD765_DMA_COUNT_OUT);
-                if (child->GetAttribute("type") == "command")
+                if (child->GetAttribute("type", wxEmptyString) == "command")
                     computerConfiguration.upd765Configuration.writeCommand = parseXml_IoPort(*child, UPD765_WRITE_COMMAND_OUT);
             break;
                 
@@ -2362,7 +2612,7 @@ void XmlParser::parseXml_Upd765(wxXmlNode &node)
                 floppyDirSwitched_[FDCTYPE_UPD765][diskNumber] = computerConfiguration.mainDir_ + child->GetNodeContent();
                 if (floppyDirSwitched_[FDCTYPE_UPD765][diskNumber].Right(1) != pathSeparator_)
                     floppyDirSwitched_[FDCTYPE_UPD765][diskNumber] += pathSeparator_;
-                if (child->GetAttribute("default") == "yes")
+                if (child->GetAttribute("default", wxEmptyString) == "yes")
                     directoryMode_[FDCTYPE_UPD765][diskNumber] = true;
             break;
 
@@ -2404,7 +2654,6 @@ void XmlParser::parseXml_Tu58Disk(wxXmlNode &node)
     };
     
     int tagTypeInt, diskNumber = 0;
-    wxString driveNumberStr;
     
     for (int drive=0; drive<2; drive++)
         computerConfiguration.tu58Configuration.numberOfBlocks[drive] = 0;
@@ -2437,2849 +2686,6 @@ void XmlParser::parseXml_Tu58Disk(wxXmlNode &node)
                 computerConfiguration.tu58Configuration.numberOfBlocks[diskNumber] = (int)parseXml_Number(*child);
             break;
 
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_CoinVideo(wxXmlNode &node)
-{
-    if (!computerConfiguration.coinConfiguration.defined)
-    {
-        computerConfiguration.coinConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.coinConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "out",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "color",
-        "graphics",
-        "iogroup",
-        "height",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_OUT,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR,
-        TAG_GRAPHICS,
-        TAG_IOGROUP,
-        TAG_HEIGHT,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.coinConfiguration.xScale = 3;
-    computerConfiguration.coinConfiguration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.coinConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.coinConfiguration.videoNumber] = "Coin Video";
-
-    computerConfiguration.cdp1861Configuration.pixieGraphics.interrupt = 62;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.start = 72;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.end = 199;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.screenend = 322;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 128;
-
-    computerConfiguration.coinConfiguration.output = init_IoPort();
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_OUT:
-                computerConfiguration.coinConfiguration.output = parseXml_IoPort(*child, COIN_VIDEO_ENABLE_OUT);
-            break;
-                                
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.coinConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOCOIN] = (int)width/computerConfiguration.coinConfiguration.xScale;
-                    screenInfo.borderY[VIDEOCOIN] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.coinConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.coinConfiguration.defaultY;
-                computerConfiguration.coinConfiguration.defaultX = xpos;
-                computerConfiguration.coinConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_XSCALE:
-                screenInfo.borderX[VIDEOCOIN] = (int)screenInfo.borderX[VIDEOCOIN] * computerConfiguration.coinConfiguration.xScale;
-                computerConfiguration.coinConfiguration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOCOIN] = (int)screenInfo.borderX[VIDEOCOIN] / computerConfiguration.coinConfiguration.xScale;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_PIXIE_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_PIXIE_BACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.coinConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.coinConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_GRAPHICS:
-                parseXml_pixieGraphics (*child);
-            break;
-
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_PixieVideo(wxXmlNode &node)
-{
-    if (!computerConfiguration.cdp1861Configuration.defined)
-    {
-        computerConfiguration.cdp1861Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.cdp1861Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "io",
-        "out",
-        "in",
-        "ef",
-        "iogroup",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "color",
-        "colortype",
-        "graphics",
-        "highres",
-        "height",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_IO,
-        TAG_OUT,
-        TAG_IN,
-        TAG_EF,
-        TAG_IOGROUP,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR,
-        TAG_COLOR_TYPE,
-        TAG_GRAPHICS,
-        TAG_HIGH_RES,
-        TAG_HEIGHT,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.cdp1861Configuration.xScale = 3;
-    computerConfiguration.cdp1861Configuration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.cdp1861Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.cdp1861Configuration.videoNumber] = "1861 Pixie";
-
-    computerConfiguration.cdp1861Configuration.pixieGraphics.interrupt = 62;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.start = 64;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.end = 191;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.screenend = 262;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 128;
-    
-    computerConfiguration.cdp1861Configuration.input = init_IoPort();
-    computerConfiguration.cdp1861Configuration.output = init_IoPort();
-    computerConfiguration.cdp1861Configuration.ef = init_EfFlag();
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_IO:
-                if (child->HasAttribute("type"))
-                {
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.cdp1861Configuration.input = parseXml_IoPort(*child, CDP1861_ENABLE_IN);
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.cdp1861Configuration.output = parseXml_IoPort(*child, CDP1861_DISABLE_OUT);
-                }
-                else
-                    computerConfiguration.cdp1861Configuration.input = parseXml_IoPort(*child, CDP1861_ENABLE_IN);
-                computerConfiguration.cdp1861Configuration.doubleScreenIo = PIXIE_DOUBLE;
-            break;
-                
-            case TAG_IN:
-                if (child->HasAttribute("type"))
-                {
-                    computerConfiguration.cdp1861Configuration.doubleScreenIo = PIXIE_IN_IN;
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.cdp1861Configuration.input = parseXml_IoPort(*child, CDP1861_ENABLE_IN);
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.cdp1861Configuration.output = parseXml_IoPort(*child, CDP1861_DISABLE_OUT);
-                }
-                else
-                    computerConfiguration.cdp1861Configuration.input = parseXml_IoPort(*child, CDP1861_ENABLE_IN);
-            break;
-                
-            case TAG_OUT:
-                if (child->HasAttribute("type"))
-                {
-                    computerConfiguration.cdp1861Configuration.doubleScreenIo = PIXIE_OUT_OUT;
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.cdp1861Configuration.input = parseXml_IoPort(*child, CDP1861_ENABLE_IN);
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.cdp1861Configuration.output = parseXml_IoPort(*child, CDP1861_DISABLE_OUT);
-                }
-                else
-                    computerConfiguration.cdp1861Configuration.output = parseXml_IoPort(*child, CDP1861_DISABLE_OUT);
-            break;
-                
-            case TAG_EF:
-                if (child->GetAttribute("type") == "on")
-                    computerConfiguration.cdp1861Configuration.efScreenOn = true;
-                computerConfiguration.cdp1861Configuration.ef = parseXml_EfFlag(*child, CDP1861_IN_FRAME_EF);
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.cdp1861Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.cdp1861Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.cdp1861Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXMLPIXIE] = (int)width/computerConfiguration.cdp1861Configuration.xScale;
-                    screenInfo.borderY[VIDEOXMLPIXIE] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.cdp1861Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.cdp1861Configuration.defaultY;
-                computerConfiguration.cdp1861Configuration.defaultX = xpos;
-                computerConfiguration.cdp1861Configuration.defaultY = ypos;
-            break;
-
-            case TAG_XSCALE:
-                screenInfo.borderX[VIDEOXMLPIXIE] = (int)screenInfo.borderX[VIDEOXMLPIXIE] * computerConfiguration.cdp1861Configuration.xScale;
-                computerConfiguration.cdp1861Configuration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOXMLPIXIE] = (int)screenInfo.borderX[VIDEOXMLPIXIE] / computerConfiguration.cdp1861Configuration.xScale;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_PIXIE_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "fore1")
-                    screenInfo.defaultColour[COL_PIXIE_VISICOM_COL1].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "fore2")
-                    screenInfo.defaultColour[COL_PIXIE_VISICOM_COL2].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "fore3")
-                    screenInfo.defaultColour[COL_PIXIE_VISICOM_COL3].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_PIXIE_BACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_COLOR_TYPE:
-                if (child->GetNodeContent() == "vis")
-                    computerConfiguration.cdp1861Configuration.colorType = PIXIE_COLOR_VISICOM;
-            break;
-
-            case TAG_GRAPHICS:
-                parseXml_pixieGraphics (*child);
-            break;
-
-            case TAG_HIGH_RES:
-                computerConfiguration.cdp1861Configuration.highRes = true;
-            break;
-
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_1862Video(wxXmlNode &node)
-{
-    computerConfiguration.cdp1862Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "out",
-        "colorram",
-        "colortype",
-        "color",
-        "iogroup",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_OUT,
-        TAG_COLOR_RAM,
-        TAG_COLOR_TYPE,
-        TAG_COLOR,
-        TAG_IOGROUP,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    long start, end;
-    int tagTypeInt;
-    int red, green, blue;
-    bool whiteDefined = false, blackDefined = false;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.cdp1862Configuration.ioGroupVector.clear();
-    computerConfiguration.cdp1862Configuration.background = init_IoPort();
-    computerConfiguration.cdp1862Configuration.colorMemory = init_IoPort();
-    computerConfiguration.cdp1862Configuration.startRam = -1;
-    computerConfiguration.cdp1862Configuration.endRam = -1;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_COLOR_RAM:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    warningText_ += "No CDP1862 Colour RAM range defined";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.cdp1862Configuration.startRam = (int)start;
-                    computerConfiguration.cdp1862Configuration.endRam = (int)end;
-                }
-                if (child->HasAttribute("mask"))
-                    computerConfiguration.ioMask[CDP1862_COLORRAM_OUT] = (int)parseXml_Number(*child, "mask") & 0xff;
-            break;
-
-            case TAG_COLOR_TYPE:
-                if (child->GetNodeContent() == "vip")
-                    computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_VIP_1862;
-                if (child->GetNodeContent() == "eti" || child->GetNodeContent() == "hug" || child->GetNodeContent() == "hec")
-                    computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_ETI_1862;
-                if (child->GetNodeContent() == "vic" || child->GetNodeContent() == "vip")
-                {
-                    if (child->GetNodeContent() == "vip")
-                        computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_VIP_1862;
-                    else
-                        computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_VICTORY_1862;
-                    if (whiteDefined && blackDefined)
-                    {
-                        color = screenInfo.defaultColour[COL_CDP1862_BLACK];
-                        screenInfo.defaultColour[COL_CDP1862_BLACK] = screenInfo.defaultColour[COL_CDP1862_WHITE];
-                        screenInfo.defaultColour[COL_CDP1862_WHITE] = color;
-                    }
-                    else
-                    {
-                        if (whiteDefined)
-                            screenInfo.defaultColour[COL_CDP1862_BLACK] = screenInfo.defaultColour[COL_CDP1862_WHITE];
-                        if (blackDefined)
-                            screenInfo.defaultColour[COL_CDP1862_WHITE] = screenInfo.defaultColour[COL_CDP1862_BLACK];
-                    }
-                }
-
-                if (child->GetNodeContent() == "tmc")
-                    computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_TMC2000_1862;
-                if (child->GetNodeContent() == "cos")
-                    computerConfiguration.cdp1862Configuration.colorType = PIXIE_COLOR_DEFAULT;
-            break;
-                
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "back")
-                    computerConfiguration.cdp1862Configuration.background = parseXml_IoPort(*child, CDP1862_BACKGROUND_OUT);
-                if (child->GetAttribute("type") == "color_ram")
-                    computerConfiguration.cdp1862Configuration.colorMemory = parseXml_IoPort(*child, CDP1862_COLORRAM_OUT);
-            break;
-                
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_CDP1862_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_CDP1862_BACK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-
-                if (child->GetAttribute("type") == "red")
-                    screenInfo.defaultColour[COL_CDP1862_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "blue")
-                    screenInfo.defaultColour[COL_CDP1862_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "magenta")
-                    screenInfo.defaultColour[COL_CDP1862_MAGENTA].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "green")
-                    screenInfo.defaultColour[COL_CDP1862_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "yellow")
-                    screenInfo.defaultColour[COL_CDP1862_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "cyan")
-                    screenInfo.defaultColour[COL_CDP1862_CYAN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_blue")
-                    screenInfo.defaultColour[COL_CDP1862_BACK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_black")
-                    screenInfo.defaultColour[COL_CDP1862_BACK_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_green")
-                    screenInfo.defaultColour[COL_CDP1862_BACK_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_red")
-                    screenInfo.defaultColour[COL_CDP1862_BACK_RED].Printf("#%02X%02X%02X", red, green, blue);
-
-                if (computerConfiguration.cdp1862Configuration.colorType == PIXIE_COLOR_VICTORY_1862 || computerConfiguration.cdp1862Configuration.colorType == PIXIE_COLOR_VIP_1862)
-                {
-                    if (child->GetAttribute("type") == "white")
-                        screenInfo.defaultColour[COL_CDP1862_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                    if (child->GetAttribute("type") == "black")
-                        screenInfo.defaultColour[COL_CDP1862_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                }
-                else
-                {
-                    if (child->GetAttribute("type") == "white")
-                    {
-                        whiteDefined = true;
-                        screenInfo.defaultColour[COL_CDP1862_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                    }
-                    if (child->GetAttribute("type") == "black")
-                    {
-                        blackDefined = true;
-                        screenInfo.defaultColour[COL_CDP1862_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                    }
-                }
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.cdp1862Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.cdp1862Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_1864Video(wxXmlNode &node)
-{
-    if (!computerConfiguration.cdp1864Configuration.defined)
-    {
-        computerConfiguration.cdp1864Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.cdp1864Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "io",
-        "out",
-        "in",
-        "ef",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "colortype",
-        "color",
-        "colorram",
-        "iogroup",
-        "graphics",
-        "height",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_IO,
-        TAG_OUT,
-        TAG_IN,
-        TAG_EF,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR_TYPE,
-        TAG_COLOR,
-        TAG_COLOR_RAM,
-        TAG_IOGROUP,
-        TAG_GRAPHICS,
-        TAG_HEIGHT,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height, start, end;
-    int red, green, blue, xpos, ypos;
-    bool whiteDefined = false, blackDefined = false;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.cdp1864Configuration.ef = init_EfFlag();
-
-    computerConfiguration.cdp1864Configuration.xScale = 4;
-    computerConfiguration.cdp1864Configuration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.cdp1864Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.cdp1864Configuration.videoNumber] = "CDP1864";
-    computerConfiguration.cdp1864Configuration.disable = init_IoPort();
-    computerConfiguration.cdp1864Configuration.enable = init_IoPort();
-    computerConfiguration.cdp1864Configuration.toneLatch = init_IoPort();
-    computerConfiguration.cdp1864Configuration.colorMemory = init_IoPort();
-    computerConfiguration.cdp1864Configuration.background = init_IoPort();
-    computerConfiguration.cdp1864Configuration.startRam = -1;
-    computerConfiguration.cdp1864Configuration.ramMask = 0xff;
-    computerConfiguration.cdp1864Configuration.colorLatch = false;
-    computerConfiguration.cdp1864Configuration.endRam = -1;
-
-    computerConfiguration.cdp1861Configuration.pixieGraphics.interrupt = 62;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.start = 64;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.end = 191;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.screenend = 262;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 192;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_IN:
-                if (child->HasAttribute("type"))
-                {
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.cdp1864Configuration.disable = parseXml_IoPort(*child, CDP1864_DISABLE_IN);
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.cdp1864Configuration.enable = parseXml_IoPort(*child, CDP1864_ENABLE_IN);
-                }
-                else
-                    computerConfiguration.cdp1864Configuration.enable = parseXml_IoPort(*child, CDP1864_ENABLE_IN);
-            break;
-                
-            case TAG_COLOR_TYPE:
-                if (child->GetNodeContent() == "eti" || child->GetNodeContent() == "hug" || child->GetNodeContent() == "hec")
-                    computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_ETI_1864;
-                if (child->GetNodeContent() == "vic" || child->GetNodeContent() == "vip")
-                {
-                    if (child->GetNodeContent() == "vip")
-                        computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_VIP_1864;
-                    else
-                        computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_VICTORY_1864;
-                    if (whiteDefined && blackDefined)
-                    {
-                        color = screenInfo.defaultColour[COL_CDP1864_BLACK];
-                        screenInfo.defaultColour[COL_CDP1864_BLACK] = screenInfo.defaultColour[COL_CDP1864_WHITE];
-                        screenInfo.defaultColour[COL_CDP1864_WHITE] = color;
-                    }
-                    else
-                    {
-                        if (whiteDefined)
-                            screenInfo.defaultColour[COL_CDP1864_BLACK] = screenInfo.defaultColour[COL_CDP1864_WHITE];
-                        if (blackDefined)
-                            screenInfo.defaultColour[COL_CDP1864_WHITE] = screenInfo.defaultColour[COL_CDP1864_BLACK];
-                    }
-                }
-                if (child->GetNodeContent() == "tmc")
-                    computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_TMC2000_1864;
-                if (child->GetNodeContent() == "cos")
-                    computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_DEFAULT;
-            break;
-
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "back")
-                    computerConfiguration.cdp1864Configuration.background = parseXml_IoPort(*child, CDP1864_BACKGROUND_OUT);
-                if (child->GetAttribute("type") == "tone")
-                {
-                    computerConfiguration.soundConfiguration.type = SOUND_1863_1864;
-                    computerConfiguration.cdp1864Configuration.toneLatch = parseXml_IoPort(*child, CDP1864_TONE_LATCH_OUT);
-                }
-                if (child->GetAttribute("type") == "color_ram")
-                    computerConfiguration.cdp1864Configuration.colorMemory = parseXml_IoPort(*child, CDP1864_COLORRAM_OUT);
-                if (child->GetAttribute("type") == "color_tone")
-                {
-                    computerConfiguration.cdp1864Configuration.colorLatch = true;
-                    computerConfiguration.soundConfiguration.type = SOUND_1863_1864;
-                    computerConfiguration.cdp1864Configuration.toneLatch = parseXml_IoPort(*child, CDP1864_TONE_LATCH_OUT);
-                }
-            break;
-                
-            case TAG_EF:
-                if (child->GetAttribute("type") == "on")
-                    computerConfiguration.cdp1864Configuration.screenOn = true;
-                computerConfiguration.cdp1864Configuration.ef = parseXml_EfFlag(*child, CDP1861_IN_FRAME_EF);
-            break;
-                
-            case TAG_COLOR_RAM:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    warningText_ += "No CDP1864 Colour RAM range defined";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.cdp1864Configuration.startRam = (int)start;
-                    computerConfiguration.cdp1864Configuration.endRam = (int)end;
-                    computerConfiguration.cdp1864Configuration.ramMask = (end - start) & 0xff;
-                }
-                if (child->HasAttribute("mask"))
-                    computerConfiguration.cdp1864Configuration.colorMemory.mask = (int)parseXml_Number(*child, "mask") & 0xff;
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.cdp1864Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXML1864] = (int)width/computerConfiguration.cdp1864Configuration.xScale;
-                    screenInfo.borderY[VIDEOXML1864] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.cdp1864Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.cdp1864Configuration.defaultY;
-                computerConfiguration.cdp1864Configuration.defaultX = xpos;
-                computerConfiguration.cdp1864Configuration.defaultY = ypos;
-            break;
-
-            case TAG_XSCALE:
-                screenInfo.borderX[VIDEOXML1864] = (int)screenInfo.borderX[VIDEOXML1864] * computerConfiguration.cdp1864Configuration.xScale;
-                computerConfiguration.cdp1864Configuration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOXML1864] = (int)screenInfo.borderX[VIDEOXML1864] / computerConfiguration.cdp1864Configuration.xScale;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_CDP1864_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_CDP1864_BACK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-
-                if (child->GetAttribute("type") == "red")
-                    screenInfo.defaultColour[COL_CDP1864_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "blue")
-                    screenInfo.defaultColour[COL_CDP1864_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "magenta")
-                    screenInfo.defaultColour[COL_CDP1864_MAGENTA].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "green")
-                    screenInfo.defaultColour[COL_CDP1864_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "yellow")
-                    screenInfo.defaultColour[COL_CDP1864_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "cyan")
-                    screenInfo.defaultColour[COL_CDP1864_CYAN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_blue")
-                    screenInfo.defaultColour[COL_CDP1864_BACK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_black")
-                    screenInfo.defaultColour[COL_CDP1864_BACK_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_green")
-                    screenInfo.defaultColour[COL_CDP1864_BACK_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_red")
-                    screenInfo.defaultColour[COL_CDP1864_BACK_RED].Printf("#%02X%02X%02X", red, green, blue);
-
-                if (computerConfiguration.cdp1864Configuration.colorType == PIXIE_COLOR_VICTORY_1864 || computerConfiguration.cdp1864Configuration.colorType == PIXIE_COLOR_VIP_1864)
-                {
-                    if (child->GetAttribute("type") == "white")
-                        screenInfo.defaultColour[COL_CDP1864_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                    if (child->GetAttribute("type") == "black")
-                        screenInfo.defaultColour[COL_CDP1864_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                }
-                else
-                {
-                    if (child->GetAttribute("type") == "white")
-                    {
-                        whiteDefined = true;
-                        screenInfo.defaultColour[COL_CDP1864_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                    }
-                    if (child->GetAttribute("type") == "black")
-                    {
-                        blackDefined = true;
-                        screenInfo.defaultColour[COL_CDP1864_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                    }
-                }
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.cdp1864Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.cdp1864Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_GRAPHICS:
-                parseXml_pixieGraphics (*child);
-            break;
-
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_St4Video(wxXmlNode &node)
-{
-    if (!computerConfiguration.studio4VideoConfiguration.defined)
-    {
-        computerConfiguration.studio4VideoConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.studio4VideoConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "out",
-        "ef",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "color",
-        "colorram",
-        "iogroup",
-        "graphics",
-        "height",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_OUT,
-        TAG_EF,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR,
-        TAG_COLOR_RAM,
-        TAG_IOGROUP,
-        TAG_GRAPHICS,
-        TAG_HEIGHT,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    long start, end;
-    int red, green, blue, xpos, ypos;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.studio4VideoConfiguration.xScale = 4;
-    computerConfiguration.studio4VideoConfiguration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.studio4VideoConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.studio4VideoConfiguration.videoNumber] = "Studio IV";
-    computerConfiguration.studio4VideoConfiguration.dmaEnable = init_IoPort();
-    computerConfiguration.studio4VideoConfiguration.output = init_IoPort();
-    computerConfiguration.studio4VideoConfiguration.ef = init_EfFlag();
-    computerConfiguration.studio4VideoConfiguration.startRam = -1;
-    computerConfiguration.studio4VideoConfiguration.endRam = -1;
-
-    computerConfiguration.cdp1861Configuration.pixieGraphics.interrupt = 62;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.start = 64;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.end = 191;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.screenend = 262;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 192;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "color")
-                    computerConfiguration.studio4VideoConfiguration.output = parseXml_IoPort(*child, STUDIOIV_VIDEO_OUT);
-                if (child->GetAttribute("type") == "dma")
-                    computerConfiguration.studio4VideoConfiguration.dmaEnable = parseXml_IoPort(*child, STUDIOIV_VIDEO_DMA_ENABLE_OUT);
-            break;
-                
-            case TAG_EF:
-                computerConfiguration.studio4VideoConfiguration.ef = parseXml_EfFlag(*child);
-            break;
-                
-            case TAG_COLOR_RAM:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    warningText_ += "No Studio IV Colour RAM range defined";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.studio4VideoConfiguration.startRam = (int)start;
-                    computerConfiguration.studio4VideoConfiguration.endRam = (int)end;
-                }
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.studio4VideoConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOSTUDIOIV] = (int)width/computerConfiguration.studio4VideoConfiguration.xScale;
-                    screenInfo.borderY[VIDEOSTUDIOIV] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.studio4VideoConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.studio4VideoConfiguration.defaultY;
-                computerConfiguration.studio4VideoConfiguration.defaultX = xpos;
-                computerConfiguration.studio4VideoConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_XSCALE:
-                screenInfo.borderX[VIDEOSTUDIOIV] = (int)screenInfo.borderX[VIDEOSTUDIOIV] * computerConfiguration.studio4VideoConfiguration.xScale;
-                computerConfiguration.studio4VideoConfiguration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOSTUDIOIV] = (int)screenInfo.borderX[VIDEOSTUDIOIV] / computerConfiguration.studio4VideoConfiguration.xScale;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "black")
-                    screenInfo.defaultColour[COL_ST4_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "red")
-                    screenInfo.defaultColour[COL_ST4_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "blue")
-                    screenInfo.defaultColour[COL_ST4_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "magenta")
-                    screenInfo.defaultColour[COL_ST4_MAGENTA].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "green")
-                    screenInfo.defaultColour[COL_ST4_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "yellow")
-                    screenInfo.defaultColour[COL_ST4_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "cyan")
-                    screenInfo.defaultColour[COL_ST4_CYAN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "white")
-                    screenInfo.defaultColour[COL_ST4_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_black")
-                    screenInfo.defaultColour[COL_ST4_BACK_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_red")
-                    screenInfo.defaultColour[COL_ST4_BACK_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_blue")
-                    screenInfo.defaultColour[COL_ST4_BACK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_magenta")
-                    screenInfo.defaultColour[COL_ST4_BACK_MAGENTA].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_green")
-                    screenInfo.defaultColour[COL_ST4_BACK_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_yellow")
-                    screenInfo.defaultColour[COL_ST4_BACK_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_cyan")
-                    screenInfo.defaultColour[COL_ST4_BACK_CYAN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back_white")
-                    screenInfo.defaultColour[COL_ST4_BACK_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.studio4VideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.studio4VideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_GRAPHICS:
-                parseXml_pixieGraphics (*child);
-            break;
-
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_Vip2KVideo(wxXmlNode &node)
-{
-    if (!computerConfiguration.vip2KVideoConfiguration.defined)
-    {
-        computerConfiguration.vip2KVideoConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.vip2KVideoConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "io",
-        "out",
-        "in",
-        "ef",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "color",
-        "height",
-        "width",
-        "filename",
-        "dirname",
-        "iogroup",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_IO,
-        TAG_OUT,
-        TAG_IN,
-        TAG_EF,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR,
-        TAG_HEIGHT,
-        TAG_WIDTH,
-        TAG_FILENAME,
-        TAG_DIRNAME,
-        TAG_IOGROUP,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.vip2KVideoConfiguration.xScale = 1.5;
-    computerConfiguration.vip2KVideoConfiguration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.vip2KVideoConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.vip2KVideoConfiguration.videoNumber] = "VIP2K";
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 198;
-    computerConfiguration.vip2KVideoConfiguration.doubleScreenIo = false;
-    computerConfiguration.vip2KVideoConfiguration.output = init_IoPort();
-    computerConfiguration.vip2KVideoConfiguration.input = init_IoPort();
-    computerConfiguration.vip2KVideoConfiguration.ef = init_EfFlag();
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_IO:
-                if (child->HasAttribute("type"))
-                {
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_ENABLE_IN);
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.vip2KVideoConfiguration.output = parseXml_IoPort(*child, VIP2K_VIDEO_DISABLE_OUT);
-                }
-                else
-                    computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_ENABLE_IN);
-                computerConfiguration.vip2KVideoConfiguration.doubleScreenIo = true;
-            break;
-                
-            case TAG_IN:
-                if (child->HasAttribute("type"))
-                {
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_DISABLE_OUT);
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_ENABLE_IN);
-                }
-                else
-                    computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_ENABLE_IN);
-            break;
-                
-            case TAG_OUT:
-                if (child->HasAttribute("type"))
-                {
-                    if (child->GetAttribute("type") == "off")
-                        computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_DISABLE_OUT);
-                    if (child->GetAttribute("type") == "on")
-                        computerConfiguration.vip2KVideoConfiguration.input = parseXml_IoPort(*child, VIP2K_VIDEO_ENABLE_IN);
-                }
-                else
-                    computerConfiguration.vip2KVideoConfiguration.output = parseXml_IoPort(*child, VIP2K_VIDEO_DISABLE_OUT);
-            break;
-                
-            case TAG_EF:
-                computerConfiguration.vip2KVideoConfiguration.ef = parseXml_EfFlag(*child);
-            break;
-                
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.vip2KVideoConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOVIP2K] = (int)width/computerConfiguration.vip2KVideoConfiguration.xScale;
-                    screenInfo.borderY[VIDEOVIP2K] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.vip2KVideoConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.vip2KVideoConfiguration.defaultY;
-                computerConfiguration.vip2KVideoConfiguration.defaultX = xpos;
-                computerConfiguration.vip2KVideoConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_XSCALE: 
-                screenInfo.borderX[VIDEOVIP2K] = (int)screenInfo.borderX[VIDEOVIP2K] * computerConfiguration.vip2KVideoConfiguration.xScale;
-                computerConfiguration.vip2KVideoConfiguration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOVIP2K] = (int)screenInfo.borderX[VIDEOVIP2K] / computerConfiguration.vip2KVideoConfiguration.xScale;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_PIXIE_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_PIXIE_BACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_WIDTH:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoWidth = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_FILENAME:
-                computerConfiguration.vip2KVideoConfiguration.sequencerFile = child->GetNodeContent();
-            break;
-
-            case TAG_DIRNAME:
-                computerConfiguration.vip2KVideoConfiguration.sequencerDirectory = dataDir_ + child->GetNodeContent();
-                if (computerConfiguration.vip2KVideoConfiguration.sequencerDirectory.Right(1) != pathSeparator_)
-                    computerConfiguration.vip2KVideoConfiguration.sequencerDirectory += pathSeparator_;
-            break;
-
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.vip2KVideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.vip2KVideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_fredVideo(wxXmlNode &node)
-{
-    if (!computerConfiguration.fredVideoConfiguration.defined)
-    {
-        computerConfiguration.fredVideoConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.fredVideoConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "out",
-        "iogroup",
-        "zoom",
-        "border",
-        "pos",
-        "xscale",
-        "color",
-        "height",
-        "width",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_OUT,
-        TAG_IOGROUP,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_XSCALE,
-        TAG_COLOR,
-        TAG_HEIGHT,
-        TAG_WIDTH,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, scale, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.fredVideoConfiguration.xScale = 1;
-    computerConfiguration.fredVideoConfiguration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.fredVideoConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.fredVideoConfiguration.videoNumber] = "FRED";
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = 128;
-    computerConfiguration.cdp1861Configuration.pixieGraphics.videoWidth = 192;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_OUT:
-                computerConfiguration.fredVideoConfiguration.output = parseXml_IoPort(*child, FRED_VIDEO_TYPE_OUT);
-            break;
-                
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.fredVideoConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOFRED] = (int)width/computerConfiguration.fredVideoConfiguration.xScale;
-                    screenInfo.borderY[VIDEOFRED] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.fredVideoConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.fredVideoConfiguration.defaultY;
-                computerConfiguration.fredVideoConfiguration.defaultX = xpos;
-                computerConfiguration.fredVideoConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_PIXIE_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_PIXIE_BACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_XSCALE:
-                screenInfo.borderX[VIDEOFRED] = (int)screenInfo.borderX[VIDEOFRED] * computerConfiguration.fredVideoConfiguration.xScale;
-                computerConfiguration.fredVideoConfiguration.xScale = getDouble(child->GetNodeContent(), childName, -1, "", false);
-                screenInfo.borderX[VIDEOFRED] = (int)screenInfo.borderX[VIDEOFRED] / computerConfiguration.fredVideoConfiguration.xScale;
-            break;
-
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.fredVideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.fredVideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_HEIGHT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoHeight = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_WIDTH:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.videoWidth = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_pixieGraphics(wxXmlNode &node)
-{
-    wxString tagList[]=
-    {
-        "interrupt",
-        "start",
-        "end",
-        "screenend",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_INTERRUPT,
-        TAG_START,
-        TAG_END,
-        TAG_SCREENEND,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-
-    int tagTypeInt;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-
-        switch (tagTypeInt)
-        {
-            case TAG_INTERRUPT:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.interrupt = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_START:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.start = (int)parseXml_Number(*child);
-            break;
-                
-            case TAG_END:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.end = (int)parseXml_Number(*child);
-            break;
- 
-            case TAG_SCREENEND:
-                computerConfiguration.cdp1861Configuration.pixieGraphics.screenend = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_MC6845Video(wxXmlNode &node)
-{
-    long start, end;
-    long width, height;
-
-    if (!computerConfiguration.mc6845Configuration.defined)
-    {
-        computerConfiguration.mc6845Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.mc6845Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "ram",
-        "font",
-        "dirname",
-        "out",
-        "ef",
-        "interlace",
-        "iogroup",
-        "zoom",
-        "screen",
-        "char",
-        "border",
-        "pos",
-        "color",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_RAM,
-        TAG_FONT,
-        TAG_DIRNAME,
-        TAG_OUT,
-        TAG_EF,
-        TAG_INTERLACE,
-        TAG_IOGROUP,
-        TAG_ZOOM,
-        TAG_SCREEN,
-        TAG_CHAR,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-
-    computerConfiguration.mc6845Configuration.address = -1;
-    computerConfiguration.mc6845Configuration.addressMask = 0xFFFF;
-    computerConfiguration.mc6845Configuration.data = -1;
-    computerConfiguration.mc6845Configuration.dataMask = 0xFFFF;
-    computerConfiguration.mc6845Configuration.ef = init_EfFlag();
-    computerConfiguration.zoom_[computerConfiguration.mc6845Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.mc6845Configuration.videoNumber] = "MC6845";
-    computerConfiguration.mc6845Configuration.charSize.x = 8;
-    computerConfiguration.mc6845Configuration.charSize.y = 8;
-    computerConfiguration.mc6845Configuration.screenSize.x = 64;
-    computerConfiguration.mc6845Configuration.screenSize.y = 16;
-    computerConfiguration.mc6845Configuration.ioGroupVector.clear();
-
-    int tagTypeInt;
-    Word mask;
-    int red, green, blue, xpos, ypos;
-    wxString color, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_RAM:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    warningText_ += "No mc6845 RAM range defined";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.mc6845Configuration.startRam = (Word)start;
-                    computerConfiguration.mc6845Configuration.endRam = (Word)end;
-                    mask = (Word)end - start;
-                    
-                    computerConfiguration.mc6845Configuration.ramMask = 0x3FFF;
-                    while ((mask & 0x2000) == 0)
-                    {
-                        computerConfiguration.mc6845Configuration.ramMask = computerConfiguration.mc6845Configuration.ramMask >> 1;
-                        mask = mask << 1;
-                    }
-                }
-             break;
-                
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "register")
-                {
-                    computerConfiguration.mc6845Configuration.address = (int)parseXml_Number(*child);
-                    computerConfiguration.mc6845Configuration.addressMask = (int)parseXml_Number(*child, "mask");
-                    if (computerConfiguration.mc6845Configuration.addressMask == 0)
-                        computerConfiguration.mc6845Configuration.addressMask = 0xFFFF;
-                }
-                if (child->GetAttribute("type") == "data")
-                {
-                    computerConfiguration.mc6845Configuration.data = (int)parseXml_Number(*child);
-                    computerConfiguration.mc6845Configuration.dataMask = (int)parseXml_Number(*child, "mask");
-                    if (computerConfiguration.mc6845Configuration.dataMask == 0)
-                        computerConfiguration.mc6845Configuration.dataMask = 0xFFFF;
-                }
-           break;
-                
-            case TAG_FONT:
-                computerConfiguration.characterRomConfiguration.fileName = child->GetNodeContent();
-            break;
-
-            case TAG_DIRNAME:
-                computerConfiguration.characterRomConfiguration.directory = dataDir_ + child->GetNodeContent();
-                if (computerConfiguration.characterRomConfiguration.directory.Right(1) != pathSeparator_)
-                    computerConfiguration.characterRomConfiguration.directory += pathSeparator_;
-            break;
-
-            case TAG_EF:
-                computerConfiguration.mc6845Configuration.ef = parseXml_EfFlag(*child, MC6845_EF);
-            break;
-                
-            case TAG_INTERLACE:
-                computerConfiguration.interlace_ = true;
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.mc6845Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.mc6845Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.mc6845Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_CHAR:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect char size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.mc6845Configuration.charSize.x = (int)width;
-                    computerConfiguration.mc6845Configuration.charSize.y = (int)height;
-                }
-            break;
-
-            case TAG_SCREEN:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect screen size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.mc6845Configuration.screenSize.x = (int)width;
-                    computerConfiguration.mc6845Configuration.screenSize.y = (int)height;
-                }
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXML6845] = (int)width;
-                    screenInfo.borderY[VIDEOXML6845] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.mc6845Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.mc6845Configuration.defaultY;
-                computerConfiguration.mc6845Configuration.defaultX = xpos;
-                computerConfiguration.mc6845Configuration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_MC6845_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_MC6845_BACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_MC6847Video(wxXmlNode &node)
-{
-    long start, end;
-    long width, height;
-
-    if (!computerConfiguration.mc6847Configuration.defined)
-    {
-        computerConfiguration.mc6847Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-    
-    computerConfiguration.mc6847Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "ram",
-        "out",
-        "font",
-        "dirname",
-        "inv",
-        "ext",
-        "css",
-        "as",
-        "ag",
-        "gm0",
-        "gm1",
-        "gm2",
-        "zoom",
-        "border",
-        "pos",
-        "color",
-        "iogroup",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_RAM,
-        TAG_OUT,
-        TAG_FONT,
-        TAG_DIRNAME,
-        TAG_INV,
-        TAG_EXT,
-        TAG_CSS,
-        TAG_AS,
-        TAG_AG,
-        TAG_GM0,
-        TAG_GM1,
-        TAG_GM2,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_IOGROUP,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    int red, green, blue, xpos, ypos;
-    wxString color, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.mc6847Configuration.ioGroupVector.clear();
-    computerConfiguration.mc6847Configuration.b7 = 0;
-    computerConfiguration.mc6847Configuration.b6 = 0;
-    computerConfiguration.mc6847Configuration.b5 = 0;
-    computerConfiguration.mc6847Configuration.b4 = 0;
-    computerConfiguration.mc6847Configuration.b3 = 0;
-    computerConfiguration.mc6847Configuration.b2 = 0;
-    computerConfiguration.mc6847Configuration.b1 = 0;
-    computerConfiguration.mc6847Configuration.b0 = 0;
-    computerConfiguration.mc6847Configuration.dd7 = 0;
-    computerConfiguration.mc6847Configuration.dd6 = 0;
-
-    computerConfiguration.mc6847Configuration.forceHighAg = false;
-    computerConfiguration.mc6847Configuration.forceHighAs = false;
-    computerConfiguration.mc6847Configuration.forceHighExt = false;
-    computerConfiguration.mc6847Configuration.forceHighGm2 = false;
-    computerConfiguration.mc6847Configuration.forceHighGm1 = false;
-    computerConfiguration.mc6847Configuration.forceHighGm0 = false;
-    computerConfiguration.mc6847Configuration.forceHighCss = false;
-    computerConfiguration.mc6847Configuration.forceHighInv = false;
-
-    computerConfiguration.mc6847Configuration.screenHeight = 192;
-    computerConfiguration.zoom_[computerConfiguration.mc6847Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.mc6847Configuration.videoNumber] = "MC6847";
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_RAM:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    warningText_ += "No mc6847 RAM range defined";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.mc6847Configuration.startRam = (int)start;
-                    computerConfiguration.mc6847Configuration.endRam = (int)end;
-                }
-            break;
-                
-            case TAG_OUT:
-                if (!parseXml_Range(*child, &start, &end))
-                {
-                    computerConfiguration.mc6847Configuration.outputMode = 0;
-                    computerConfiguration.mc6847Configuration.output = parseXml_IoPort(*child, MC6847_OUT);
-                }
-                else
-                {
-                    computerConfiguration.mc6847Configuration.outputMode = 1;
-                    computerConfiguration.mc6847Configuration.outputStart = (Word) start;
-                    computerConfiguration.mc6847Configuration.outputEnd = (Word) end;
-                }
-            break;
- 
-            case TAG_FONT:
-                computerConfiguration.characterRomConfiguration.fileName = child->GetNodeContent();
-            break;
-
-            case TAG_DIRNAME:
-                computerConfiguration.characterRomConfiguration.directory = dataDir_ + child->GetNodeContent();
-                if (computerConfiguration.characterRomConfiguration.directory.Right(1) != pathSeparator_)
-                    computerConfiguration.characterRomConfiguration.directory += pathSeparator_;
-            break;
-
-            case TAG_INV:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighInv = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_EXT:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighExt = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_CSS:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighCss = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_AS:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighAs = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_AG:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighAg = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_GM0:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighGm0 = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_GM1:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighGm1 = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_GM2:
-                if (child->GetAttribute("init") == "high")
-                    computerConfiguration.mc6847Configuration.forceHighGm2 = true;
-                parseXml_Mc6857BitSetup(*child, tagTypeInt - TAG_INV + 1, childName);
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.mc6847Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXML6847] = (int)width;
-                    screenInfo.borderY[VIDEOXML6847] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.mc6847Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.mc6847Configuration.defaultY;
-                computerConfiguration.mc6847Configuration.defaultX = xpos;
-                computerConfiguration.mc6847Configuration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "text_back")
-                    screenInfo.defaultColour[COL_MC6847_TEXT_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "text_green")
-                    screenInfo.defaultColour[COL_MC6847_TEXT_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "text_orange")
-                    screenInfo.defaultColour[COL_MC6847_TEXT_ORANGE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_green")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_yellow")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_blue")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_red")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_buff")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_BUFF].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_cyan")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_CYAN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_magenta")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_MAGENTA].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "graph_orange")
-                    screenInfo.defaultColour[COL_MC6847_GRAPH_ORANGE].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.mc6847Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.mc6847Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_TMS9918Video(wxXmlNode &node)
-{
-    if (!computerConfiguration.tmsConfiguration.defined)
-    {
-        computerConfiguration.tmsConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.tmsConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "out",
-        "ef",
-        "zoom",
-        "border",
-        "pos",
-        "color",
-        "iogroup",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_OUT,
-        TAG_EF,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_IOGROUP,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-    
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.tmsConfiguration.ioGroupVector.clear();
-    computerConfiguration.zoom_[computerConfiguration.tmsConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.tmsConfiguration.videoNumber] = "TMS 9918";
-    computerConfiguration.tmsConfiguration.efInterrupt = init_EfFlag();
-    computerConfiguration.tmsConfiguration.registerOutput = init_IoPort();
-    computerConfiguration.tmsConfiguration.dataOutput = init_IoPort();
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "register")
-                    computerConfiguration.tmsConfiguration.registerOutput = parseXml_IoPort(*child, TMS_REGISTER_PORT_OUT);
-                if (child->GetAttribute("type") == "data")
-                    computerConfiguration.tmsConfiguration.dataOutput = parseXml_IoPort(*child, TMS_DATA_PORT_OUT);
-           break;
-                
-            case TAG_EF:
-                    computerConfiguration.tmsConfiguration.efInterrupt = parseXml_EfFlag(*child, TMS_INTERRUPT_EF);
-            break;
-                
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.tmsConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXMLTMS] = (int)width;
-                    screenInfo.borderY[VIDEOXMLTMS] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.tmsConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.tmsConfiguration.defaultY;
-                computerConfiguration.tmsConfiguration.defaultX = xpos;
-                computerConfiguration.tmsConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "transparant")
-                    screenInfo.defaultColour[COL_TMS_TRANSPARANT].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "black")
-                    screenInfo.defaultColour[COL_TMS_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "medium_green")
-                    screenInfo.defaultColour[COL_TMS_MEDIUM_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "light_green")
-                    screenInfo.defaultColour[COL_TMS_LIGHT_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "dark_blue")
-                    screenInfo.defaultColour[COL_TMS_DARK_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "light_blue")
-                    screenInfo.defaultColour[COL_TMS_LIGHT_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "dark_red")
-                    screenInfo.defaultColour[COL_TMS_DARK_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "aqua_blue")
-                    screenInfo.defaultColour[COL_TMS_AQUA_BLUE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "medium_red")
-                    screenInfo.defaultColour[COL_TMS_MEDIUM_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "light_red")
-                    screenInfo.defaultColour[COL_TMS_LIGHT_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "dark_yellow")
-                    screenInfo.defaultColour[COL_TMS_DARK_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "light_yellow")
-                    screenInfo.defaultColour[COL_TMS_LIGHT_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "dark_green")
-                    screenInfo.defaultColour[COL_TMS_DARK_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "purple")
-                    screenInfo.defaultColour[COL_TMS_PURPLE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "gray")
-                    screenInfo.defaultColour[COL_TMS_GRAY].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "white")
-                    screenInfo.defaultColour[COL_TMS_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.tmsConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.tmsConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_Intel8275Video(wxXmlNode &node)
-{
-    if (!computerConfiguration.i8275Configuration.defined)
-    {
-        computerConfiguration.i8275Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.i8275Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "font",
-        "dirname",
-        "in",
-        "out",
-        "ef",
-        "int",
-        "interlace",
-        "zoom",
-        "border",
-        "pos",
-        "color",
-        "clock",
-        "char",
-        "screen",
-        "iogroup",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_FONT,
-        TAG_DIRNAME,
-        TAG_IN,
-        TAG_OUT,
-        TAG_EF,
-        TAG_INTERRUPT,
-        TAG_INTERLACE,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_CLOCK,
-        TAG_CHAR,
-        TAG_SCREEN,
-        TAG_IOGROUP,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-
-    computerConfiguration.zoom_[computerConfiguration.i8275Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.i8275Configuration.videoNumber] = "Intel 8275";
-    computerConfiguration.i8275Configuration.writeCommandOutput = init_IoPort();
-    computerConfiguration.i8275Configuration.readStatus = init_IoPort();
-    computerConfiguration.i8275Configuration.writeParameter = init_IoPort();
-    computerConfiguration.i8275Configuration.readParameter = init_IoPort();
-    computerConfiguration.i8275Configuration.efVerticalRetrace = init_EfFlag();
-    computerConfiguration.i8275Configuration.efHorizontalRetrace = init_EfFlag();
-    computerConfiguration.i8275Configuration.ioGroupVector.clear();
-    computerConfiguration.i8275Configuration.charSize.x = 8;
-    computerConfiguration.i8275Configuration.charSize.y = 10;
-    computerConfiguration.i8275Configuration.screenSize.x = 80;
-    computerConfiguration.i8275Configuration.screenSize.y = 24;
-    computerConfiguration.i8275Configuration.videoClock = 12;
-    computerConfiguration.i8275Configuration.gpaSwitched = false;
-    
-    computerConfiguration.i8275Configuration.picInterrupt = 0;
-    computerConfiguration.i8275Configuration.picInterruptHorizontal = 0;
-
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_IN:
-                if (child->GetAttribute("type") == "status")
-                    computerConfiguration.i8275Configuration.readStatus = parseXml_IoPort(*child, I8275_READ_STATUS_IN);
-                if (child->GetAttribute("type") == "parameter")
-                    computerConfiguration.i8275Configuration.readParameter = parseXml_IoPort(*child, I8275_READ_PARAMETER_IN);
-            break;
-
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "command")
-                    computerConfiguration.i8275Configuration.writeCommandOutput = parseXml_IoPort(*child, I8275_WRITE_COMMAND_OUT);
-                if (child->GetAttribute("type") == "parameter")
-                    computerConfiguration.i8275Configuration.writeParameter  = parseXml_IoPort(*child, I8275_WRITE_PARAMETER_OUT);
-            break;
-                
-            case TAG_FONT:
-                computerConfiguration.characterRomConfiguration.fileName = child->GetNodeContent();
-                if (child->GetAttribute("gpa") == "switched")
-                    computerConfiguration.i8275Configuration.gpaSwitched = true;
-            break;
-
-            case TAG_DIRNAME:
-                computerConfiguration.characterRomConfiguration.directory = dataDir_ + child->GetNodeContent();
-                if (computerConfiguration.characterRomConfiguration.directory.Right(1) != pathSeparator_)
-                    computerConfiguration.characterRomConfiguration.directory += pathSeparator_;
-            break;
-
-            case TAG_EF:
-                if (child->GetAttribute("type") == "horizontal")
-                    computerConfiguration.i8275Configuration.efHorizontalRetrace = parseXml_EfFlag(*child, I8275_HORIZONTAL_EF);
-                else
-                    computerConfiguration.i8275Configuration.efVerticalRetrace = parseXml_EfFlag(*child, I8275_VERTICAL_EF);
-            break;
-                                
-            case TAG_INTERRUPT:
-                if (child->GetAttribute("type") == "horizontal")
-                    computerConfiguration.i8275Configuration.picInterrupt = (int)parseXml_Number(*child);
-                else
-                    computerConfiguration.i8275Configuration.picInterruptHorizontal = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_INTERLACE:
-                computerConfiguration.interlace_ = true;
-            break;
-                
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.i8275Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXMLI8275] = (int)width;
-                    screenInfo.borderY[VIDEOXMLI8275] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.i8275Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.i8275Configuration.defaultY;
-                computerConfiguration.i8275Configuration.defaultX = xpos;
-                computerConfiguration.i8275Configuration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "fore")
-                    screenInfo.defaultColour[COL_I8275_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
-                    screenInfo.defaultColour[COL_I8275_BACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "high")
-                    screenInfo.defaultColour[COL_I8275_HIGH].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
-            case TAG_IOGROUP:
-                iogroup = child->GetNodeContent();
-                while (iogroup != "")
-                {
-                    computerConfiguration.i8275Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.i8275Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                }
-            break;
-
-            case TAG_CLOCK:
-                computerConfiguration.i8275Configuration.videoClock = getDouble(child->GetNodeContent(), childName, 500, "500", false);
-            break;
-
-            case TAG_CHAR:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect char size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.i8275Configuration.charSize.x = (int)width;
-                    computerConfiguration.i8275Configuration.charSize.y = (int)height;
-                }
-            break;
-
-            case TAG_SCREEN:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect screen size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    computerConfiguration.i8275Configuration.screenSize.x = (int)width;
-                    computerConfiguration.i8275Configuration.screenSize.y = (int)height;
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-}
-
-void XmlParser::parseXml_VisVideo(wxXmlNode &node)
-{    
-    Byte ctone[8] = { 0, 28, 77, 105, 150, 194, 227, 255 };
-    Byte red[8]   = {   0,   0,   0,   0, 255, 255, 255, 255 };
-    Byte green[8] = {   0, 255,   0, 255,   0, 255,   0, 255 };
-    Byte blue[8]  = {   0,   0, 255, 255,   0,   0, 255, 255 };
-
-    if (!computerConfiguration.vis1870Configuration.defined)
-    {
-        computerConfiguration.vis1870Configuration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.vis1870Configuration.defined = true;
-
-    wxString tagList[]=
-    {
-        "pagesize",
-        "charsize",
-        "graphicsize",
-        "charrom",
-        "filename",
-        "dirname",
-        "pcbmask",
-        "charlines",
-        "maxcharlines",
-        "maxscreenlines",
-        "mode",
-        "int_mode",
-        "int",
-        "ef",
-        "clock",
-        "cmamaskfixed",
-        "rotate",
-        "colorram",
-        "out",
-        "zoom",
-        "border",
-        "pos",
-        "color",
-        "ctone",
-        "cursorblink",
-        "iogroup",
-        "log",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_PAGE,
-        TAG_CHAR,
-        TAG_GRAPHIC,
-        TAG_CHARROM,
-        TAG_FILENAME,
-        TAG_DIRNAME,
-        TAG_PCB,
-        TAG_CHARLINES,
-        TAG_MAX_CHARLINES,
-        TAG_SCREENLINES,
-        TAG_MODE,
-        TAG_INT_MODE,
-        TAG_INTERRUPT,
-        TAG_EF,
-        TAG_CLOCK,
-        TAG_CMAMASK,
-        TAG_ROTATE,
-        TAG_COLORRAM,
-        TAG_OUT,
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_CTONE,
-        TAG_CURSORBLINK,
-        TAG_IOGROUP,
-        TAG_LOG,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-
-    int tagTypeInt;
-    long width, height;
-    int number, xpos, ypos;
-    wxString color, position, iogroup;
-    size_t ioGroupNumber = 0;
-
-    computerConfiguration.vis1870Configuration.ioGroupVector.clear();
-    computerConfiguration.vis1870Configuration.qGroup = -1;
-    computerConfiguration.vis1870Configuration.pageMemSize = 0x3ff;
-    computerConfiguration.vis1870Configuration.pageMemIsRom =false;
-    computerConfiguration.vis1870Configuration.graphicMemSize = 0;
-    computerConfiguration.vis1870Configuration.charMemSize =0x7ff;
-    computerConfiguration.vis1870Configuration.charMemIsRom = false;
-    computerConfiguration.vis1870Configuration.charRomIsTmcFormat = false;
-    computerConfiguration.vis1870Configuration.pcbMask = 0x7f;
-    computerConfiguration.vis1870Configuration.maxCharLines = 16;
-    computerConfiguration.vis1870Configuration.maxScreenLines = 24;
-    computerConfiguration.vis1870Configuration.interruptMode = INT_NONE;
-    computerConfiguration.vis1870Configuration.videoClock = 5.626;
-    computerConfiguration.vis1870Configuration.charRomStart = 0;
-    computerConfiguration.vis1870Configuration.cmaMaskFixed = false;
-    computerConfiguration.vis1870Configuration.videoModeEf = 2;
-    computerConfiguration.vis1870Configuration.rotateScreen = false;
-    computerConfiguration.vis1870Configuration.colorRamType = CR_NONE;
-    computerConfiguration.vis1870Configuration.ef = init_EfFlag();
-    computerConfiguration.vis1870Configuration.outputWrite = init_IoPort();
-    computerConfiguration.vis1870Configuration.outputSelect = init_IoPort();
-    computerConfiguration.vis1870Configuration.cursorBlink = false;
-    computerConfiguration.vis1870Configuration.outputInterruptEnable = init_IoPort();
-    computerConfiguration.vis1870Configuration.outputInterruptReset = init_IoPort();
-    computerConfiguration.vis1870Configuration.pageMemExcludeIoGroup = false;
-    computerConfiguration.vis1870Configuration.charMemExcludeIoGroup = false;
-    computerConfiguration.vis1870Configuration.graphicMemExcludeIoGroup = false;
-    computerConfiguration.vis1870Configuration.charLines = -1;
-    
-    computerConfiguration.vis1870Configuration.videoMode = PAL;
-    computerConfiguration.zoom_[computerConfiguration.vis1870Configuration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.vis1870Configuration.videoNumber] = "VIS 1870";
-    
-    computerConfiguration.vis1870Configuration.picInterrupt = 0;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_PAGE:
-                if (child->GetAttribute("type") == "rom")
-                    computerConfiguration.vis1870Configuration.pageMemIsRom = true;
-                if (child->GetAttribute("iogroup") == "no")
-                    computerConfiguration.vis1870Configuration.pageMemExcludeIoGroup = true;
-                computerConfiguration.vis1870Configuration.pageMemSize = (int)parseXml_Number(*child) & 0xfff;
-            break;
-                                
-            case TAG_CHAR:
-                if (child->GetAttribute("type") == "rom")
-                    computerConfiguration.vis1870Configuration.charMemIsRom = true;
-                if (child->GetAttribute("iogroup") == "no")
-                    computerConfiguration.vis1870Configuration.charMemExcludeIoGroup = true;
-                computerConfiguration.vis1870Configuration.charMemSize =  (int)parseXml_Number(*child) & 0xfff;
-            break;
-
-            case TAG_GRAPHIC:
-                if (child->GetAttribute("iogroup") == "no")
-                    computerConfiguration.vis1870Configuration.graphicMemExcludeIoGroup = true;
-                computerConfiguration.vis1870Configuration.graphicMemSize =  (int)parseXml_Number(*child) & 0x1fff;
-            break;
-
-            case TAG_CHARROM:
-                computerConfiguration.vis1870Configuration.charRomStart = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_FILENAME:
-                if (child->GetAttribute("format") == "tmc")
-                    computerConfiguration.vis1870Configuration.charRomIsTmcFormat = true;
-                computerConfiguration.characterRomConfiguration.fileName = child->GetNodeContent();
-            break;
-
-            case TAG_DIRNAME:
-                computerConfiguration.characterRomConfiguration.directory = dataDir_ + child->GetNodeContent();
-                if (computerConfiguration.characterRomConfiguration.directory.Right(1) != pathSeparator_)
-                    computerConfiguration.characterRomConfiguration.directory += pathSeparator_;
-            break;
-
-            case TAG_PCB:
-                computerConfiguration.vis1870Configuration.pcbMask =  (int)parseXml_Number(*child);
-            break;
-
-            case TAG_CHARLINES:
-                computerConfiguration.vis1870Configuration.charLines = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_MAX_CHARLINES:
-                computerConfiguration.vis1870Configuration.maxCharLines = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_SCREENLINES:
-                computerConfiguration.vis1870Configuration.maxScreenLines = (int)parseXml_Number(*child);
-            break;
-
-            case TAG_MODE:
-                if (child->GetNodeContent() == "ntsc")
-                    computerConfiguration.vis1870Configuration.videoMode = NTSC;
-            break;
-
-            case TAG_INT_MODE:
-                computerConfiguration.vis1870Configuration.interruptMode =  (int)parseXml_Number(*child) - 1;
-            break;
-
-            case TAG_INTERRUPT:
-                computerConfiguration.vis1870Configuration.picInterrupt =  (int)parseXml_Number(*child) - 1;
-            break;
-
-            case TAG_EF:
-                if (child->GetAttribute("type") == "display")
-                    computerConfiguration.vis1870Configuration.ef = parseXml_EfFlag(*child, VIS1870_EF);
-                if (child->GetAttribute("type") == "mode")
-                {
-                    computerConfiguration.vis1870Configuration.videoModeEf = (int)parseXml_Number(*child);
-                    computerConfiguration.vis1870Configuration.useVideoModeEf = true;
-                }
-                if (child->GetAttribute("write") == "enable")
-                {
-                    computerConfiguration.vis1870Configuration.useBlockWrite = false;
-                }
-            break;
-                
-            case TAG_CLOCK:
-                computerConfiguration.vis1870Configuration.videoClock = getDouble(child->GetNodeContent(), childName, 500, "500", false);
-            break;
-
-            case TAG_CMAMASK:
-                computerConfiguration.vis1870Configuration.cmaMaskFixed = true;
-            break;
-                
-            case TAG_ROTATE:
-                computerConfiguration.vis1870Configuration.rotateScreen = true;
-            break;
-
-            case TAG_COLORRAM:
-                if (child->GetAttribute("type") == "cidelsa")
-                    computerConfiguration.vis1870Configuration.colorRamType = CR_CIDELSA;
-                if (child->GetAttribute("type") == "tmc")
-                    computerConfiguration.vis1870Configuration.colorRamType = CR_TMC600;
-                if (child->GetAttribute("type") == "vp3301")
-                    computerConfiguration.vis1870Configuration.colorRamType = CR_VP3301;
-            break;
-                
-            case TAG_OUT:
-                if (child->GetAttribute("type") == "write")
-                    computerConfiguration.vis1870Configuration.outputWrite = parseXml_IoPort(*child, VIS1870_TELMAC_DATA_OUT);
-                if (child->GetAttribute("type") == "select")
-                    computerConfiguration.vis1870Configuration.outputSelect = parseXml_IoPort(*child, VIS1870_TELMAC_REGISTER_OUT);
-                if (child->GetAttribute("type") == "int")
-                    computerConfiguration.vis1870Configuration.outputInterruptEnable = parseXml_IoPort(*child, VIS1870_OUT2);
-                if (child->GetAttribute("type") == "int_reset")
-                    computerConfiguration.vis1870Configuration.outputInterruptReset = parseXml_IoPort(*child, VIS1870_INT_RESET);
-            break;
-
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.vis1870Configuration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXML1870] = (int)width;
-                    screenInfo.borderY[VIDEOXML1870] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.vis1870Configuration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.vis1870Configuration.defaultY;
-                computerConfiguration.vis1870Configuration.defaultX = xpos;
-                computerConfiguration.vis1870Configuration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                number = (int)parseXml_Number(*child, "num");
-                color = child->GetNodeContent();
-                red[number] = getNextHexDec(&color) & 0xff;
-                green[number] = getNextHexDec(&color) & 0xff;
-                blue[number] = getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "mask")
-                {
-                    if (number == 0)
-                    {
-                        for (int i = 0; i < 8; i++)
-                        {
-                            screenInfo.defaultColour[i*8 + number].Printf("#%02X%02X%02X", (red[number] ^ 0xff) & (ctone[i] ^ 0xff), (green[number] ^ 0xff) & (ctone[i] ^ 0xff), (blue[number] ^ 0xff) & (ctone[i] ^ 0xff));
-                        }
-                    }
-                    else
-                    {
-                        for (int i = 0; i < 8; i++)
-                        {
-                            screenInfo.defaultColour[i*8 + number].Printf("#%02X%02X%02X", red[number] & ctone[i], green[number] & ctone[i], blue[number] & ctone[i]);
-                        }
-                    }
-                }
-                else
-                    screenInfo.defaultColour[number+56].Printf("#%02X%02X%02X", red[number], green[number], blue[number]);
-            break;
-
-            case TAG_CTONE:
-                number = (int)parseXml_Number(*child, "num");
-                ctone[number] = (int)parseXml_Number(*child);
-                
-                screenInfo.defaultColour[number*8].Printf("#%02X%02X%02X", (red[0] ^ 0xff) & (ctone[number] ^0xff), (green[0] ^ 0xff) & (ctone[number] ^0xff), (blue[0] ^ 0xff) & (ctone[number] ^0xff));
-                for (int i = 1; i < 8; i++)
-                    screenInfo.defaultColour[number*8 + i].Printf("#%02X%02X%02X", red[i] & ctone[number], green[i] & ctone[number], blue[i] & ctone[number]);
-            break;
-
-            case TAG_CURSORBLINK:
-                computerConfiguration.vis1870Configuration.cursorBlink = true;
-            break;
-
-            case TAG_LOG:
-                computerConfiguration.debuggerConfiguration.videoLog_defined = true;
-            break;
-
-            case TAG_IOGROUP:
-                if (child->GetAttribute("type") == "q")
-                {
-                    computerConfiguration.vis1870Configuration.qGroup = (int)parseXml_Number(*child);
-
-                }
-                else
-                {
-                    iogroup = child->GetNodeContent();
-                    while (iogroup != "")
-                    {
-                        computerConfiguration.vis1870Configuration.ioGroupVector.resize(ioGroupNumber+1);
-                        computerConfiguration.vis1870Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
-                    }
-                }
-            break;
-
-            case TAG_COMMENT:
-            break;
-
-            default:
-                warningText_ += "Unkown tag: ";
-                warningText_ += childName;
-                warningText_ += "\n";
-            break;
-        }
-        
-        child = child->GetNext();
-    }
-    if (computerConfiguration.vis1870Configuration.charLines == -1)
-    {
-        if (computerConfiguration.vis1870Configuration.videoMode == PAL)
-            computerConfiguration.vis1870Configuration.charLines = 9;
-        else
-            computerConfiguration.vis1870Configuration.charLines = 8;
-    }
-}
-
-void XmlParser::parseXml_SN76430NVideo(wxXmlNode &node)
-{
-    if (!computerConfiguration.sn76430NConfiguration.defined)
-    {
-        computerConfiguration.sn76430NConfiguration.videoNumber = computerConfiguration.numberOfVideoTypes_;
-        computerConfiguration.numberOfVideoTypes_++;
-    }
-
-    computerConfiguration.sn76430NConfiguration.defined = true;
-
-    wxString tagList[]=
-    {
-        "zoom",
-        "border",
-        "pos",
-        "color",
-        "comment",
-        "undefined"
-    };
-
-    enum
-    {
-        TAG_ZOOM,
-        TAG_BORDER,
-        TAG_POS,
-        TAG_COLOR,
-        TAG_COMMENT,
-        TAG_UNDEFINED
-    };
-
-    computerConfiguration.zoom_[computerConfiguration.sn76430NConfiguration.videoNumber] = "2.00";
-    computerConfiguration.videoName_[computerConfiguration.sn76430NConfiguration.videoNumber] = "SN76430N";
-
-    int tagTypeInt;
-    long width, height;
-    int red, green, blue, xpos, ypos;
-    wxString color, position;
-
-    wxXmlNode *child = node.GetChildren();
-    while (child)
-    {
-        wxString childName = child->GetName();
-
-        tagTypeInt = 0;
-        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
-            tagTypeInt++;
-        
-        switch (tagTypeInt)
-        {
-            case TAG_ZOOM:
-                computerConfiguration.zoom_[computerConfiguration.sn76430NConfiguration.videoNumber] = child->GetNodeContent();
-            break;
-
-            case TAG_BORDER:
-                if (!parseXml_Size(*child, &width, &height))
-                {
-                    warningText_ += "Incorrect border size";
-                    warningText_ += childName;
-                    warningText_ += "\n";
-                }
-                else
-                {
-                    screenInfo.borderX[VIDEOXMLSN76430N] = (int)width;
-                    screenInfo.borderY[VIDEOXMLSN76430N] = (int)height;
-                }
-            break;
-
-            case TAG_POS:
-                position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
-                if (xpos != -1)
-                    xpos += computerConfiguration.sn76430NConfiguration.defaultX;
-                if (ypos != -1)
-                    ypos += computerConfiguration.sn76430NConfiguration.defaultY;
-                computerConfiguration.sn76430NConfiguration.defaultX = xpos;
-                computerConfiguration.sn76430NConfiguration.defaultY = ypos;
-            break;
-
-            case TAG_COLOR:
-                color = child->GetNodeContent();
-                red = (int)getNextHexDec(&color) & 0xff;
-                green = (int)getNextHexDec(&color) & 0xff;
-                blue = (int)getNextHexDec(&color) & 0xff;
-                
-                if (child->GetAttribute("type") == "white")
-                    screenInfo.defaultColour[COL_SN76430N_WHITE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "yellow")
-                    screenInfo.defaultColour[COL_SN76430N_YELLOW].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "green")
-                    screenInfo.defaultColour[COL_SN76430N_GREEN].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "red")
-                    screenInfo.defaultColour[COL_SN76430N_RED].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "black")
-                    screenInfo.defaultColour[COL_SN76430N_BLACK].Printf("#%02X%02X%02X", red, green, blue);
-            break;
-                
             case TAG_COMMENT:
             break;
 
@@ -5435,6 +2841,7 @@ void XmlParser::parseXml_Gpio(wxXmlNode &node)
     computerConfiguration.gpioPs2KeyboardConfiguration.ef = init_EfFlag();
     
     computerConfiguration.gpioPs2KeyboardConfiguration.picInterrupt = 0;
+    computerConfiguration.gpioPs2KeyboardConfiguration.beepFrequency = 250;   // default, overridden by <frequency>
 
     for (int i=0; i<LAST_MATRIX_TEXT_KEY; i++)
         computerConfiguration.gpioPs2KeyboardConfiguration.textKey[i] = -1;
@@ -5493,7 +2900,7 @@ void XmlParser::parseXml_Gpio(wxXmlNode &node)
             break;
 
             case TAG_KEYDEF:
-                if (child->GetAttribute("type") == "text")
+                if (child->GetAttribute("type", wxEmptyString) == "text")
                 {
                     keyText = child->GetNodeContent();
                     textEfKeyInt = 0;
@@ -5504,15 +2911,15 @@ void XmlParser::parseXml_Gpio(wxXmlNode &node)
                             if (!child->HasAttribute("os"))
                                 computerConfiguration.gpioPs2KeyboardConfiguration.textKey[textEfKeyInt] = (int)parseXml_Number(*child, "value");
 #ifdef __WXMAC__
-                            if (child->GetAttribute("os") == "mac")
+                            if (child->GetAttribute("os", wxEmptyString) == "mac")
                                 computerConfiguration.gpioPs2KeyboardConfiguration.textKey[textEfKeyInt] = (int)parseXml_Number(*child, "value");
 #endif
 #ifdef __WXMSW__
-                            if (child->GetAttribute("os") == "windows")
+                            if (child->GetAttribute("os", wxEmptyString) == "windows")
                                 computerConfiguration.gpioPs2KeyboardConfiguration.textKey[textEfKeyInt] = (int)parseXml_Number(*child, "value");
 #endif
 #ifdef __linux__
-                            if (child->GetAttribute("os") == "linux")
+                            if (child->GetAttribute("os", wxEmptyString) == "linux")
                                 computerConfiguration.gpioPs2KeyboardConfiguration.textKey[textEfKeyInt] = (int)parseXml_Number(*child, "value");
 #endif
                         }
@@ -5672,9 +3079,9 @@ void XmlParser::parseXml_1871Keyboard(wxXmlNode &node)
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "rpt")
+                if (child->GetAttribute("type", wxEmptyString) == "rpt")
                     computerConfiguration.cdp1871Configuration.repeatEf = parseXml_EfFlag(*child, CDP1871_REPEAT_EF);
-                if (child->GetAttribute("type") == "data" || child->GetAttribute("type") == "ready" )
+                if (child->GetAttribute("type", wxEmptyString) == "data" || child->GetAttribute("type", wxEmptyString) == "ready" )
                     computerConfiguration.cdp1871Configuration.ef = parseXml_EfFlag(*child, CDP1871_EF);
             break;
                 
@@ -5773,7 +3180,7 @@ void XmlParser::parseXml_LatchKeyboard(wxXmlNode &node)
             break;
                 
             case TAG_KEYDEF:
-                if (child->GetAttribute("type") == "")
+                if (child->GetAttribute("type", wxEmptyString) == "")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -5787,7 +3194,7 @@ void XmlParser::parseXml_LatchKeyboard(wxXmlNode &node)
                     }
                 }
                 
-                if (child->GetAttribute("type") == "text")
+                if (child->GetAttribute("type", wxEmptyString) == "text")
                 {
                     keyText = child->GetNodeContent();
                     if (keyText == "alt_right")
@@ -5806,7 +3213,7 @@ void XmlParser::parseXml_LatchKeyboard(wxXmlNode &node)
                         computerConfiguration.keyLatchConfiguration[0].caps = (int)parseXml_Number(*child, "out");
                 }
 
-                if (child->GetAttribute("type") == "force")
+                if (child->GetAttribute("type", wxEmptyString) == "force")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -5814,7 +3221,7 @@ void XmlParser::parseXml_LatchKeyboard(wxXmlNode &node)
                             computerConfiguration.keyLatchConfiguration[0].pcForceShift[keyValue] = (int)parseXml_Number(*child, "out");
                 }
 
-                if (child->GetAttribute("type") == "force_noshift")
+                if (child->GetAttribute("type", wxEmptyString) == "force_noshift")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -5822,7 +3229,7 @@ void XmlParser::parseXml_LatchKeyboard(wxXmlNode &node)
                             computerConfiguration.keyLatchConfiguration[0].pcForceNoShift[keyValue] = (int)parseXml_Number(*child, "out");
                 }
 
-                if (child->GetAttribute("type") == "shift")
+                if (child->GetAttribute("type", wxEmptyString) == "shift")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -5886,6 +3293,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
         "ef2",
         "ef3",
         "ef4",
+        "int",
         "iogroup",
         "comment",
         "undefined"
@@ -5901,6 +3309,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
         TAG_EF2,
         TAG_EF3,
         TAG_EF4,
+        TAG_INT,
         TAG_IOGROUP,
         TAG_COMMENT,
         TAG_UNDEFINED
@@ -5916,7 +3325,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
     };
 
     int tagTypeInt, keyValue, textEfKeyInt;
-    wxString keyText, efText, iogroup;
+    wxString keyText, iogroup;
     size_t ioGroupNumber = 0;
 
     computerConfiguration.matrixKeyboardConfiguration.ioGroupVector.clear();
@@ -5931,9 +3340,19 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
     {
         computerConfiguration.matrixKeyboardConfiguration.efKey[i] = 0;
         computerConfiguration.matrixKeyboardConfiguration.efKeyRev[i] = false;
-        computerConfiguration.matrixKeyboardConfiguration.textKey[i].ctrlValue = 1;
     }
+    for (int i=0; i<LAST_MATRIX_TEXT_KEY; i++)
+    {
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].keyValue = 0;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].bitMaskPressed = 0;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].bitMaskNotPressed = 0xff;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].ctrlValue = 1;
+        computerConfiguration.matrixKeyboardConfiguration.textKey[i].shiftValue = 1;
+    }
+    
     computerConfiguration.matrixKeyboardConfiguration.useAddress = false;
+    computerConfiguration.matrixKeyboardConfiguration.addressIndexed = false;
+    computerConfiguration.matrixKeyboardConfiguration.picInterrupt = -1;
     
 
     wxXmlNode *child = node.GetChildren();
@@ -5950,19 +3369,29 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
             case TAG_IN:
                 computerConfiguration.matrixKeyboardConfiguration.input = parseXml_IoPort(*child, MATRIX_KEYBOARD_IN);
                 
-                if (child->GetAttribute("useaddress") == "yes")
+                // Explicit addressmask: the read address selects the matrix data
+                // (PTC-701 style, e.g. scan buffer 0x3F20-0x3F27). Without an
+                // addressmask the keyboard uses the latched row from the output
+                // port (VP3000 / Macbug style); addressMask stays at the
+                // parseXml_IoPort default of 0xffff so in() indexes keyValue_
+                // with the full row value.
+                if (child->HasAttribute("addressmask") && computerConfiguration.matrixKeyboardConfiguration.input.addressMode)
+                    computerConfiguration.matrixKeyboardConfiguration.addressIndexed = true;
+
+                if (child->GetAttribute("useaddress", wxEmptyString) == "yes")
                     computerConfiguration.matrixKeyboardConfiguration.useAddress = true;
 
-                if (child->GetAttribute("pol") == "rev")
+                if (child->GetAttribute("pol", wxEmptyString) == "rev")
                     computerConfiguration.matrixKeyboardConfiguration.keyPressed = 0;
             break;
             
             case TAG_OUT:
+                
                 computerConfiguration.matrixKeyboardConfiguration.output = parseXml_IoPort(*child, MATRIX_KEYBOARD_OUT);
             break;
 
             case TAG_KEYDEF:
-                if (child->GetAttribute("type") == "")
+                if (child->GetAttribute("type", wxEmptyString) == "")
                 {
                     keyValue = (int)parseXml_Number(*child)&0xff;
                     computerConfiguration.matrixKeyboardConfiguration.keyValue[keyValue] = (int)parseXml_Number(*child, "address");
@@ -5971,7 +3400,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                     if (child->HasAttribute("mask"))
                         computerConfiguration.matrixKeyboardConfiguration.bitValue[keyValue] = parseXml_Number(*child, "mask");
                 }
-                if (child->GetAttribute("type") == "shift")
+                if (child->GetAttribute("type", wxEmptyString) == "shift")
                 {
                     keyValue = (int)parseXml_Number(*child)&0xff;
                     computerConfiguration.matrixKeyboardConfiguration.keyValue[keyValue] = (int)parseXml_Number(*child, "address");
@@ -5981,7 +3410,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                         computerConfiguration.matrixKeyboardConfiguration.bitValue[keyValue] = parseXml_Number(*child, "mask");
                     computerConfiguration.matrixKeyboardConfiguration.shiftValue[keyValue] = 0;
                 }
-                if (child->GetAttribute("type") == "ctrl")
+                if (child->GetAttribute("type", wxEmptyString) == "ctrl")
                 {
                     keyValue = (int)parseXml_Number(*child)&0xff;
                     computerConfiguration.matrixKeyboardConfiguration.keyValue[keyValue] = (int)parseXml_Number(*child, "address");
@@ -5991,7 +3420,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                         computerConfiguration.matrixKeyboardConfiguration.bitValue[keyValue] = parseXml_Number(*child, "mask");
                     computerConfiguration.matrixKeyboardConfiguration.ctrlValue[keyValue] = 0;
                 }
-                if (child->GetAttribute("type") == "text" || child->GetAttribute("type") == "text_ctrl")
+                if (child->GetAttribute("type", wxEmptyString) == "text" || child->GetAttribute("type", wxEmptyString) == "text_ctrl")
                 {
                     keyText = child->GetNodeContent();
                     textEfKeyInt = 0;
@@ -6005,7 +3434,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                             if (child->HasAttribute("mask"))
                                 computerConfiguration.matrixKeyboardConfiguration.textKey[textEfKeyInt].bitMaskPressed = parseXml_Number(*child, "mask");
                             computerConfiguration.matrixKeyboardConfiguration.textKey[textEfKeyInt].bitMaskNotPressed = computerConfiguration.matrixKeyboardConfiguration.textKey[textEfKeyInt].bitMaskPressed ^ 0xff;
-                            if (child->GetAttribute("type") == "text_ctrl")
+                            if (child->GetAttribute("type", wxEmptyString) == "text_ctrl")
                                 computerConfiguration.matrixKeyboardConfiguration.textKey[textEfKeyInt].ctrlValue = 0;
                        }
                         textEfKeyInt++;
@@ -6024,7 +3453,7 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                     if (keyText == efKeyList[textEfKeyInt])
                     {
                         computerConfiguration.matrixKeyboardConfiguration.efKey[textEfKeyInt] = tagTypeInt-TAG_EF1+1;
-                        if (child->GetAttribute("pol") == "rev")
+                        if (child->GetAttribute("pol", wxEmptyString) == "rev")
                             computerConfiguration.matrixKeyboardConfiguration.efKeyRev[textEfKeyInt] = true;
                     }
                     textEfKeyInt++;
@@ -6038,6 +3467,10 @@ void XmlParser::parseXml_MatrixKeyboard(wxXmlNode &node)
                     computerConfiguration.matrixKeyboardConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.matrixKeyboardConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
+            break;
+
+            case TAG_INT:
+                computerConfiguration.matrixKeyboardConfiguration.picInterrupt = (int)parseXml_Number(*child);
             break;
 
             case TAG_COMMENT:
@@ -6102,11 +3535,11 @@ void XmlParser::parseXml_ElfKeypad(wxXmlNode &node)
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "data" || child->GetAttribute("type") == "ready" )
+                if (child->GetAttribute("type", wxEmptyString) == "data" || child->GetAttribute("type", wxEmptyString) == "ready" )
                     computerConfiguration.hexDisplayConfiguration.ef = parseXml_EfFlag(*child, HEX_KEY_EF);
-                if (child->GetAttribute("type") == "in")
+                if (child->GetAttribute("type", wxEmptyString) == "in")
                     computerConfiguration.hexDisplayConfiguration.inEf = parseXml_EfFlag(*child);
-                if (child->GetAttribute("type") == "in_elf")
+                if (child->GetAttribute("type", wxEmptyString) == "in_elf")
                     computerConfiguration.hexDisplayConfiguration.inEfElf = parseXml_EfFlag(*child);
             break;
                                 
@@ -6217,9 +3650,31 @@ void XmlParser::parseXml_BitKeypad(int padnumber, wxXmlNode &node)
                     computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey.resize(computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys+1);
                     computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].value = (int)parseXml_Number(*child);
                     computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].ef = (int)parseXml_Number(*child, "ef");
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].mod = 0;
                     computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskPressed = 1 << (tagTypeInt - TAG_BIT0);
                     computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskReleased = computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskPressed ^ 0xff;
                     computerConfiguration.bitKeypadEf[computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].ef] = true;
+                    computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys++;
+                }
+                else if (child->HasAttribute("mod"))
+                {
+                    int modValue = 0;
+                    wxString modStr = child->GetAttribute("mod", wxEmptyString);
+                    if (modStr == "shift")
+                        modValue = wxMOD_SHIFT;
+                    else if (modStr == "ctrl" || modStr == "control")
+#ifdef __WXMAC__
+                        modValue = wxMOD_RAW_CONTROL;
+#else
+                        modValue = wxMOD_CONTROL;
+#endif
+
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey.resize(computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys+1);
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].value = (int)parseXml_Number(*child);
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].ef = 0;
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].mod = modValue;
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskPressed = 1 << (tagTypeInt - TAG_BIT0);
+                    computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskReleased = computerConfiguration.bitKeypadConfiguration[padnumber].bitModkey[computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys].bitMaskPressed ^ 0xff;
                     computerConfiguration.bitKeypadConfiguration[padnumber].numberOfModKeys++;
                 }
                 else
@@ -6340,7 +3795,7 @@ void XmlParser::parseXml_CvKeypad(wxXmlNode &node)
     };
 
     int tagTypeInt, keyValue, textEfKeyInt;
-    wxString keyText, efText, bitNumber, iogroup;
+    wxString keyText, iogroup;
     size_t ioGroupNumber = 0;
 
     computerConfiguration.cvKeypadConfiguration.ioGroupVector.clear();
@@ -6375,12 +3830,12 @@ void XmlParser::parseXml_CvKeypad(wxXmlNode &node)
             break;
 
             case TAG_KEYDEF:
-                if (child->GetAttribute("type") == "")
+                if (child->GetAttribute("type", wxEmptyString) == "")
                 {
                     keyValue = (int)parseXml_Number(*child)&0xff;
                     computerConfiguration.cvKeypadConfiguration.keydef[keyValue] = (int)parseXml_Number(*child, "value");
                 }
-                if (child->GetAttribute("type") == "text")
+                if (child->GetAttribute("type", wxEmptyString) == "text")
                 {
                     keyText = child->GetNodeContent();
                     textEfKeyInt = 0;
@@ -6519,7 +3974,7 @@ void XmlParser::parseXml_LatchKeypad(int pad, wxXmlNode &node)
             break;
                 
             case TAG_KEYDEF:
-                if (child->GetAttribute("type") == "")
+                if (child->GetAttribute("type", wxEmptyString) == "")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -6533,7 +3988,7 @@ void XmlParser::parseXml_LatchKeypad(int pad, wxXmlNode &node)
                     }
                 }
                 
-                if (child->GetAttribute("type") == "text")
+                if (child->GetAttribute("type", wxEmptyString) == "text")
                 {
                     keyText = child->GetNodeContent();
                     if (keyText == "alt_right")
@@ -6552,12 +4007,12 @@ void XmlParser::parseXml_LatchKeypad(int pad, wxXmlNode &node)
                         computerConfiguration.keyLatchConfiguration[pad].caps = (int)parseXml_Number(*child, "out");
                 }
 
-                if (child->GetAttribute("type") == "file")
+                if (child->GetAttribute("type", wxEmptyString) == "file")
                 {
                     computerConfiguration.keyPadDefinitionFile = child->GetNodeContent();
                 }
 
-                if (child->GetAttribute("type") == "force")
+                if (child->GetAttribute("type", wxEmptyString) == "force")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -6565,7 +4020,7 @@ void XmlParser::parseXml_LatchKeypad(int pad, wxXmlNode &node)
                             computerConfiguration.keyLatchConfiguration[pad].pcForceShift[keyValue] = (int)parseXml_Number(*child, "out");
                 }
 
-                if (child->GetAttribute("type") == "shift")
+                if (child->GetAttribute("type", wxEmptyString) == "shift")
                 {
                     keyValue = (int)parseXml_Number(*child)&0x1ff;
                     if (keyValue != 0)
@@ -6680,7 +4135,7 @@ void XmlParser::parseXml_FredKeypad(wxXmlNode &node)
             break;
                 
             case TAG_IN:
-                if (child->GetAttribute("type") == "key")
+                if (child->GetAttribute("type", wxEmptyString) == "key")
                 {
                     computerConfiguration.fredKeypadConfiguration.inputKey = parseXml_IoPort(*child, KEY_TAPE_FRED_READ_DATA_IN);
                     if (child->HasAttribute("mode"))
@@ -6688,7 +4143,7 @@ void XmlParser::parseXml_FredKeypad(wxXmlNode &node)
                         computerConfiguration.fredKeypadConfiguration.input_mode = (int)parseXml_Number(*child, "mode");
                     }
                 }
-                if (child->GetAttribute("type") == "coin")
+                if (child->GetAttribute("type", wxEmptyString) == "coin")
                 {
                     computerConfiguration.fredKeypadConfiguration.coinArcadeControl = true;
                     computerConfiguration.fredKeypadConfiguration.inputCoin = parseXml_IoPort(*child, KEY_FRED_COIN_ARCADE_IN);
@@ -6696,7 +4151,7 @@ void XmlParser::parseXml_FredKeypad(wxXmlNode &node)
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "key")
+                if (child->GetAttribute("type", wxEmptyString) == "key")
                 {
                     computerConfiguration.fredKeypadConfiguration.efKey = parseXml_EfFlag(*child, KEY_TAPE_FRED_EF);
                     if (child->HasAttribute("mode"))
@@ -6704,11 +4159,11 @@ void XmlParser::parseXml_FredKeypad(wxXmlNode &node)
                         computerConfiguration.fredKeypadConfiguration.ef_mode = (int)parseXml_Number(*child, "mode");
                     }
                 }
-                if (child->GetAttribute("type") == "fireb")
+                if (child->GetAttribute("type", wxEmptyString) == "fireb")
                 {
                     computerConfiguration.fredKeypadConfiguration.efFireB = parseXml_EfFlag(*child, KEY_FRED_COIN_ARCADE_EF);
                 }
-                if (child->GetAttribute("type") == "coin" || child->GetAttribute("type") == "error")
+                if (child->GetAttribute("type", wxEmptyString) == "coin" || child->GetAttribute("type", wxEmptyString) == "error")
                 {
                     computerConfiguration.fredKeypadConfiguration.efCoin = parseXml_EfFlag(*child, TAPE_ERROR_FRED_EF);
                 }
@@ -6838,6 +4293,7 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
 {
     computerConfiguration.efButtonsConfiguration.defined = true;
     computerConfiguration.efButtonsConfiguration.keyPressed = 0;
+    computerConfiguration.efButtonsConfiguration.multiMode = false;
     for (int i=1; i<5; i++)
     {
         computerConfiguration.efButtonsConfiguration.key[i].defined = false;
@@ -6852,6 +4308,7 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
         "ef4",
         "keydef",
         "pressed",
+        "multi",
         "comment",
         "undefined"
     };
@@ -6864,6 +4321,7 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
         TAG_EF4,
         TAG_KEYDEF,
         TAG_PRESSED,
+        TAG_MULTI,
         TAG_COMMENT,
         TAG_UNDEFINED
     };
@@ -6887,7 +4345,7 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
             case TAG_EF2:
             case TAG_EF3:
             case TAG_EF4:
-                if (child->GetAttribute("type") == "mod")
+                if (child->GetAttribute("type", wxEmptyString) == "mod")
                 {
                     computerConfiguration.efButtonsConfiguration.key[tagTypeInt-TAG_EF1+1].modString = child->GetNodeContent();
                     if (computerConfiguration.efButtonsConfiguration.key[tagTypeInt-TAG_EF1+1].modString == "alt")
@@ -6934,7 +4392,7 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
                 else
                 {
                     computerConfiguration.efButtonsConfiguration.key[tagTypeInt-TAG_EF1+1].resetInp = -1;
-                    if (child->GetAttribute("type") == "reset")
+                    if (child->GetAttribute("type", wxEmptyString) == "reset")
                     {
                         if (child->HasAttribute("in"))
                             computerConfiguration.efButtonsConfiguration.key[tagTypeInt-TAG_EF1+1].resetInp = (int)parseXml_Number(*child, "in");
@@ -6960,6 +4418,10 @@ void XmlParser::parseXml_EfButtons(wxXmlNode &node)
                 
             case TAG_PRESSED:
                 computerConfiguration.efButtonsConfiguration.keyPressed = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_MULTI:
+                computerConfiguration.efButtonsConfiguration.multiMode = true;
             break;
 
             case TAG_COMMENT:
@@ -7024,7 +4486,7 @@ void XmlParser::parseXml_AdConvertor(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_IN:
-                if (child->GetAttribute("type") == "adi")
+                if (child->GetAttribute("type", wxEmptyString) == "adi")
                 {
                 	addressPort = parseXml_IoPort(*child);
                 	if (addressPort.portNumber.size() == 1)
@@ -7096,8 +4558,10 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
         "filename",
         "dirname",
         "item",
+        "origin",
         "size",
         "pos",
+        "background",
         "iogroup",
         "comment",
         "undefined"
@@ -7113,8 +4577,10 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
         TAG_FILENAME,
         TAG_DIRNAME,
         TAG_ITEM,
+        TAG_ORIGIN,
         TAG_SIZE,
         TAG_POS,
+        TAG_BACKGROUND,
         TAG_IOGROUP,
         TAG_COMMENT,
         TAG_UNDEFINED
@@ -7124,10 +4590,13 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
     int xSize, ySize;
     wxString position, iogroup;
     size_t ioGroupNumber = 0;
-
+    wxPoint origin = wxPoint(0, 0);
+    
     guiItemConfigNumber_ = 0;
     
     computerConfiguration.multiSegDisplayConfiguration.segOutput = init_IoPort();
+    computerConfiguration.multiSegDisplayConfiguration.segOutputHigh = init_IoPort();
+    computerConfiguration.multiSegDisplayConfiguration.segDigitOutput = init_IoPort();
     computerConfiguration.multiSegDisplayConfiguration.segInput = init_IoPort();
     computerConfiguration.multiSegDisplayConfiguration.segEf = init_EfFlag();
     computerConfiguration.multiSegDisplayConfiguration.cycleValue =  -1;
@@ -7143,7 +4612,22 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
     computerConfiguration.frontPanelConfiguration[frontNumber].posType = POS_TYPE_RELATIVE;
     
     computerConfiguration.frontPanelConfiguration[frontNumber].picInterrupt = 0;
-    
+    computerConfiguration.frontPanelConfiguration[frontNumber].backgroundColorCode = -1;
+    computerConfiguration.frontPanelConfiguration[frontNumber].frontPanelNumberBitText = -1;
+
+    // Resolve the panel background before parsing item text colors so the fallback
+    // is independent of the order of <background> and <item> in the XML.
+    wxXmlNode *backgroundNode = node.GetChildren();
+    while (backgroundNode)
+    {
+        if (backgroundNode->GetName() == "background")
+        {
+            computerConfiguration.frontPanelConfiguration[frontNumber].backgroundColorCode =
+                textToColorCode(backgroundNode->GetAttribute("color", wxEmptyString), true);
+        }
+        backgroundNode = backgroundNode->GetNext();
+    }
+
     wxXmlNode *child = node.GetChildren();
     while (child)
     {
@@ -7156,43 +4640,58 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "multitil")
+                if (child->GetAttribute("type", wxEmptyString) == "multitil")
+                {
                     computerConfiguration.multiSegDisplayConfiguration.segOutput = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT);
+                    {
+                        wxString polarity = child->GetAttribute("polarity", wxEmptyString);
+                        computerConfiguration.multiSegDisplayConfiguration.multitilPolarityToggle =
+                            (polarity == "toggle" || polarity == "toggle-inverted");
+                        // toggle-inverted: same alternating LCD phase, but starts with the opposite
+                        // polarity (for firmware whose first frame is the un-complemented one).
+                        computerConfiguration.multiSegDisplayConfiguration.multitilPolarityStartInverted =
+                            (polarity == "toggle-inverted");
+                    }
+                }
+                else if (child->GetAttribute("type", wxEmptyString) == "multitil_high")
+                    computerConfiguration.multiSegDisplayConfiguration.segOutputHigh = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_OUT_HIGH);
+                else if (child->GetAttribute("type", wxEmptyString) == "multitil_digit")
+                    computerConfiguration.multiSegDisplayConfiguration.segDigitOutput = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_DIGIT);
                 else
                     computerConfiguration.hexDisplayConfiguration.output = parseXml_IoPort(*child, HEX_DISPLAY_OUT);
             break;
                 
             case TAG_IN:
-                if (child->GetAttribute("type") == "multitil")
+                if (child->GetAttribute("type", wxEmptyString) == "multitil")
                     computerConfiguration.multiSegDisplayConfiguration.segInput = parseXml_IoPort(*child, MULTI_TIL_DISPLAY_IN);
                 else
                 {
-                    if (child->GetAttribute("type") == "direct")
+                    if (child->GetAttribute("type", wxEmptyString) == "direct")
                     {
                         computerConfiguration.hexDisplayConfiguration.input = parseXml_IoPort(*child, SWITCHES_IN_DIRECT);
                     }
                     else
                     {
-                        computerConfiguration.hexDisplayConfiguration.oneKeyIn = (child->GetAttribute("type") == "onekey");
+                        computerConfiguration.hexDisplayConfiguration.oneKeyIn = (child->GetAttribute("type", wxEmptyString) == "onekey");
                         computerConfiguration.useHexKeyboard = true;
                         computerConfiguration.defaultKeyDefinition[0] = "elfdefault";
                         if (child->HasAttribute("default"))
-                            computerConfiguration.defaultKeyDefinition[0] = child->GetAttribute("default");
+                            computerConfiguration.defaultKeyDefinition[0] = child->GetAttribute("default", wxEmptyString);
                         computerConfiguration.hexDisplayConfiguration.input = parseXml_IoPort(*child, HEX_KEY_IN);
                     }
                 }
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "data" || child->GetAttribute("type") == "ready" )
+                if (child->GetAttribute("type", wxEmptyString) == "data" || child->GetAttribute("type", wxEmptyString) == "ready" )
                     computerConfiguration.hexDisplayConfiguration.ef = parseXml_EfFlag(*child, HEX_KEY_EF);
-                if (child->GetAttribute("type") == "in")
+                if (child->GetAttribute("type", wxEmptyString) == "in")
                     computerConfiguration.hexDisplayConfiguration.inEf = parseXml_EfFlag(*child);
-                if (child->GetAttribute("type") == "in_elf")
+                if (child->GetAttribute("type", wxEmptyString) == "in_elf")
                     computerConfiguration.hexDisplayConfiguration.inEfElf = parseXml_EfFlag(*child);
-                if (child->GetAttribute("type") == "start")
+                if (child->GetAttribute("type", wxEmptyString) == "start")
                     computerConfiguration.hexDisplayConfiguration.startEf = parseXml_EfFlag(*child);
-                if (child->GetAttribute("type") == "multitil")
+                if (child->GetAttribute("type", wxEmptyString) == "multitil")
                     computerConfiguration.multiSegDisplayConfiguration.segEf = parseXml_EfFlag(*child, MULTI_TIL_DISPLAY_EF);
 
             break;
@@ -7202,12 +4701,18 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
             break;
 
             case TAG_CYCLE:
-                if (child->GetAttribute("type") == "multitil")
+                if (child->GetAttribute("type", wxEmptyString) == "multitil")
                     computerConfiguration.multiSegDisplayConfiguration.cycleValue = (int)parseXml_Number(*child);
             break;
                 
             case TAG_ITEM:
-                parseXml_FrontPanelItem (*child, frontNumber);
+                parseXml_FrontPanelItem (*child, frontNumber, origin);
+            break;
+
+            case TAG_ORIGIN:
+                position = child->GetNodeContent();
+                origin.x = (int)getNextHexDec(&position);
+                origin.y = (int)getNextHexDec(&position, true);
             break;
 
             case TAG_SIZE:
@@ -7221,16 +4726,22 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
                 position = child->GetNodeContent();
                 computerConfiguration.frontPanelConfiguration[frontNumber].defaultPos.x = (int)getNextHexDec(&position);
                 computerConfiguration.frontPanelConfiguration[frontNumber].defaultPos.y = (int)getNextHexDec(&position);
-                if (child->GetAttribute("type") == "grid")
+                if (child->GetAttribute("type", wxEmptyString) == "grid")
                     computerConfiguration.frontPanelConfiguration[frontNumber].posType = POS_TYPE_GRID;
-                if (child->GetAttribute("type") == "real")
+                if (child->GetAttribute("type", wxEmptyString) == "real")
                     computerConfiguration.frontPanelConfiguration[frontNumber].posType = POS_TYPE_REAL;
+            break;
+
+            case TAG_BACKGROUND:
+                // Fixed panel background colour, e.g. <background color="white_fixed"/>
+                // -1 (unknown or no colour given) keeps the light/dark mode background
+                computerConfiguration.frontPanelConfiguration[frontNumber].backgroundColorCode = textToColorCode(child->GetAttribute("color", wxEmptyString), true);
             break;
 
             case TAG_FILENAME:
                 if (child->HasAttribute("pol"))
                 {
-                    if (child->GetAttribute("pol") == "rev")
+                    if (child->GetAttribute("pol", wxEmptyString) == "rev")
                         computerConfiguration.multiSegDisplayConfiguration.reversePolarity = true;
                 }
                 if (child->HasAttribute("high"))
@@ -7270,7 +4781,7 @@ void XmlParser::parseXml_FrontPanel(wxXmlNode &node, int frontNumber)
     }
 }
 
-void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
+void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber, wxPoint origin)
 {
     wxString tagList[]=
     {
@@ -7281,6 +4792,8 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "range",
         "function",
         "label",
+        "label1",
+        "label2",
         "init",
         "pos",
         "size",
@@ -7299,6 +4812,8 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         TAG_RANGE,
         TAG_FUNCTION,
         TAG_LABEL,
+        TAG_LABEL1,
+        TAG_LABEL2,
         TAG_INIT,
         TAG_POS,
         TAG_SIZE,
@@ -7315,6 +4830,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "mp",
         "run0",
         "load",
+        "load_sys00",
         "pause",
         "step",
         "reset",
@@ -7326,9 +4842,26 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "cardswitch",
         "power",
         "wait",
+        "stop_sys00",
         "clear",
         "clear_run",
         "clear_reset",
+        "clear_sys00",
+        "st_sys00",
+        "rs_sys00",
+        "mn",
+        "reg_sel",
+        "bus_sel",
+        "bitswitch_sys00",
+        "r1_sys00",
+        "r0_sys00",
+        "win_sys00",
+        "wp_sys00",
+        "wr_sys00",
+        "wm_sys00",
+        "rpt_sys00",
+        "cm_sys00",
+        "px_sys00",
         "nvram",
         "in_int",
         "in_switch",
@@ -7341,11 +4874,14 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "efswitch",
         "velf",
         "hex",
+        "coin",
+        "payphone",
         "ef",
         "thumb_minus",
         "thumb_plus",
         "f_s_clock",
         "data_io",
+        "am",
         "powerled",
         "stopled",
         "readyled",
@@ -7365,6 +4901,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "executeled",
         "waitled",
         "clearled",
+        "idleled",
         "dmaled",
         "interruptled",
         "diskled",
@@ -7372,10 +4909,14 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         "mwrled",
         "cpustateled",
         "mathled",
+        "mnled",
+        "nbled",
         "datatil",
         "out_til",
         "addresstil",
         "multitil",
+        "lcd_out",
+        "lcd_text",
         "undefined"
     };
 
@@ -7386,6 +4927,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         BUTTON_FUNC_MP,             // 2
         BUTTON_FUNC_RUN0,           // 3
         BUTTON_FUNC_LOAD,
+        BUTTON_FUNC_LOAD_SYS00,
         BUTTON_FUNC_PAUSE,          // 5
         BUTTON_FUNC_STEP,
         BUTTON_FUNC_RESET,          // 7
@@ -7397,9 +4939,26 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         BUTTON_FUNC_CARDSWITCH,
         BUTTON_FUNC_POWER,
         BUTTON_FUNC_WAIT,           // 14
+        BUTTON_FUNC_STOP_SYS00,
         BUTTON_FUNC_CLEAR,
         BUTTON_FUNC_CLEAR_RUN,
         BUTTON_FUNC_CLEAR_RESET,    // 17
+        BUTTON_FUNC_CLEAR_SYS00,
+        BUTTON_FUNC_ST_SYS00,
+        BUTTON_FUNC_RS_SYS00,
+        BUTTON_FUNC_MN,
+        BUTTON_FUNC_REG_SEL,
+        BUTTON_FUNC_BUS_SEL,
+        BUTTON_FUNC_BIT_SYS00,
+        BUTTON_FUNC_R1_SYS00,
+        BUTTON_FUNC_R0_SYS00,
+        BUTTON_FUNC_WIN_SYS00,
+        BUTTON_FUNC_WP_SYS00,
+        BUTTON_FUNC_WR_SYS00,
+        BUTTON_FUNC_WM_SYS00,
+        BUTTON_FUNC_RPT_SYS00,
+        BUTTON_FUNC_CM_SYS00,
+        BUTTON_FUNC_PX_SYS00,
         BUTTON_FUNC_NVRAM_DISABLE,
         BUTTON_FUNC_IN_INTERRUPT,
         BUTTON_FUNC_IN_SWITCH,
@@ -7412,11 +4971,14 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         BUTTON_FUNC_EF_SWITCH,      // 26
         BUTTON_FUNC_VELF,
         BUTTON_FUNC_HEX,
+        BUTTON_FUNC_COIN,
+        BUTTON_FUNC_CT2425,
         BUTTON_FUNC_EF,
         BUTTON_FUNC_THUMB_MINUS,
         BUTTON_FUNC_THUMB_PLUS,
         BUTTON_FUNC_F_S_CLOCK,
         BUTTON_FUNC_DATA_IO,
+        BUTTON_FUNC_AM,
         LED_FUNC_POWER,             // 29
         LED_FUNC_STOP,
         LED_FUNC_READY,
@@ -7436,6 +4998,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         LED_FUNC_EXECUTE,
         LED_FUNC_WAIT,
         LED_FUNC_CLEAR,
+        LED_FUNC_IDLE,
         LED_FUNC_DMA,
         LED_FUNC_INTERRUPT,
         LED_FUNC_DISK,
@@ -7443,10 +5006,14 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         LED_FUNC_MWR,
         LED_FUNC_CPUSTATE,
         LED_FUNC_MATH,
+        LED_FUNC_MN,
+        LED_FUNC_NB,
         TIL_DATA,
         TIL_FUNC_OUT,
         TIL_ADDRESS,
         TIL_MULTI,
+        LCD_FUNC_OUT,
+        LCD_TEXT_FUNC_BIT_OUT,
         0
     };
 
@@ -7467,15 +5034,23 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = false;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = false;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label = "";
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label2 = "";
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].position = wxPoint(0,0);
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].size = wxSize(0,0);
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = 12;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textOffsetY = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadSize = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadIconSize = 0;
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadLabelPos = wxPoint(-1000, -1000);
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadLabel2Margin = wxPoint(-1000, -1000);
+    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].keypadIconMargin = wxPoint(-1000, -1000);
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].initup = BUTTON_DOWN;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].dirName = computerConfiguration.mainDir_;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].input = init_IoPort();;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].output = init_IoPort();;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput = init_IoPort();;
     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].useImageDir = false;
-    
+
     wxXmlNode *child = node.GetChildren();
     while (child)
     {
@@ -7488,20 +5063,40 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         switch (tagTypeInt)
         {
             case TAG_TYPE:
+                if (child->HasAttribute("icon"))
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].icon = child->GetAttribute("icon", wxEmptyString);
+                if (child->GetAttribute("font", wxEmptyString) == "keypad")
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].buttonFont = 1;
+                {
+                    GuiItemConfiguration &item = computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_];
+                    int numberValue;
+                    wxPoint pointValue;
+                    if (parseXml_PlatformNumber(*child, "keypadsize", numberValue))
+                        item.keypadSize = numberValue;
+                    if (parseXml_PlatformNumber(*child, "iconsize", numberValue))
+                        item.keypadIconSize = numberValue;
+                    if (parseXml_PlatformPoint(*child, "labelpos", pointValue))
+                        item.keypadLabelPos = pointValue;
+                    if (parseXml_PlatformPoint(*child, "label2margin", pointValue))
+                        item.keypadLabel2Margin = pointValue;
+                    if (parseXml_PlatformPoint(*child, "iconmargin", pointValue))
+                        item.keypadIconMargin = pointValue;
+                }
+
                 if (child->GetNodeContent() == "switch")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_VERTICAL;
                     if (child->HasAttribute("direction"))
                     {
-                        if (child->GetAttribute("direction") == "horizontal")
+                        if (child->GetAttribute("direction", wxEmptyString) == "horizontal")
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_HORIZONTAL;
                     }
                     if (child->HasAttribute("form"))
                     {
-                        if (child->GetAttribute("form") == "elf2k_power")
+                        if (child->GetAttribute("form", wxEmptyString) == "elf2k_power")
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = ELF2K_POWER_BUTTON;
-                        if (child->GetAttribute("form") == "square")
+                        if (child->GetAttribute("form", wxEmptyString) == "square")
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_SQUARE_GREEN;
                     }
                 }
@@ -7548,12 +5143,13 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                 if (child->GetNodeContent() == "push")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON;
+                    if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type != PUSH_SWITCH_BUTTON)
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON;
                     if (child->HasAttribute("size"))
                     {
-                        if (child->GetAttribute("size") == "small")
+                        if (child->GetAttribute("size", wxEmptyString) == "small")
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_SMALL;
-                        if (child->GetAttribute("size") == "large")
+                        if (child->GetAttribute("size", wxEmptyString) == "large")
                         {
                             if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON_GREEN)
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_ROUND_GREEN_LARGE;
@@ -7564,24 +5160,28 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
 
                     if (child->HasAttribute("form"))
                     {
-                        if (child->GetAttribute("form") == "rectangle")
+                        if (child->GetAttribute("form", wxEmptyString) == "rectangle")
                         {
                             if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON_SMALL)
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_RECTANGLE_SMALL;
                             else
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_RECTANGLE;
                         }
-                        if (child->GetAttribute("form") == "round")
+                        if (child->GetAttribute("form", wxEmptyString) == "round")
                         {
                             if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type != PUSH_BUTTON_ROUND_GREEN_LARGE && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type != PUSH_BUTTON_ROUND_RED_LARGE)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_ROUND_BLACK;
+                        }
+                        if (child->GetAttribute("form", wxEmptyString) == "flex")
+                        {
+                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_FLEX;
                         }
                     }
                 }
 
                 if (child->HasAttribute("color"))
                 {
-                    if (child->GetAttribute("color") == "red")
+                    if (child->GetAttribute("color", wxEmptyString) == "red")
                     {
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_RED;
@@ -7590,28 +5190,28 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == SWITCH_BUTTON_VERTICAL)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_VERTICAL_RED;
                     }
-                    if (child->GetAttribute("color") == "blue")
+                    if (child->GetAttribute("color", wxEmptyString) == "blue")
                     {
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_BLUE;
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == SWITCH_BUTTON_VERTICAL)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_BLUE;
                     }
-                    if (child->GetAttribute("color") == "orange")
+                    if (child->GetAttribute("color", wxEmptyString) == "orange")
                     {
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_ORANGE;
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == SWITCH_BUTTON_VERTICAL)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_ORANGE;
                     }
-                    if (child->GetAttribute("color") == "yellow")
+                    if (child->GetAttribute("color", wxEmptyString) == "yellow")
                     {
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_YELLOW;
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == SWITCH_BUTTON_VERTICAL)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = SWITCH_BUTTON_YELLOW;
                     }
-                    if (child->GetAttribute("color") == "green")
+                    if (child->GetAttribute("color", wxEmptyString) == "green")
                     {
                         if(computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == PUSH_BUTTON)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_BUTTON_GREEN;
@@ -7626,35 +5226,51 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
 
                 if (child->GetNodeContent() == "text")
                 {
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_BLACK;
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_TEXT;
-                    if (child->HasAttribute("color"))
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = textToColorCode(child->GetAttribute("color", wxEmptyString));
+                    if (!child->HasAttribute("color") &&
+                        computerConfiguration.frontPanelConfiguration[frontNumber].backgroundColorCode == GUI_COL_WHITE_FIXED)
                     {
-                        if (child->GetAttribute("color") == "grey")
-                        {
-                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_GREY;
-                        }
-                        if (child->GetAttribute("color") == "white")
-                        {
-                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_WHITE;
-                        }
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = GUI_COL_BLACK_FIXED;
                     }
+
+                    if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 == -1)
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
+                    }
+                }
+                
+               if (child->GetNodeContent() == "lcd_text")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_BIT_TEXT;
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = textToColorCode(child->GetAttribute("color1", wxEmptyString), true);
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor2 = textToColorCode(child->GetAttribute("color2", wxEmptyString), true);
+                    
+                    if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 == -1)
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color1", wxEmptyString));
+                    }
+                    if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor2 == -1)
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color2 = textToWxColour(child->GetAttribute("color2", wxEmptyString));
+                    }
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function = LCD_TEXT_FUNC_BIT_OUT;
+                    computerConfiguration.frontPanelConfiguration[frontNumber].frontPanelNumberBitText = frontNumber;
                 }
 
                 if (child->GetNodeContent() == "thumb_text")
                 {
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_BLACK;
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = THUMB_TEXT;
-                    if (child->HasAttribute("color"))
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = textToColorCode(child->GetAttribute("color", wxEmptyString));
+                    if (!child->HasAttribute("color") &&
+                        computerConfiguration.frontPanelConfiguration[frontNumber].backgroundColorCode == GUI_COL_WHITE_FIXED)
                     {
-                        if (child->GetAttribute("color") == "grey")
-                        {
-                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_GREY;
-                        }
-                        if (child->GetAttribute("color") == "white")
-                        {
-                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color = GUI_COL_WHITE;
-                        }
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = GUI_COL_BLACK_FIXED;
+                    }
+
+                    if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 == -1)
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
                     }
                 }
 
@@ -7662,35 +5278,74 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_PNG;
                 }
+
+                if (child->GetNodeContent() == "rect")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_RECTANGLE;
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = wxColour(190, 196, 184);
+                    if (child->HasAttribute("color"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
+                }
+
+                if (child->GetNodeContent() == "line")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PANEL_LINE;
+                    // Default to the theme text colour, matching the labels.
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = GUI_COL_BLACK;
+                    if (child->HasAttribute("color"))
+                    {
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 = textToColorCode(child->GetAttribute("color", wxEmptyString), true);
+                        if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].systemColor1 == -1)
+                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].color1 = textToWxColour(child->GetAttribute("color", wxEmptyString));
+                    }
+                    if (child->HasAttribute("width"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineWidth = (int)parseXml_Number(*child, "width");
+                    if (child->HasAttribute("run"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineRun = (int)parseXml_Number(*child, "run");
+                    if (child->HasAttribute("radius"))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].lineRadius = (int)parseXml_Number(*child, "radius");
+                }
                 
                 if (child->GetNodeContent() == "led")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_SMALL_RED;
-                    if (child->GetAttribute("form") == "realred")
+                    if (child->GetAttribute("form", wxEmptyString) == "realred")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_REAL_RED;
-                    if (child->GetAttribute("form") == "realgreen")
+                    if (child->GetAttribute("form", wxEmptyString) == "realgreen")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_REAL_GREEN;
-                    if (child->GetAttribute("form") == "realorange")
+                    if (child->GetAttribute("form", wxEmptyString) == "realorange")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_REAL_ORANGE;
-                    if (child->GetAttribute("form") == "large")
+                    if (child->GetAttribute("form", wxEmptyString) == "large")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_LARGE_RED;
-                    if (child->GetAttribute("form") == "largegreen")
+                    if (child->GetAttribute("form", wxEmptyString) == "largegreen")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_LARGE_GREEN;
-                    if (child->GetAttribute("form") == "largeorange")
+                    if (child->GetAttribute("form", wxEmptyString) == "largeorange")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_LARGE_ORANGE;
-                    if (child->GetAttribute("form") == "largecolor")
+                    if (child->GetAttribute("form", wxEmptyString) == "largecolor")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_LARGE_COLOR;
-                    if (child->GetAttribute("form") == "disable")
+                    if (child->GetAttribute("form", wxEmptyString) == "disable")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LED_SMALL_RED_DISABLE;
                 }
 
                 if (child->GetNodeContent() == "til")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_311;
-                    if (child->GetAttribute("form") == "313")
+                    if (child->GetAttribute("form", wxEmptyString) == "313")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_313;
-                    if (child->GetAttribute("font") == "italic")
+                    if (child->GetAttribute("font", wxEmptyString) == "italic")
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_313_ITALIC;
+                    if (child->GetAttribute("form", wxEmptyString) == "man2815")
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_MAN2815;
+                    if (child->GetAttribute("form", wxEmptyString) == "lcd")
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_LCD;
+                    if (child->GetAttribute("form", wxEmptyString) == "lcd_colon")
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = TIL_LCD_DOT;
+                }
+
+                if (child->GetNodeContent() == "lcd")
+                {
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function = LCD_FUNC_OUT;
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = LCD_CD4056;
                 }
 
                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type >= SWITCH_BUTTON_VERTICAL && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type < SWITCH_BUTTON_VERTICAL_PIO && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function == BUTTON_FUNC_BIT)
@@ -7704,7 +5359,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "til")
+                if (child->GetAttribute("type", wxEmptyString) == "til" || child->GetAttribute("type", wxEmptyString) == "lcd")
                 {
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput = parseXml_IoPort(*child, TIL_OUT);
                     if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1 && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput.portNumber[0] != -1)
@@ -7719,7 +5374,17 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
 
             case TAG_VALUE:
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = (int)parseXml_Number(*child);
-                if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function >= BUTTON_FUNC_IN && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function < BUTTON_FUNC_CARD)
+                // Generic buttons use their function id as the value/window id. The
+                // System 00 manual-panel bit selectors instead carry a bit index in
+                // <value> (bus_sel 0-2, reg_sel 0-3, bitswitch_sys00 0-7), so for those
+                // the parsed value must be preserved (see the 0xC0 offset case below).
+                if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function >= BUTTON_FUNC_IN
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function < BUTTON_FUNC_CARD
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function != BUTTON_FUNC_REG_SEL
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function != BUTTON_FUNC_BUS_SEL
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function != BUTTON_FUNC_BIT_SYS00
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function != BUTTON_FUNC_R1_SYS00
+                    && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function != BUTTON_FUNC_R0_SYS00)
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function;
                 
                 if (child->HasAttribute("address"))
@@ -7743,6 +5408,17 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value += 0x80;
                     break;
 
+                    case BUTTON_FUNC_REG_SEL:
+                    case BUTTON_FUNC_BUS_SEL:
+                    case BUTTON_FUNC_BIT_SYS00:
+                    case BUTTON_FUNC_R1_SYS00:
+                    case BUTTON_FUNC_R0_SYS00:
+                        // System 00 manual panel bit-toggle switches: the bit number is
+                        // carried in value and needs a unique window-id base. 0xC0-0xFF
+                        // is free in the EVT_BUTTON table (no collisions with 0x50-0xB0).
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value += 0xC0;
+                    break;
+
                     case BUTTON_FUNC_EF_SWITCH:
                         computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value += 0x90;
                     break;
@@ -7760,6 +5436,11 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                         if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value >= 8)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = 0;
 //                        if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1)
+                    break;
+
+                    case LCD_TEXT_FUNC_BIT_OUT:
+                        if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value >= 8)
+                            computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = 0;
                     break;
 
                     case LED_FUNC_ADDRESS:
@@ -7839,19 +5520,41 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                         if (itemFunctionId >= BUTTON_FUNC_IN && itemFunctionId < BUTTON_FUNC_CARD)
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = itemFunctionId+20;
 
-                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].reversePol = child->GetAttribute("pol") == "rev";
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].reversePol = child->GetAttribute("pol", wxEmptyString) == "rev";
 
                         switch (itemFunctionId)
                         {
                             case BUTTON_FUNC_IN:
+                            case BUTTON_FUNC_AM:
                             case BUTTON_FUNC_IN_SWITCH:
                             case BUTTON_FUNC_IN_INTERRUPT:
                             case BUTTON_FUNC_EF:
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
+                                if (itemFunctionId == BUTTON_FUNC_AM)
+                                {
+                                    if (child->HasAttribute("key"))
+                                        computerConfiguration.mainFrontPanelConfiguration.amKey = (int)parseXml_Number(*child, "key");
+                                    else
+                                        computerConfiguration.mainFrontPanelConfiguration.amKey = 77;
+                                }
                             break;
 
                             case BUTTON_FUNC_HEX:
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
+                                computerConfiguration.mainFrontPanelConfiguration.dataPushButtons = true;
+                            break;
+
+                            case BUTTON_FUNC_COIN:
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value += 0xA0;
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
+                                computerConfiguration.mainFrontPanelConfiguration.dataPushButtons = true;
+                            break;
+
+                            case BUTTON_FUNC_CT2425:
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value += 0xb0;
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
                                 computerConfiguration.mainFrontPanelConfiguration.dataPushButtons = true;
@@ -7862,6 +5565,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                             break;
                                 
                             case BUTTON_FUNC_WAIT:
+                            case BUTTON_FUNC_STOP_SYS00:
                                 computerConfiguration.mainFrontPanelConfiguration.waitButtonDefined = true;
                             break;
                                 
@@ -7898,37 +5602,42 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                             break;
 
                             case BUTTON_FUNC_RUN:
-                                if (child->GetAttribute("type") == "reset")
+                                if (child->GetAttribute("type", wxEmptyString) == "reset")
                                     computerConfiguration.runPressType = RUN_TYPE_RESET;
-                                if (child->GetAttribute("type") == "boot")
+                                if (child->GetAttribute("type", wxEmptyString) == "boot")
                                     computerConfiguration.runPressType = RUN_TYPE_BOOT;
-                                if (child->GetAttribute("type") == "switch")
+                                if (child->GetAttribute("type", wxEmptyString) == "switch")
                                     computerConfiguration.runPressType = RUN_TYPE_SWITCH;
-                                if (child->GetAttribute("type") == "velf")
+                                if (child->GetAttribute("type", wxEmptyString) == "velf")
                                     computerConfiguration.runPressType = RUN_TYPE_VELF;
-                                if (child->GetAttribute("type") == "uc1800")
+                                if (child->GetAttribute("type", wxEmptyString) == "uc1800")
                                     computerConfiguration.runPressType = RUN_TYPE_UC1800;
-                                if (child->GetAttribute("type") == "microtutor")
+                                if (child->GetAttribute("type", wxEmptyString) == "microtutor")
                                     computerConfiguration.runPressType = RUN_TYPE_MICROTUTOR;
                             break;
 
+                            case BUTTON_FUNC_LOAD:
+                                if (child->GetAttribute("type", wxEmptyString) == "switch")
+                                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type = PUSH_SWITCH_BUTTON;
+                            break;
+
                             case BUTTON_FUNC_RUN0:
-                                if (child->GetAttribute("type") == "reset")
+                                if (child->GetAttribute("type", wxEmptyString) == "reset")
                                     computerConfiguration.runPressType = RUN_TYPE_RESET;
-                                if (child->GetAttribute("type") == "boot")
+                                if (child->GetAttribute("type", wxEmptyString) == "boot")
                                     computerConfiguration.runPressType = RUN_TYPE_BOOT;
                             break;
 
                             case BUTTON_FUNC_RESET:
-                                if (child->GetAttribute("type") == "full")
+                                if (child->GetAttribute("type", wxEmptyString) == "full")
                                     computerConfiguration.resetPressType = RESET_TYPE_FULL;
                             break;
                                 
                             case BUTTON_FUNC_STEP:
                             case BUTTON_FUNC_PAUSE:
-                                if (child->GetAttribute("type") == "cosmicos")
+                                if (child->GetAttribute("type", wxEmptyString) == "cosmicos")
                                     computerConfiguration.stepPressType = STEP_TYPE_COSMICOS;
-                                if (child->GetAttribute("type") == "switch_push")
+                                if (child->GetAttribute("type", wxEmptyString) == "switch_push")
                                     computerConfiguration.stepPressType = STEP_TYPE_SWITCH_PUSH;
                             break;
 
@@ -7972,6 +5681,11 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function = LED_FUNC_CPUSTATE;
                             break;
 
+                            case LED_FUNC_IDLE:
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = IDLELED;
+                                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function = LED_FUNC_CPUSTATE;
+                            break;
+
                             case LED_FUNC_DMA:
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value = DMALED;
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].function = LED_FUNC_CPUSTATE;
@@ -8003,12 +5717,14 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                             break;
 
                             case LED_FUNC_BIT:
+                                // cycle="show" is a global flag; check it before the value
+                                // guard (value is parsed from a later <value> tag)
+                                if (child->GetAttribute("cycle", wxEmptyString) == "show")
+                                    computerConfiguration.ledDisplayConfiguration.showDataOnCycle = true;
                                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1)
                                 {
-                                    if (child->GetAttribute("load") == "show")
+                                    if (child->GetAttribute("load", wxEmptyString) == "show")
                                         computerConfiguration.ledDisplayConfiguration.showDataOnLoad = true;
-                                    if (child->GetAttribute("cycle") == "show")
-                                        computerConfiguration.ledDisplayConfiguration.showDataOnCycle = true;
                                 }
                             break;
 
@@ -8022,7 +5738,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                                 
                             case LED_FUNC_ADDRESS:
                                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1)
-                                if (child->GetAttribute("cycle") == "show")
+                                if (child->GetAttribute("cycle", wxEmptyString) == "show")
                                     computerConfiguration.ledDisplayConfiguration.showAddressOnCycle = true;
                             break;
 
@@ -8037,15 +5753,15 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1)
                                 {
                                     computerConfiguration.ledDisplayConfiguration.datatil[computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value] = true;
-                                    if (child->GetAttribute("dp") == "q")
+                                    if (child->GetAttribute("dp", wxEmptyString) == "q")
                                         computerConfiguration.ledDisplayConfiguration.datatilDpQ[computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value] = true;
                                 }
                                 else
                                 {
-                                    if (child->GetAttribute("dp") == "q")
+                                    if (child->GetAttribute("dp", wxEmptyString) == "q")
                                         dpQvalue = true;
                                 }
-                                if (child->GetAttribute("cycle") == "show")
+                                if (child->GetAttribute("cycle", wxEmptyString) == "show")
                                     computerConfiguration.ledDisplayConfiguration.showDataOnCycle = true;
                             break;
 
@@ -8053,12 +5769,12 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1 && computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput.portNumber[0] != -1)
                                 {
                                     computerConfiguration.ledDisplayConfiguration.outtil[computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput.portNumber[0]] [computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value] = true;
-                                    if (child->GetAttribute("dp") == "q")
+                                    if (child->GetAttribute("dp", wxEmptyString) == "q")
                                         computerConfiguration.ledDisplayConfiguration.outtilDpQ[computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].tilOutput.portNumber[0]][computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value] = true;
                                 }
                                 else
                                 {
-                                    if (child->GetAttribute("dp") == "q")
+                                    if (child->GetAttribute("dp", wxEmptyString) == "q")
                                         dpQvalue = true;
                                 }
                             break;
@@ -8066,7 +5782,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                             case TIL_ADDRESS:
                                 if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value != -1)
                                     computerConfiguration.ledDisplayConfiguration.addresstil[computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].value] = true;
-                                if (child->GetAttribute("cycle") == "show")
+                                if (child->GetAttribute("cycle", wxEmptyString) == "show")
                                     computerConfiguration.ledDisplayConfiguration.showAddressOnCycle = true;
                             break;
 
@@ -8079,17 +5795,19 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                                     if (addressLine != -1)
                                         computerConfiguration.multiSegDisplayConfiguration.multitilAddressLine[computerConfiguration.multiSegDisplayConfiguration.multiTilNumber] = addressLine;
                                 }
+                                if (computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].type == TIL_MAN2815)
+                                    computerConfiguration.multiSegDisplayConfiguration.man2815 = true;
                             break;
                         }
                         if (child->HasAttribute("action"))
                         {
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = false;
                             computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = false;
-                            if (child->GetAttribute("action") == "press")
+                            if (child->GetAttribute("action", wxEmptyString) == "press")
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
-                            if (child->GetAttribute("action") == "release")
+                            if (child->GetAttribute("action", wxEmptyString) == "release")
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
-                            if (child->GetAttribute("action") == "both")
+                            if (child->GetAttribute("action", wxEmptyString) == "both")
                             {
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnPress = true;
                                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].actOnRelease = true;
@@ -8101,13 +5819,30 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
             break;
 
             case TAG_LABEL:
-                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label = child->GetNodeContent();
-                if (child->HasAttribute("size"))
-#if defined (__WXMAC__)
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = (int)parseXml_Number(*child, "size")+4;
-#else
-                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize = (int)parseXml_Number(*child, "size");
-#endif
+            case TAG_LABEL1:
+                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label = xmlTextToNative(child->GetNodeContent());
+                {
+                    int numberValue;
+                    bool platformSpecific = false;
+                    if (parseXml_PlatformNumber(*child, "size", numberValue, &platformSpecific))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize =
+                            numberValue + (platformSpecific ? 0 : EMMA_LABEL_SIZE_ADJUST);
+                    if (parseXml_PlatformNumber(*child, "dy", numberValue))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textOffsetY = numberValue;
+                }
+                if (child->HasAttribute("font") && child->GetAttribute("font", wxEmptyString) == "script")
+                    computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].fontStyle = 1;
+            break;
+
+            case TAG_LABEL2:
+                computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].label2 = xmlTextToNative(child->GetNodeContent());
+                {
+                    int numberValue;
+                    bool platformSpecific = false;
+                    if (parseXml_PlatformNumber(*child, "size", numberValue, &platformSpecific))
+                        computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].textSize =
+                            numberValue + (platformSpecific ? 0 : EMMA_LABEL_SIZE_ADJUST);
+                }
             break;
                 
             case TAG_INIT:
@@ -8117,8 +5852,8 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
                 
             case TAG_POS:
                 position = child->GetNodeContent();
-                xpos = (int)getNextHexDec(&position);
-                ypos = (int)getNextHexDec(&position);
+                xpos = (int)getNextHexDec(&position) + origin.x;
+                ypos = (int)getNextHexDec(&position) + origin.y;
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].position = wxPoint(xpos, ypos);
             break;
 
@@ -8133,7 +5868,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
             break;
 
             case TAG_FILENAME:
-                if (child->GetAttribute("dirname") == "images")
+                if (child->GetAttribute("dirname", wxEmptyString) == "images")
                     computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].useImageDir = true;
                 computerConfiguration.frontPanelConfiguration[frontNumber].guiItemConfiguration[guiItemConfigNumber_].fileName = child->GetNodeContent();
             break;
@@ -8153,6 +5888,7 @@ void XmlParser::parseXml_FrontPanelItem(wxXmlNode &node, int frontNumber)
         
         child = child->GetNext();
     }
+
     guiItemConfigNumber_++;
 }
 
@@ -8209,12 +5945,12 @@ void XmlParser::parseXml_Cdp1851_Printer(wxXmlNode &node)
             break;
                 
             case TAG_PORT_A:
-                computerConfiguration.cdp1851PrinterConfiguration.portFunction[0] = get_Cdp1851_Printer_function(child->GetAttribute("type"));
+                computerConfiguration.cdp1851PrinterConfiguration.portFunction[0] = get_Cdp1851_Printer_function(child->GetAttribute("type", wxEmptyString));
                 parseXml_Cdp1851_PrinterPort(*child, 0);
             break;
 
             case TAG_PORT_B:
-                computerConfiguration.cdp1851PrinterConfiguration.portFunction[1] = get_Cdp1851_Printer_function(child->GetAttribute("type"));
+                computerConfiguration.cdp1851PrinterConfiguration.portFunction[1] = get_Cdp1851_Printer_function(child->GetAttribute("type", wxEmptyString));
                 parseXml_Cdp1851_PrinterPort(*child, 1);
             break;
 
@@ -8496,29 +6232,29 @@ void XmlParser::parseXml_Cdp1851(wxXmlNode &node, bool windowOn, int connection)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "a")
+                if (child->GetAttribute("type", wxEmptyString) == "a")
                     cdp1851.writePortA = parseXml_IoPort(*child, CDP1851_WRITE_A_OUT);
-                if (child->GetAttribute("type") == "b")
+                if (child->GetAttribute("type", wxEmptyString) == "b")
                     cdp1851.writePortB = parseXml_IoPort(*child, CDP1851_WRITE_B_OUT);
-                if (child->GetAttribute("type") == "control")
+                if (child->GetAttribute("type", wxEmptyString) == "control")
                     cdp1851.writeControl = parseXml_IoPort(*child, CDP1851_WRITE_CONTROL_OUT);
             break;
                 
             case TAG_IN:
-                if (child->GetAttribute("type") == "a")
+                if (child->GetAttribute("type", wxEmptyString) == "a")
                     cdp1851.readPortA = parseXml_IoPort(*child, CDP1851_READ_A_OUT);
-                if (child->GetAttribute("type") == "b")
+                if (child->GetAttribute("type", wxEmptyString) == "b")
                     cdp1851.readPortB = parseXml_IoPort(*child, CDP1851_READ_B_OUT);
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                     cdp1851.readStatus = parseXml_IoPort(*child, CDP1851_READ_STATUS_IN);
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "a")
+                if (child->GetAttribute("type", wxEmptyString) == "a")
                     cdp1851.efaRdy = parseXml_EfFlag(*child, CDP1851_A_EF);
-                if (child->GetAttribute("type") == "b")
+                if (child->GetAttribute("type", wxEmptyString) == "b")
                     cdp1851.efbRdy = parseXml_EfFlag(*child, CDP1851_B_EF);
-                if (child->GetAttribute("type") == "irq")
+                if (child->GetAttribute("type", wxEmptyString) == "irq")
                     cdp1851.efIrq = parseXml_EfFlag(*child, CDP1851_IRQ);
             break;
 
@@ -8533,9 +6269,9 @@ void XmlParser::parseXml_Cdp1851(wxXmlNode &node, bool windowOn, int connection)
             break;
 
             case TAG_INIT:
-                if (child->GetAttribute("type") == "a")
+                if (child->GetAttribute("type", wxEmptyString) == "a")
                     cdp1851.initPortA = (Byte)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "b")
+                if (child->GetAttribute("type", wxEmptyString) == "b")
                     cdp1851.initPortB = (Byte)parseXml_Number(*child);
             break;
                 
@@ -8719,6 +6455,7 @@ void XmlParser::parseXml_Cdp1854(wxXmlNode &node, int connection)
     cdp1854.connection = connection;
     cdp1854.picInterrupt = 0;
     cdp1854.threUnchangedAtControl = true;
+    cdp1854.busyPolarity = false;
 
     wxXmlNode *child = node.GetChildren();
     while (child)
@@ -8732,23 +6469,27 @@ void XmlParser::parseXml_Cdp1854(wxXmlNode &node, int connection)
         switch (tagTypeInt)
         {
             case TAG_IN:
-                if (child->GetAttribute("type") == "register")
+                if (child->GetAttribute("type", wxEmptyString) == "register")
                     cdp1854.in = parseXml_IoPort(*child, UART1854_READ_RECEIVER_IN);
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
+                {
                     cdp1854.status = parseXml_IoPort(*child, UART1854_READ_STATUS_IN);
+                    if (child->GetAttribute("busy", wxEmptyString) == "rev")
+                        cdp1854.busyPolarity = true;
+                }
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "register")
+                if (child->GetAttribute("type", wxEmptyString) == "register")
                     cdp1854.out = parseXml_IoPort(*child, UART1854_LOAD_TRANSMITTER_OUT);
-                if (child->GetAttribute("type") == "control")
+                if (child->GetAttribute("type", wxEmptyString) == "control")
                     cdp1854.control = parseXml_IoPort(*child, UART1854_LOAD_CONTROL_OUT);
-                if (child->GetAttribute("thre") == "unchanged")
+                if (child->GetAttribute("thre", wxEmptyString) == "unchanged")
                     cdp1854.threUnchangedAtControl = true;
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "int")
+                if (child->GetAttribute("type", wxEmptyString) == "int")
                     cdp1854.efInterrupt = parseXml_EfFlag(*child, UART1854_EF_INTERRUPT);
                 else
                     cdp1854.ef = parseXml_EfFlag(*child, UART1854_EF);
@@ -8768,9 +6509,9 @@ void XmlParser::parseXml_Cdp1854(wxXmlNode &node, int connection)
                 number = 0;
                 while (baud < parserBaudRateValue_[number] && parserBaudRateValue_[number] != 50)
                     number++;
-                if (child->GetAttribute("type") == "receive")
+                if (child->GetAttribute("type", wxEmptyString) == "receive")
                     cdp1854.baudR = number;
-                if (child->GetAttribute("type") == "transmit")
+                if (child->GetAttribute("type", wxEmptyString) == "transmit")
                     cdp1854.baudT = number;
             break;
 
@@ -8799,7 +6540,6 @@ void XmlParser::parseXml_Cdp1854(wxXmlNode &node, int connection)
     computerConfiguration.cdp1854Configuration.push_back(cdp1854);
 }
 
-
 void XmlParser::parseXml_Cdp1855(wxXmlNode &node)
 {
     computerConfiguration.cdp1855Configuration.defined = true;
@@ -8827,7 +6567,7 @@ void XmlParser::parseXml_Cdp1855(wxXmlNode &node)
     };
     
     int tagTypeInt;
-    wxString position, iogroup;
+    wxString iogroup;
     size_t ioGroupNumber = 0;
 
     computerConfiguration.cdp1855Configuration.ioGroupVector.clear();
@@ -8850,21 +6590,21 @@ void XmlParser::parseXml_Cdp1855(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "control")
+                if (child->GetAttribute("type", wxEmptyString) == "control")
                     computerConfiguration.cdp1855Configuration.control = parseXml_IoPort(*child, MDU_CONTROL);
              break;
                 
             case TAG_IN:
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                     computerConfiguration.cdp1855Configuration.status = parseXml_IoPort(*child, MDU_STATUS);
             break;
 
             case TAG_IO:
-                if (child->GetAttribute("type") == "x")
+                if (child->GetAttribute("type", wxEmptyString) == "x")
                     computerConfiguration.cdp1855Configuration.x = parseXml_IoPort(*child, MDU_X);
-                if (child->GetAttribute("type") == "y")
+                if (child->GetAttribute("type", wxEmptyString) == "y")
                     computerConfiguration.cdp1855Configuration.y = parseXml_IoPort(*child, MDU_Y);
-                if (child->GetAttribute("type") == "z")
+                if (child->GetAttribute("type", wxEmptyString) == "z")
                     computerConfiguration.cdp1855Configuration.z = parseXml_IoPort(*child, MDU_Z);
             break;
 
@@ -8918,7 +6658,7 @@ void XmlParser::parseXml_Cdp1877(wxXmlNode &node)
     };
     
     int tagTypeInt;
-    wxString position, iogroup;
+    wxString iogroup;
     size_t ioGroupNumber = 0;
 
     cdp1877.ioGroupVector.clear();
@@ -8943,24 +6683,24 @@ void XmlParser::parseXml_Cdp1877(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "mien")
+                if (child->GetAttribute("type", wxEmptyString) == "mien")
                     cdp1877.writeMien = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "mask")
+                if (child->GetAttribute("type", wxEmptyString) == "mask")
                     cdp1877.writeMask = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "control")
+                if (child->GetAttribute("type", wxEmptyString) == "control")
                     cdp1877.writeControl = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "page")
+                if (child->GetAttribute("type", wxEmptyString) == "page")
                     cdp1877.writePage = parseXml_IoPort(*child);
             break;
                 
             case TAG_IN:
-                if (child->GetAttribute("type") == "irq")
+                if (child->GetAttribute("type", wxEmptyString) == "irq")
                     cdp1877.readIrq = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "status")
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                     cdp1877.readStatus = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "polling")
+                if (child->GetAttribute("type", wxEmptyString) == "polling")
                     cdp1877.readPolling = parseXml_IoPort(*child);
-                if (child->GetAttribute("type") == "vector")
+                if (child->GetAttribute("type", wxEmptyString) == "vector")
                     cdp1877.readVector = parseXml_IoPort(*child);
             break;
                 
@@ -8987,6 +6727,90 @@ void XmlParser::parseXml_Cdp1877(wxXmlNode &node)
         child = child->GetNext();
     }
     computerConfiguration.cdp1877Configuration.push_back(cdp1877);
+}
+
+void XmlParser::parseXml_AmiIntController(wxXmlNode &node)
+{
+    AmiIntControllerConfiguration amiIntController;
+    
+    wxString tagList[]=
+    {
+        "register",
+        "cause_multiplier",
+        "sources",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_REGISTER,
+        TAG_CAUSE_MULTIPLIER,
+        TAG_SOURCES,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+    
+    int tagTypeInt;
+
+    amiIntController.defined = true;
+    amiIntController.causeRegister = 0;
+    amiIntController.causeRegisterMask = 0xFFFF;
+    amiIntController.causeMultiplier = 4;
+    amiIntController.numberOfSources = 6;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+        
+        switch (tagTypeInt)
+        {
+            case TAG_REGISTER:
+            {
+                wxString content = child->GetNodeContent();
+                amiIntController.causeRegister = (Word)(getNextHexDec(&content) & 0xffff);
+                if (child->HasAttribute("addressmask"))
+                {
+                    wxString maskStr = child->GetAttribute("addressmask", wxEmptyString);
+                    amiIntController.causeRegisterMask = (Word)(getNextHexDec(&maskStr) & 0xffff);
+                }
+            }
+            break;
+
+            case TAG_CAUSE_MULTIPLIER:
+            {
+                wxString content = child->GetNodeContent();
+                amiIntController.causeMultiplier = (int)(getNextHexDec(&content) & 0xff);
+            }
+            break;
+
+            case TAG_SOURCES:
+            {
+                wxString content = child->GetNodeContent();
+                amiIntController.numberOfSources = (int)(getNextHexDec(&content) & 0xff);
+                if (amiIntController.numberOfSources > AMI_INT_MAX_SOURCES)
+                    amiIntController.numberOfSources = AMI_INT_MAX_SOURCES;
+            }
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+    computerConfiguration.amiIntControllerConfiguration = amiIntController;
 }
 
 void XmlParser::parseXml_Cdp1878(wxXmlNode &node)
@@ -9022,7 +6846,7 @@ void XmlParser::parseXml_Cdp1878(wxXmlNode &node)
     };
     
     int tagTypeInt;
-    wxString position, iogroup;
+    wxString iogroup;
     size_t ioGroupNumber = 0;
 
     cdp1878.ioGroupVector.clear();
@@ -9049,44 +6873,44 @@ void XmlParser::parseXml_Cdp1878(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("counter") == "a")
+                if (child->GetAttribute("counter", wxEmptyString) == "a")
                 {
-                    if (child->GetAttribute("type") == "control")
+                    if (child->GetAttribute("type", wxEmptyString) == "control")
                         cdp1878.controlA = parseXml_IoPort(*child, TIMER_CONTROL_A);
                 }
-                if (child->GetAttribute("counter") == "b")
+                if (child->GetAttribute("counter", wxEmptyString) == "b")
                 {
-                    if (child->GetAttribute("type") == "control")
+                    if (child->GetAttribute("type", wxEmptyString) == "control")
                         cdp1878.controlB = parseXml_IoPort(*child, TIMER_CONTROL_B);
                 }
              break;
                 
             case TAG_IN:
-                if (child->GetAttribute("counter") == "a")
+                if (child->GetAttribute("counter", wxEmptyString) == "a")
                 {
-                    if (child->GetAttribute("type") == "interrupt")
+                    if (child->GetAttribute("type", wxEmptyString) == "interrupt")
                         cdp1878.interruptA = parseXml_IoPort(*child, TIMER_INTERRUPT);
                 }
-                if (child->GetAttribute("counter") == "b")
+                if (child->GetAttribute("counter", wxEmptyString) == "b")
                 {
-                    if (child->GetAttribute("type") == "interrupt")
+                    if (child->GetAttribute("type", wxEmptyString) == "interrupt")
                         cdp1878.interruptB = parseXml_IoPort(*child, TIMER_INTERRUPT);
                 }
             break;
 
             case TAG_IO:
-                if (child->GetAttribute("counter") == "a")
+                if (child->GetAttribute("counter", wxEmptyString) == "a")
                 {
-                    if (child->GetAttribute("type") == "low")
+                    if (child->GetAttribute("type", wxEmptyString) == "low")
                         cdp1878.counterLowA = parseXml_IoPort(*child, TIMER_COUNTER_LOW_A);
-                    if (child->GetAttribute("type") == "high")
+                    if (child->GetAttribute("type", wxEmptyString) == "high")
                         cdp1878.counterHighA = parseXml_IoPort(*child, TIMER_COUNTER_HIGH_A);
                 }
-                if (child->GetAttribute("counter") == "b")
+                if (child->GetAttribute("counter", wxEmptyString) == "b")
                 {
-                    if (child->GetAttribute("type") == "low")
+                    if (child->GetAttribute("type", wxEmptyString) == "low")
                         cdp1878.counterLowB = parseXml_IoPort(*child, TIMER_COUNTER_LOW_B);
-                    if (child->GetAttribute("type") == "high")
+                    if (child->GetAttribute("type", wxEmptyString) == "high")
                         cdp1878.counterHighB = parseXml_IoPort(*child, TIMER_COUNTER_HIGH_B);
                 }
             break;
@@ -9096,9 +6920,9 @@ void XmlParser::parseXml_Cdp1878(wxXmlNode &node)
             break;
 
             case TAG_CLOCK:
-                if (child->GetAttribute("counter") == "a")
+                if (child->GetAttribute("counter", wxEmptyString) == "a")
                     cdp1878.clockA = getDouble(child->GetNodeContent(), childName, 500, "500", false);
-                if (child->GetAttribute("counter") == "b")
+                if (child->GetAttribute("counter", wxEmptyString) == "b")
                     cdp1878.clockB = getDouble(child->GetNodeContent(), childName, 500, "500", false);
             break;
                 
@@ -9153,7 +6977,6 @@ void XmlParser::parseXml_Cd4536b(wxXmlNode &node)
     };
     
     int tagTypeInt;
-    wxString position;
     wxString iogroup;
     size_t ioGroupNumber = 0;
 
@@ -9289,6 +7112,168 @@ void XmlParser::parseXml_Mm57109(wxXmlNode &node)
         child = child->GetNext();
     }
 }
+
+void XmlParser::parseXml_Scn2671(wxXmlNode &node, int connection)
+{
+    Scn2671Configuration scn2671;
+
+    wxString tagList[]=
+    {
+        "io",
+        "in",
+        "out",
+        "int",
+        "keydef",
+        "iogroup",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_IO,
+        TAG_IN,
+        TAG_OUT,
+        TAG_INTERRUPT,
+        TAG_KEYDEF,
+        TAG_IOGROUP,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+    
+    int tagTypeInt, textEfKeyInt;
+    wxString iogroup, keyText;
+    size_t ioGroupNumber = 0;
+
+    scn2671.ioGroupVector.clear();
+    scn2671.command = init_IoPort();
+    scn2671.isr = init_IoPort();
+    scn2671.cmr = init_IoPort();
+    scn2671.txhr = init_IoPort();
+    scn2671.rxhr = init_IoPort();
+    scn2671.brr = init_IoPort();
+    scn2671.csr = init_IoPort();
+    scn2671.imr = init_IoPort();
+    scn2671.kmr = init_IoPort();
+    scn2671.khr = init_IoPort();
+    scn2671.ksr = init_IoPort();
+    scn2671.commandMisc = init_IoPort();
+
+    scn2671.interrupt = false;
+
+    scn2671.baudR = 4;
+    scn2671.baudT = 4;
+    scn2671.baudCorrectionR = 0.5;
+    scn2671.baudCorrectionT = 0.5;
+    scn2671.connection = connection;
+    scn2671.picInterrupt = 0;
+
+    scn2671.vt4801coding = false;
+
+    for (int i=0; i<LAST_MATRIX_TEXT_KEY; i++)
+    {
+        scn2671.textKey[i].keyValue = 0;
+        scn2671.textKey[i].ctrlValue = 0;
+        scn2671.textKey[i].shiftValue = 0;
+    }
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+        
+        switch (tagTypeInt)
+        {
+            case TAG_IO:
+                if (child->GetAttribute("type", wxEmptyString) == "cmr")
+                    scn2671.cmr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "imr")
+                    scn2671.imr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "kmr")
+                    scn2671.kmr = parseXml_IoPort(*child);
+            break;
+
+            case TAG_OUT:
+                if (child->GetAttribute("type", wxEmptyString) == "command")
+                    scn2671.command = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "txhr")
+                    scn2671.txhr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "brr")
+                    scn2671.brr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "command_misc")
+                    scn2671.commandMisc = parseXml_IoPort(*child);
+            break;
+                
+            case TAG_IN:
+                if (child->GetAttribute("type", wxEmptyString) == "isr")
+                    scn2671.isr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "rxhr")
+                    scn2671.rxhr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "csr")
+                    scn2671.csr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "khr")
+                    scn2671.khr = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "ksr")
+                    scn2671.ksr = parseXml_IoPort(*child);
+            break;
+
+            case TAG_INTERRUPT:
+                scn2671.interrupt = true;
+                scn2671.picInterrupt = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_KEYDEF:
+                if (child->GetAttribute("type", wxEmptyString) == "text")
+                {
+                    keyText = child->GetNodeContent();
+                    textEfKeyInt = 0;
+                    while (textKeyList[textEfKeyInt] != "undefined")
+                    {
+                        if (keyText == textKeyList[textEfKeyInt])
+                        {
+                            scn2671.textKey[textEfKeyInt].keyValue = (int)parseXml_Number(*child, "value");
+                            if (child->GetAttribute("vt", wxEmptyString) == "ctrl")
+                                scn2671.textKey[textEfKeyInt].ctrlValue = 1;
+                            if (child->GetAttribute("vt", wxEmptyString) == "shift")
+                                scn2671.textKey[textEfKeyInt].shiftValue = 1;
+                       }
+                        textEfKeyInt++;
+                    }
+                }
+                if (child->GetAttribute("type", wxEmptyString) == "vt4801")
+                {
+	                scn2671.vt4801coding = true;
+                }
+            break;
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    scn2671.ioGroupVector.resize(ioGroupNumber+1);
+                    scn2671.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
+                }
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+    
+    computerConfiguration.scn2671Configuration.push_back(scn2671);
+}
+
 void XmlParser::parseXml_SerialVt(wxXmlNode &node)
 {
     wxString tagList[]=
@@ -9328,6 +7313,8 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
         "caps",
         "show",
         "iogroup",
+        "blocking_write",
+        "stopbit",
         "comment",
         "undefined"
     };
@@ -9369,6 +7356,8 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
         TAG_CAPS,
         TAG_SHOW,
         TAG_IOGROUP,
+        TAG_BLOCKING_WRITE,
+        TAG_STOPBIT,
         TAG_COMMENT,
         TAG_UNDEFINED
     };
@@ -9381,19 +7370,22 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
 
     computerConfiguration.videoTerminalConfiguration.ioGroupVector.clear();
     computerConfiguration.videoTerminalConfiguration.output = init_IoPort();
-    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 80;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 80;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
     computerConfiguration.videoTerminalConfiguration.backSpaceCharacter = 8;
+#if defined(__ARM64__)
+    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = true;
+#else
+    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = false;
+#endif
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].stopBit = 1;
 
     bitset<32> SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT52)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature;
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT100)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.external)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.loop_back)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vtLoopBackDefaultSetUpFeature;
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature;
 
     wxXmlNode *child = node.GetChildren();
     while (child)
@@ -9407,47 +7399,54 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_FONT:
-                computerConfiguration.videoTerminalConfiguration.vtCharRomFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHAR_ROM] = true;
             break;
 
             case TAG_WAV:
-                computerConfiguration.videoTerminalConfiguration.wavFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_WAV_FILE] = true;
             break;
 
             case TAG_DIRNAME:
-                if (child->GetAttribute("type") == "font")
+                if (child->GetAttribute("type", wxEmptyString) == "font")
                 {
-                    computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory = dataDir_ + child->GetNodeContent();
-                    if (computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory.Right(1) != pathSeparator_)
-                        computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory += pathSeparator_;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory += pathSeparator_;
                 }
-                if (child->GetAttribute("type") == "wav")
+                if (child->GetAttribute("type", wxEmptyString) == "wav")
                 {
-                    computerConfiguration.videoTerminalConfiguration.wavDirectory = dataDir_ + child->GetNodeContent();
-                    if (computerConfiguration.videoTerminalConfiguration.wavDirectory.Right(1) != pathSeparator_)
-                        computerConfiguration.videoTerminalConfiguration.wavDirectory += pathSeparator_;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory += pathSeparator_;
                 }
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "q")
+                if (child->GetAttribute("type", wxEmptyString) == "q")
                 {
                     computerConfiguration.videoTerminalConfiguration.qOutput = parseXml_IoPort(*child, VIDEO_TERMINAL_Q_OUT);
                     computerConfiguration.videoTerminalConfiguration.qOutputBitMask = parseXml_Number(*child, "bitmask");
-                    if (child->GetAttribute("pol") == "rev")
-                        computerConfiguration.videoTerminalConfiguration.reverseQ = 0;
+                    if (child->GetAttribute("pol", wxEmptyString) == "rev")
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = 1;
                     else
-                        computerConfiguration.videoTerminalConfiguration.reverseQ = 1;
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = 0;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_Q] = true;
                 }
                 else
                     computerConfiguration.videoTerminalConfiguration.output = parseXml_IoPort(*child);
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "int")
+                if (child->GetAttribute("type", wxEmptyString) == "int")
                     computerConfiguration.videoTerminalConfiguration.efInterrupt = parseXml_EfFlag(*child);
                 else
+                {
                     computerConfiguration.videoTerminalConfiguration.ef = parseXml_EfFlag(*child);
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].efReverse = (computerConfiguration.videoTerminalConfiguration.ef.reverse == 1);
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_EF] = true;
+                }
             break;
                 
             case TAG_INTERRUPT:
@@ -9456,14 +7455,16 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
             break;
 
             case TAG_Q:
-                if (child->GetAttribute("pol") == "rev")
-                    computerConfiguration.videoTerminalConfiguration.reverseQ = 0;
+                if (child->GetAttribute("pol", wxEmptyString) == "rev")
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = 1;
                 else
-                    computerConfiguration.videoTerminalConfiguration.reverseQ = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = 0;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_Q] = true;
             break;
                 
             case TAG_SERIALPORT:
-                computerConfiguration.videoTerminalConfiguration.serialPort = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].serialPort = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_SERIAL_PORT] = true;
             break;
 
             case TAG_BAUD:
@@ -9471,17 +7472,17 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                 number = 0;
                 while (baud < parserBaudRateValue_[number] && parserBaudRateValue_[number] != 50)
                     number++;
-                if (child->GetAttribute("type") == "receive")
+                if (child->GetAttribute("type", wxEmptyString) == "receive")
                 {
                     computerConfiguration.videoTerminalConfiguration.baudR = number;
                     if (child->HasAttribute("correction"))
-                        computerConfiguration.videoTerminalConfiguration.baudCorrectionR = getDouble(child->GetAttribute("correction"), childName, -1, "", true);
+                        computerConfiguration.videoTerminalConfiguration.baudCorrectionR = getDouble(child->GetAttribute("correction", wxEmptyString), childName, -1, "", true);
                 }
-                if (child->GetAttribute("type") == "transmit")
+                if (child->GetAttribute("type", wxEmptyString) == "transmit")
                 {
                     computerConfiguration.videoTerminalConfiguration.baudT = number;
                     if (child->HasAttribute("correction"))
-                        computerConfiguration.videoTerminalConfiguration.baudCorrectionT = getDouble(child->GetAttribute("correction"), childName, -1, "", true);
+                        computerConfiguration.videoTerminalConfiguration.baudCorrectionT = getDouble(child->GetAttribute("correction", wxEmptyString), childName, -1, "", true);
                 }
             break;
 
@@ -9492,14 +7493,15 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
             case TAG_CHARACTERS:
                 if (child->GetNodeContent() == "132")
                 {
-                    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 132;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 132;
                     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 8;
                 }
                 if (child->GetNodeContent() == "64")
                 {
-                    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 64;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 64;
                     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
                 }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHARACTERS] = true;
             break;
 
             case TAG_POWER:
@@ -9507,27 +7509,55 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTPOWER] = 0;
                 if (child->GetNodeContent() == "50")
                     SetUpFeature[VTPOWER] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT0] = true;
             break;
                 
             case TAG_BITS:
-                if (child->GetNodeContent() == "7")
-                    SetUpFeature[VTBITS] = 0;
-                if (child->GetNodeContent() == "8")
-                    SetUpFeature[VTBITS] = 1;
+                if (computerConfiguration.videoTerminalConfiguration.external || computerConfiguration.videoTerminalConfiguration.loop_back)
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = (int)parseXml_Number(*child);
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter < 5)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 5;
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter > 8)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BITS_PER_CHARACTER] = true;
+                }
+                else
+                {
+                    if (child->GetNodeContent() == "7")
+                        SetUpFeature[VTBITS] = 0;
+                    if (child->GetNodeContent() == "8")
+                        SetUpFeature[VTBITS] = 1;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT1] = true;
+                }
             break;
                 
             case TAG_PARITY:
                 if (child->GetNodeContent() == "off")
+                {
                     SetUpFeature[VTPARITY] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = false;
+                }
                 if (child->GetNodeContent() == "on")
+                {
                     SetUpFeature[VTPARITY] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT2] = true;
             break;
                 
             case TAG_PARITY_SENSE:
-                if (child->GetNodeContent() == "0dd")
+                if (child->GetNodeContent() == "odd")
+                {
                     SetUpFeature[VTPARITYSENSE] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = false;
+                }
                 if (child->GetNodeContent() == "even")
+                {
                     SetUpFeature[VTPARITYSENSE] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT3] = true;
             break;
                 
             case TAG_INTERLACE:
@@ -9535,6 +7565,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTINTERLACE] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTINTERLACE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT4] = true;
             break;
                 
             case TAG_NEW_LINE:
@@ -9542,6 +7573,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTNEWLINE] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTNEWLINE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT5] = true;
             break;
                 
             case TAG_WRAP_AROUND:
@@ -9549,6 +7581,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTWRAPAROUND] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTWRAPAROUND] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT6] = true;
             break;
 
             case TAG_SHIFT_3:
@@ -9556,6 +7589,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTUSASCII] = 0;
                 if (child->GetNodeContent() == "us")
                     SetUpFeature[VTUSASCII] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT7] = true;
             break;
                 
             case TAG_XON_XOFF:
@@ -9563,6 +7597,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTAUTOXON] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTAUTOXON] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT8] = true;
             break;
 
             case TAG_ANSI_VT52:
@@ -9570,6 +7605,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTANSI] = 0;
                 if (child->GetNodeContent() == "ansi")
                     SetUpFeature[VTANSI] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT9] = true;
             break;
 
             case TAG_KEY_CLICK:
@@ -9577,6 +7613,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTKEYCLICK] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTKEYCLICK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT10] = true;
             break;
 
             case TAG_BELL:
@@ -9584,6 +7621,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTBELL] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTBELL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT11] = true;
             break;
 
             case TAG_FREQUENCY:
@@ -9595,6 +7633,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTCURSORBLOCK] = 0;
                 if (child->GetNodeContent() == "block")
                     SetUpFeature[VTCURSORBLOCK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT12] = true;
             break;
 
             case TAG_SCREEN:
@@ -9602,6 +7641,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTREVERSESCREEN] = 0;
                 if (child->GetNodeContent() == "light")
                     SetUpFeature[VTREVERSESCREEN] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT13] = true;
             break;
 
             case TAG_REPEAT:
@@ -9609,6 +7649,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTREPEAT] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTREPEAT] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT14] = true;
             break;
 
             case TAG_SCROLL:
@@ -9616,6 +7657,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTSMOOTHSCROLL] = 0;
                 if (child->GetNodeContent() == "smooth")
                     SetUpFeature[VTSMOOTHSCROLL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT15] = true;
             break;
 
             case TAG_ECHO:
@@ -9623,6 +7665,7 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                     SetUpFeature[VTLOCALECHO] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTLOCALECHO] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT16] = true;
             break;
 
             case TAG_BORDER:
@@ -9657,11 +7700,11 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                 green = (int)getNextHexDec(&color) & 0xff;
                 blue = (int)getNextHexDec(&color) & 0xff;
                 
-                if (child->GetAttribute("type") == "fore")
+                if (child->GetAttribute("type", wxEmptyString) == "fore")
                     screenInfo.defaultColour[COL_VT_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
+                if (child->GetAttribute("type", wxEmptyString) == "back")
                     screenInfo.defaultColour[COL_VT_BACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "high")
+                if (child->GetAttribute("type", wxEmptyString) == "high")
                     screenInfo.defaultColour[COL_VT_HIGH].Printf("#%02X%02X%02X", red, green, blue);
             break;
                 
@@ -9683,6 +7726,18 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
                 }
             break;
 
+            case TAG_BLOCKING_WRITE:
+                if (child->GetNodeContent() == "no")
+                    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = false;
+                else
+                    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = true;
+            break;
+
+            case TAG_STOPBIT:
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].stopBit = getDouble(convertLocale(child->GetNodeContent()), childName, -1, "", false);
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_STOPBITS] = true;
+            break;
+
             case TAG_COMMENT:
             break;
 
@@ -9697,16 +7752,12 @@ void XmlParser::parseXml_SerialVt(wxXmlNode &node)
     }
     
     if (computerConfiguration.videoTerminalConfiguration.type == VT52)
-        computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature = SetUpFeature;
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature = SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT100)
-        computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature = SetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.external)
-        computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature = SetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.loop_back)
-        computerConfiguration.videoTerminalConfiguration.vtLoopBackDefaultSetUpFeature = SetUpFeature;
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature = SetUpFeature;
 }
 
-void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
+void XmlParser::parseXml_Scn2671Vt(wxXmlNode &node)
 {
     wxString tagList[]=
     {
@@ -9799,7 +7850,8 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
     computerConfiguration.videoTerminalConfiguration.ioGroupVector.clear();
     computerConfiguration.videoTerminalConfiguration.ef = init_EfFlag();
     computerConfiguration.videoTerminalConfiguration.efInterrupt = init_EfFlag();
-    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 80;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 80;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
     computerConfiguration.videoTerminalConfiguration.interrupt = false;
     computerConfiguration.videoTerminalConfiguration.uartOut = init_IoPort();
@@ -9808,18 +7860,15 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
     computerConfiguration.videoTerminalConfiguration.uartStatus = init_IoPort();
     computerConfiguration.videoTerminalConfiguration.backSpaceCharacter = 8;
     computerConfiguration.videoTerminalConfiguration.threUnchangedAtControl = false;
+    computerConfiguration.videoTerminalConfiguration.busyPolarity = false;
     
     computerConfiguration.videoTerminalConfiguration.picInterrupt = 0;
 
     bitset<32> SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT52)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature;
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT100)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.external)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.loop_back)
-        SetUpFeature = computerConfiguration.videoTerminalConfiguration.vtLoopBackDefaultSetUpFeature;
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature;
 
     wxXmlNode *child = node.GetChildren();
     while (child)
@@ -9833,69 +7882,58 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
         switch (tagTypeInt)
         {
             case TAG_FONT:
-                computerConfiguration.videoTerminalConfiguration.vtCharRomFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHAR_ROM] = true;
             break;
 
             case TAG_WAV:
-                computerConfiguration.videoTerminalConfiguration.wavFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_WAV_FILE] = true;
             break;
 
             case TAG_DIRNAME:
-                if (child->GetAttribute("type") == "font")
+                if (child->GetAttribute("type", wxEmptyString) == "font")
                 {
-                    computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory = dataDir_ + child->GetNodeContent();
-                    if (computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory.Right(1) != pathSeparator_)
-                        computerConfiguration.videoTerminalConfiguration.vtCharRomDirectory += pathSeparator_;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory += pathSeparator_;
                 }
-                if (child->GetAttribute("type") == "wav")
+                if (child->GetAttribute("type", wxEmptyString) == "wav")
                 {
-                    computerConfiguration.videoTerminalConfiguration.wavDirectory = dataDir_ + child->GetNodeContent();
-                    if (computerConfiguration.videoTerminalConfiguration.wavDirectory.Right(1) != pathSeparator_)
-                        computerConfiguration.videoTerminalConfiguration.wavDirectory += pathSeparator_;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory += pathSeparator_;
                 }
             break;
                 
             case TAG_IN:
-                if (uart16450)
+                if (child->GetAttribute("type", wxEmptyString) == "register")
+                    computerConfiguration.videoTerminalConfiguration.uartIn = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "status")
                 {
-                    if (child->GetAttribute("type") == "port" || child->GetAttribute("type") == "read")
-                        computerConfiguration.videoTerminalConfiguration.uartIn = parseXml_IoPort(*child);
-                    if (child->GetAttribute("type") == "status")
-                        computerConfiguration.videoTerminalConfiguration.uartStatus = parseXml_IoPort(*child);
-                }
-                else
-                {
-                    if (child->GetAttribute("type") == "register")
-                        computerConfiguration.videoTerminalConfiguration.uartIn = parseXml_IoPort(*child);
-                    if (child->GetAttribute("type") == "status")
-                        computerConfiguration.videoTerminalConfiguration.uartStatus = parseXml_IoPort(*child);
+                    computerConfiguration.videoTerminalConfiguration.uartStatus = parseXml_IoPort(*child);
+                    if (child->GetAttribute("busy", wxEmptyString) == "rev")
+                        computerConfiguration.videoTerminalConfiguration.busyPolarity = true;
                 }
             break;
 
             case TAG_OUT:
-                if (uart16450)
-                {
-                    if (child->GetAttribute("type") == "port" || child->GetAttribute("type") == "write")
-                        computerConfiguration.videoTerminalConfiguration.uartOut = parseXml_IoPort(*child);
-                    if (child->GetAttribute("type") == "select")
-                        computerConfiguration.videoTerminalConfiguration.uartControl = parseXml_IoPort(*child);
-                }
-                else
-                {
-                    if (child->GetAttribute("type") == "register")
-                        computerConfiguration.videoTerminalConfiguration.uartOut = parseXml_IoPort(*child);
-                    if (child->GetAttribute("type") == "control")
-                        computerConfiguration.videoTerminalConfiguration.uartControl = parseXml_IoPort(*child);
-                    if (child->GetAttribute("thre") == "unchanged")
-                        computerConfiguration.videoTerminalConfiguration.threUnchangedAtControl = true;
-                }
+                if (child->GetAttribute("type", wxEmptyString) == "register")
+                    computerConfiguration.videoTerminalConfiguration.uartOut = parseXml_IoPort(*child);
+                if (child->GetAttribute("type", wxEmptyString) == "control")
+                    computerConfiguration.videoTerminalConfiguration.uartControl = parseXml_IoPort(*child);
+                if (child->GetAttribute("thre", wxEmptyString) == "unchanged")
+                    computerConfiguration.videoTerminalConfiguration.threUnchangedAtControl = true;
             break;
                 
             case TAG_EF:
-                if (child->GetAttribute("type") == "int")
+                if (child->GetAttribute("type", wxEmptyString) == "int")
                     computerConfiguration.videoTerminalConfiguration.efInterrupt = parseXml_EfFlag(*child);
                 else
+                {
                     computerConfiguration.videoTerminalConfiguration.ef = parseXml_EfFlag(*child);
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_EF] = true;
+                }
             break;
                 
             case TAG_INTERRUPT:
@@ -9904,7 +7942,8 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
             break;
 
             case TAG_SERIALPORT:
-                computerConfiguration.videoTerminalConfiguration.serialPort = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].serialPort = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_SERIAL_PORT] = true;
             break;
 
             case TAG_BAUD:
@@ -9912,9 +7951,9 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                 number = 0;
                 while (baud < parserBaudRateValue_[number] && parserBaudRateValue_[number] != 50)
                     number++;
-                if (child->GetAttribute("type") == "receive")
+                if (child->GetAttribute("type", wxEmptyString) == "receive")
                     computerConfiguration.videoTerminalConfiguration.baudR = number;
-                if (child->GetAttribute("type") == "transmit")
+                if (child->GetAttribute("type", wxEmptyString) == "transmit")
                     computerConfiguration.videoTerminalConfiguration.baudT = number;
             break;
 
@@ -9925,14 +7964,15 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
             case TAG_CHARACTERS:
                 if (child->GetNodeContent() == "132")
                 {
-                    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 132;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 132;
                     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 8;
                 }
                 if (child->GetNodeContent() == "64")
                 {
-                    computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow = 64;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 64;
                     computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
                 }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHARACTERS] = true;
             break;
                 
             case TAG_POWER:
@@ -9940,27 +7980,55 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTPOWER] = 0;
                 if (child->GetNodeContent() == "50")
                     SetUpFeature[VTPOWER] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT0] = true;
             break;
                 
             case TAG_BITS:
-                if (child->GetNodeContent() == "7")
-                    SetUpFeature[VTBITS] = 0;
-                if (child->GetNodeContent() == "8")
-                    SetUpFeature[VTBITS] = 1;
+                if (computerConfiguration.videoTerminalConfiguration.external || computerConfiguration.videoTerminalConfiguration.loop_back)
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = (int)parseXml_Number(*child);
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter < 5)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 5;
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter > 8)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BITS_PER_CHARACTER] = true;
+                }
+                else
+                {
+                    if (child->GetNodeContent() == "7")
+                        SetUpFeature[VTBITS] = 0;
+                    if (child->GetNodeContent() == "8")
+                        SetUpFeature[VTBITS] = 1;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT1] = true;
+                }
             break;
                 
             case TAG_PARITY:
                 if (child->GetNodeContent() == "off")
+                {
                     SetUpFeature[VTPARITY] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = false;
+                }
                 if (child->GetNodeContent() == "on")
+                {
                     SetUpFeature[VTPARITY] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT2] = true;
             break;
                 
             case TAG_PARITY_SENSE:
-                if (child->GetNodeContent() == "0dd")
+                if (child->GetNodeContent() == "odd")
+                {
                     SetUpFeature[VTPARITYSENSE] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = false;
+                }
                 if (child->GetNodeContent() == "even")
+                {
                     SetUpFeature[VTPARITYSENSE] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT3] = true;
             break;
                 
             case TAG_INTERLACE:
@@ -9968,6 +8036,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTINTERLACE] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTINTERLACE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT4] = true;
             break;
                 
             case TAG_NEW_LINE:
@@ -9975,6 +8044,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTNEWLINE] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTNEWLINE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT5] = true;
             break;
                 
             case TAG_WRAP_AROUND:
@@ -9982,6 +8052,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTWRAPAROUND] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTWRAPAROUND] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT6] = true;
             break;
 
             case TAG_SHIFT_3:
@@ -9989,6 +8060,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTUSASCII] = 0;
                 if (child->GetNodeContent() == "us")
                     SetUpFeature[VTUSASCII] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT7] = true;
             break;
                 
             case TAG_XON_XOFF:
@@ -9996,6 +8068,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTAUTOXON] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTAUTOXON] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT8] = true;
             break;
 
             case TAG_ANSI_VT52:
@@ -10003,6 +8076,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTANSI] = 0;
                 if (child->GetNodeContent() == "ansi")
                     SetUpFeature[VTANSI] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT9] = true;
             break;
 
             case TAG_KEY_CLICK:
@@ -10010,6 +8084,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTKEYCLICK] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTKEYCLICK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT10] = true;
             break;
 
             case TAG_BELL:
@@ -10017,6 +8092,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTBELL] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTBELL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT11] = true;
             break;
 
             case TAG_FREQUENCY:
@@ -10028,6 +8104,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTCURSORBLOCK] = 0;
                 if (child->GetNodeContent() == "block")
                     SetUpFeature[VTCURSORBLOCK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT12] = true;
             break;
 
             case TAG_SCREEN:
@@ -10035,6 +8112,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTREVERSESCREEN] = 0;
                 if (child->GetNodeContent() == "light")
                     SetUpFeature[VTREVERSESCREEN] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT13] = true;
             break;
 
             case TAG_REPEAT:
@@ -10042,6 +8120,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTREPEAT] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTREPEAT] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT14] = true;
             break;
 
             case TAG_SCROLL:
@@ -10049,6 +8128,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTSMOOTHSCROLL] = 0;
                 if (child->GetNodeContent() == "smooth")
                     SetUpFeature[VTSMOOTHSCROLL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT15] = true;
             break;
 
             case TAG_ECHO:
@@ -10056,6 +8136,7 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                     SetUpFeature[VTLOCALECHO] = 0;
                 if (child->GetNodeContent() == "on")
                     SetUpFeature[VTLOCALECHO] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT16] = true;
             break;
 
             case TAG_BORDER:
@@ -10090,11 +8171,11 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
                 green = (int)getNextHexDec(&color) & 0xff;
                 blue = (int)getNextHexDec(&color) & 0xff;
                 
-                if (child->GetAttribute("type") == "fore")
+                if (child->GetAttribute("type", wxEmptyString) == "fore")
                     screenInfo.defaultColour[COL_VT_FORE].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "back")
+                if (child->GetAttribute("type", wxEmptyString) == "back")
                     screenInfo.defaultColour[COL_VT_BACK].Printf("#%02X%02X%02X", red, green, blue);
-                if (child->GetAttribute("type") == "high")
+                if (child->GetAttribute("type", wxEmptyString) == "high")
                     screenInfo.defaultColour[COL_VT_HIGH].Printf("#%02X%02X%02X", red, green, blue);
             break;
                 
@@ -10130,13 +8211,512 @@ void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
     }
     
     if (computerConfiguration.videoTerminalConfiguration.type == VT52)
-        computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature = SetUpFeature;
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature = SetUpFeature;
     if (computerConfiguration.videoTerminalConfiguration.type == VT100)
-        computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature = SetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.external)
-        computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature = SetUpFeature;
-    if (computerConfiguration.videoTerminalConfiguration.loop_back)
-        computerConfiguration.videoTerminalConfiguration.vtLoopBackDefaultSetUpFeature = SetUpFeature;
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature = SetUpFeature;
+}
+
+
+void XmlParser::parseXml_UartVt(wxXmlNode &node, bool uart16450)
+{
+    wxString tagList[]=
+    {
+        "font",
+        "wav",
+        "dirname",
+        "in",
+        "out",
+        "ef",
+        "int",
+        "serialport",
+        "baud",
+        "backspace",
+        "characters",
+        "power",
+        "bits",
+        "parity",
+        "parity_sense",
+        "interlace",
+        "newline",
+        "wrap",
+        "shift3",
+        "xon_xoff",
+        "ansi_vt52",
+        "key_click",
+        "bell",
+        "frequency",
+        "cursor",
+        "screen",
+        "repeat",
+        "scroll",
+        "echo",
+        "border",
+        "pos",
+        "color",
+        "caps",
+        "show",
+        "iogroup",
+        "blocking_write",
+        "stopbit",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_FONT,
+        TAG_WAV,
+        TAG_DIRNAME,
+        TAG_IN,
+        TAG_OUT,
+        TAG_EF,
+        TAG_INTERRUPT,
+        TAG_SERIALPORT,
+        TAG_BAUD,
+        TAG_BACKSPACE,
+        TAG_CHARACTERS,
+        TAG_POWER,
+        TAG_BITS,
+        TAG_PARITY,
+        TAG_PARITY_SENSE,
+        TAG_INTERLACE,
+        TAG_NEW_LINE,
+        TAG_WRAP_AROUND,
+        TAG_SHIFT_3,
+        TAG_XON_XOFF,
+        TAG_ANSI_VT52,
+        TAG_KEY_CLICK,
+        TAG_BELL,
+        TAG_FREQUENCY,
+        TAG_CURSOR,
+        TAG_SCREEN,
+        TAG_REPEAT,
+        TAG_SCROLL,
+        TAG_ECHO,
+        TAG_BORDER,
+        TAG_POS,
+        TAG_COLOR,
+        TAG_CAPS,
+        TAG_SHOW,
+        TAG_IOGROUP,
+        TAG_BLOCKING_WRITE,
+        TAG_STOPBIT,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+    
+    int tagTypeInt;
+    int baud, number, red, green, blue, xpos, ypos;
+    long width, height;
+    wxString color, position, iogroup;
+    size_t ioGroupNumber = 0;
+
+    computerConfiguration.videoTerminalConfiguration.ioGroupVector.clear();
+    computerConfiguration.videoTerminalConfiguration.ef = init_EfFlag();
+    computerConfiguration.videoTerminalConfiguration.efInterrupt = init_EfFlag();
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 80;
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
+    computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
+    computerConfiguration.videoTerminalConfiguration.interrupt = false;
+    computerConfiguration.videoTerminalConfiguration.uartOut = init_IoPort();
+    computerConfiguration.videoTerminalConfiguration.uartControl = init_IoPort();
+    computerConfiguration.videoTerminalConfiguration.uartIn = init_IoPort();
+    computerConfiguration.videoTerminalConfiguration.uartStatus = init_IoPort();
+    computerConfiguration.videoTerminalConfiguration.backSpaceCharacter = 8;
+    computerConfiguration.videoTerminalConfiguration.threUnchangedAtControl = false;
+    computerConfiguration.videoTerminalConfiguration.busyPolarity = false;
+#if defined(__ARM64__)
+    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = true;
+#else
+    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = false;
+#endif
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].stopBit = 0;
+
+    computerConfiguration.videoTerminalConfiguration.picInterrupt = 0;
+
+    bitset<32> SetUpFeature;
+    if (computerConfiguration.videoTerminalConfiguration.type == VT52)
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature;
+    if (computerConfiguration.videoTerminalConfiguration.type == VT100)
+        SetUpFeature = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+        
+        switch (tagTypeInt)
+        {
+            case TAG_FONT:
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHAR_ROM] = true;
+            break;
+
+            case TAG_WAV:
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavFileName = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_WAV_FILE] = true;
+            break;
+
+            case TAG_DIRNAME:
+                if (child->GetAttribute("type", wxEmptyString) == "font")
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory += pathSeparator_;
+                }
+                if (child->GetAttribute("type", wxEmptyString) == "wav")
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory = dataDir_ + child->GetNodeContent();
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory.Right(1) != pathSeparator_)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory += pathSeparator_;
+                }
+            break;
+                
+            case TAG_IN:
+                if (uart16450)
+                {
+                    if (child->GetAttribute("type", wxEmptyString) == "port" || child->GetAttribute("type", wxEmptyString) == "read")
+                        computerConfiguration.videoTerminalConfiguration.uartIn = parseXml_IoPort(*child);
+                    if (child->GetAttribute("type", wxEmptyString) == "status")
+                        computerConfiguration.videoTerminalConfiguration.uartStatus = parseXml_IoPort(*child);
+                }
+                else
+                {
+                    if (child->GetAttribute("type", wxEmptyString) == "register")
+                        computerConfiguration.videoTerminalConfiguration.uartIn = parseXml_IoPort(*child);
+                    if (child->GetAttribute("type", wxEmptyString) == "status")
+                    {
+                        computerConfiguration.videoTerminalConfiguration.uartStatus = parseXml_IoPort(*child);
+                        if (child->GetAttribute("busy", wxEmptyString) == "rev")
+                            computerConfiguration.videoTerminalConfiguration.busyPolarity = true;
+                    }
+                }
+            break;
+
+            case TAG_OUT:
+                if (uart16450)
+                {
+                    if (child->GetAttribute("type", wxEmptyString) == "port" || child->GetAttribute("type", wxEmptyString) == "write")
+                        computerConfiguration.videoTerminalConfiguration.uartOut = parseXml_IoPort(*child);
+                    if (child->GetAttribute("type", wxEmptyString) == "select")
+                        computerConfiguration.videoTerminalConfiguration.uartControl = parseXml_IoPort(*child);
+                }
+                else
+                {
+                    if (child->GetAttribute("type", wxEmptyString) == "register")
+                        computerConfiguration.videoTerminalConfiguration.uartOut = parseXml_IoPort(*child);
+                    if (child->GetAttribute("type", wxEmptyString) == "control")
+                        computerConfiguration.videoTerminalConfiguration.uartControl = parseXml_IoPort(*child);
+                    if (child->GetAttribute("thre", wxEmptyString) == "unchanged")
+                        computerConfiguration.videoTerminalConfiguration.threUnchangedAtControl = true;
+                }
+            break;
+                
+            case TAG_EF:
+                if (child->GetAttribute("type", wxEmptyString) == "int")
+                    computerConfiguration.videoTerminalConfiguration.efInterrupt = parseXml_EfFlag(*child);
+                else
+                {
+                    computerConfiguration.videoTerminalConfiguration.ef = parseXml_EfFlag(*child);
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].efReverse = (computerConfiguration.videoTerminalConfiguration.ef.reverse == 1);
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_EF] = true;
+                }
+            break;
+                
+            case TAG_INTERRUPT:
+                computerConfiguration.videoTerminalConfiguration.interrupt = true;
+                computerConfiguration.videoTerminalConfiguration.picInterrupt = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_SERIALPORT:
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].serialPort = child->GetNodeContent();
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_SERIAL_PORT] = true;
+            break;
+
+            case TAG_BAUD:
+                baud = (int)parseXml_Number(*child);
+                number = 0;
+                while (baud < parserBaudRateValue_[number] && parserBaudRateValue_[number] != 50)
+                    number++;
+                if (child->GetAttribute("type", wxEmptyString) == "receive")
+                    computerConfiguration.videoTerminalConfiguration.baudR = number;
+                if (child->GetAttribute("type", wxEmptyString) == "transmit")
+                    computerConfiguration.videoTerminalConfiguration.baudT = number;
+            break;
+
+            case TAG_BACKSPACE:
+                computerConfiguration.videoTerminalConfiguration.backSpaceCharacter = (int)parseXml_Number(*child);
+            break;
+                
+            case TAG_CHARACTERS:
+                if (child->GetNodeContent() == "132")
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 132;
+                    computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 8;
+                }
+                if (child->GetNodeContent() == "64")
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow = 64;
+                    computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth = 10;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_CHARACTERS] = true;
+            break;
+                
+            case TAG_POWER:
+                if (child->GetNodeContent() == "60")
+                    SetUpFeature[VTPOWER] = 0;
+                if (child->GetNodeContent() == "50")
+                    SetUpFeature[VTPOWER] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT0] = true;
+            break;
+                
+            case TAG_BITS:
+                if (computerConfiguration.videoTerminalConfiguration.external || computerConfiguration.videoTerminalConfiguration.loop_back)
+                {
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = (int)parseXml_Number(*child);
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter < 5)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 5;
+                    if (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter > 8)
+                        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter = 8;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BITS_PER_CHARACTER] = true;
+                }
+                else
+                {
+                    if (child->GetNodeContent() == "7")
+                        SetUpFeature[VTBITS] = 0;
+                    if (child->GetNodeContent() == "8")
+                        SetUpFeature[VTBITS] = 1;
+                    computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT1] = true;
+                }
+            break;
+                
+            case TAG_PARITY:
+                if (child->GetNodeContent() == "off")
+                {
+                    SetUpFeature[VTPARITY] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = false;
+                }
+                if (child->GetNodeContent() == "on")
+                {
+                    SetUpFeature[VTPARITY] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT2] = true;
+            break;
+                
+            case TAG_PARITY_SENSE:
+                if (child->GetNodeContent() == "odd")
+                {
+                    SetUpFeature[VTPARITYSENSE] = 0;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = false;
+                }
+                if (child->GetNodeContent() == "even")
+                {
+                    SetUpFeature[VTPARITYSENSE] = 1;
+                    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense = true;
+                }
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT3] = true;
+            break;
+                
+            case TAG_INTERLACE:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTINTERLACE] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTINTERLACE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT4] = true;
+            break;
+                
+            case TAG_NEW_LINE:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTNEWLINE] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTNEWLINE] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT5] = true;
+            break;
+                
+            case TAG_WRAP_AROUND:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTWRAPAROUND] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTWRAPAROUND] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT6] = true;
+            break;
+
+            case TAG_SHIFT_3:
+                if (child->GetNodeContent() == "uk")
+                    SetUpFeature[VTUSASCII] = 0;
+                if (child->GetNodeContent() == "us")
+                    SetUpFeature[VTUSASCII] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT7] = true;
+            break;
+                
+            case TAG_XON_XOFF:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTAUTOXON] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTAUTOXON] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT8] = true;
+            break;
+
+            case TAG_ANSI_VT52:
+                if (child->GetNodeContent() == "vt52")
+                    SetUpFeature[VTANSI] = 0;
+                if (child->GetNodeContent() == "ansi")
+                    SetUpFeature[VTANSI] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT9] = true;
+            break;
+
+            case TAG_KEY_CLICK:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTKEYCLICK] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTKEYCLICK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT10] = true;
+            break;
+
+            case TAG_BELL:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTBELL] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTBELL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT11] = true;
+            break;
+
+            case TAG_FREQUENCY:
+                computerConfiguration.videoTerminalConfiguration.defaultBellFrequency = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_CURSOR:
+                if (child->GetNodeContent() == "line")
+                    SetUpFeature[VTCURSORBLOCK] = 0;
+                if (child->GetNodeContent() == "block")
+                    SetUpFeature[VTCURSORBLOCK] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT12] = true;
+            break;
+
+            case TAG_SCREEN:
+                if (child->GetNodeContent() == "dark")
+                    SetUpFeature[VTREVERSESCREEN] = 0;
+                if (child->GetNodeContent() == "light")
+                    SetUpFeature[VTREVERSESCREEN] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT13] = true;
+            break;
+
+            case TAG_REPEAT:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTREPEAT] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTREPEAT] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT14] = true;
+            break;
+
+            case TAG_SCROLL:
+                if (child->GetNodeContent() == "jump")
+                    SetUpFeature[VTSMOOTHSCROLL] = 0;
+                if (child->GetNodeContent() == "smooth")
+                    SetUpFeature[VTSMOOTHSCROLL] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT15] = true;
+            break;
+
+            case TAG_ECHO:
+                if (child->GetNodeContent() == "off")
+                    SetUpFeature[VTLOCALECHO] = 0;
+                if (child->GetNodeContent() == "on")
+                    SetUpFeature[VTLOCALECHO] = 1;
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_BIT16] = true;
+            break;
+
+            case TAG_BORDER:
+                if (!parseXml_Size(*child, &width, &height))
+                {
+                    warningText_ += "Incorrect border size";
+                    warningText_ += childName;
+                    warningText_ += "\n";
+                }
+                else
+                {
+                    screenInfo.borderX[VIDEOVT] = (int)width;
+                    screenInfo.borderY[VIDEOVT] = (int)height;
+                }
+            break;
+
+            case TAG_POS:
+                position = child->GetNodeContent();
+                xpos = (int)getNextHexDec(&position);
+                ypos = (int)getNextHexDec(&position);
+                if (xpos != -1)
+                    xpos += computerConfiguration.videoTerminalConfiguration.defaultX;
+                if (ypos != -1)
+                    ypos += computerConfiguration.videoTerminalConfiguration.defaultY;
+                computerConfiguration.videoTerminalConfiguration.defaultX = xpos;
+                computerConfiguration.videoTerminalConfiguration.defaultY = ypos;
+            break;
+
+            case TAG_COLOR:
+                color = child->GetNodeContent();
+                red = (int)getNextHexDec(&color) & 0xff;
+                green = (int)getNextHexDec(&color) & 0xff;
+                blue = (int)getNextHexDec(&color) & 0xff;
+                
+                if (child->GetAttribute("type", wxEmptyString) == "fore")
+                    screenInfo.defaultColour[COL_VT_FORE].Printf("#%02X%02X%02X", red, green, blue);
+                if (child->GetAttribute("type", wxEmptyString) == "back")
+                    screenInfo.defaultColour[COL_VT_BACK].Printf("#%02X%02X%02X", red, green, blue);
+                if (child->GetAttribute("type", wxEmptyString) == "high")
+                    screenInfo.defaultColour[COL_VT_HIGH].Printf("#%02X%02X%02X", red, green, blue);
+            break;
+                
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    computerConfiguration.videoTerminalConfiguration.ioGroupVector.resize(ioGroupNumber+1);
+                    computerConfiguration.videoTerminalConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
+                }
+            break;
+
+            case TAG_BLOCKING_WRITE:
+                if (child->GetNodeContent() == "no")
+                    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = false;
+                else
+                    computerConfiguration.videoTerminalConfiguration.externalBlockingWrite = true;
+            break;
+
+            case TAG_STOPBIT:
+                computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].stopBit = getDouble(convertLocale(child->GetNodeContent()), childName, -1, "", false);
+                computerConfiguration.videoTerminalConfiguration.specifiedInXml[XML_VT_STOPBITS] = true;
+            break;
+
+            case TAG_CAPS:
+                computerConfiguration.forceUpperCase = true;
+            break;
+
+            case TAG_SHOW:
+                if (child->GetNodeContent() == "no")
+                    computerConfiguration.videoTerminalConfiguration.show = false;
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+    
+    if (computerConfiguration.videoTerminalConfiguration.type == VT52)
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature = SetUpFeature;
+    if (computerConfiguration.videoTerminalConfiguration.type == VT100)
+        computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature = SetUpFeature;
 }
 
 void XmlParser::parseXml_Printer(wxXmlNode &node, int printerType)
@@ -10271,7 +8851,10 @@ void XmlParser::parseXml_Printer(wxXmlNode &node, int printerType)
                 switch (printerType)
                 {
                     case PRINTER_BASIC:
+                        computerConfiguration.basicPrinterConfiguration.reversePolarityOutput = 0;
                         computerConfiguration.basicPrinterConfiguration.output = parseXml_IoPort(*child, BASIC_PRINTER_OUT);
+                        if (child->GetAttribute("pol", wxEmptyString) == "rev")
+                            computerConfiguration.basicPrinterConfiguration.reversePolarityOutput = 0xff;
                     break;
 
                     case PRINTER_PARALLEL:
@@ -10371,6 +8954,100 @@ void XmlParser::parseXml_Printer(wxXmlNode &node, int printerType)
     }
 }
 
+void XmlParser::parseXml_PecomNet(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "iogroup",
+        "ef",
+        "dirname",
+        "lockfile",
+        "printlog",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_IOGROUP,
+        TAG_EF,
+        TAG_DIRNAME,
+        TAG_LOCKFILE,
+        TAG_PRINTLOG,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+
+    int tagTypeInt, ioValue;
+    wxString iogroup;
+    size_t ioGroupNumber = 0;
+
+    computerConfiguration.pecomNetConfiguration.defined = true;
+    computerConfiguration.pecomNetConfiguration.ioGroupVector.clear();
+    computerConfiguration.pecomNetConfiguration.ef = init_EfFlag();
+    computerConfiguration.pecomNetConfiguration.dirname = "PecomFiles";
+    computerConfiguration.pecomNetConfiguration.lockfile = ".pecom_locks.json";
+    computerConfiguration.pecomNetConfiguration.printlog = "";
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+
+        switch (tagTypeInt)
+        {
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    ioValue = (int)getNextHexDec(&iogroup) & 0xff;
+                    computerConfiguration.pecomNetConfiguration.ioGroupVector.resize(ioGroupNumber+1);
+                    computerConfiguration.pecomNetConfiguration.ioGroupVector[ioGroupNumber++] = ioValue;
+                }
+            break;
+
+            case TAG_EF:
+                computerConfiguration.pecomNetConfiguration.ef = parseXml_EfFlag(*child, PECOM_NET_EF);
+            break;
+
+            case TAG_DIRNAME:
+                if (wxIsAbsolutePath(child->GetNodeContent()))
+                    computerConfiguration.pecomNetConfiguration.dirname = child->GetNodeContent();
+                else
+                {
+                    wxString pecomNetDir = dataDir_ + child->GetNodeContent();
+                    if (pecomNetDir.Right(1) != pathSeparator_)
+                        pecomNetDir += pathSeparator_;
+                    computerConfiguration.pecomNetConfiguration.dirname = pecomNetDir;
+                }
+            break;
+
+            case TAG_LOCKFILE:
+                computerConfiguration.pecomNetConfiguration.lockfile = child->GetNodeContent();
+            break;
+
+            case TAG_PRINTLOG:
+                computerConfiguration.pecomNetConfiguration.printlog = child->GetNodeContent();
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+}
+
 void XmlParser::parseXml_SwCassette(wxXmlNode &node)
 {
     wxString tagList[]=
@@ -10434,17 +9111,17 @@ void XmlParser::parseXml_SwCassette(wxXmlNode &node)
                     computerConfiguration.swTapeConfiguration.ef = parseXml_EfFlag(*child, TAPE_EF);
                 else
                 {
-                    if (child->GetAttribute("type") == "in")
+                    if (child->GetAttribute("type", wxEmptyString) == "in")
                         computerConfiguration.swTapeConfiguration.ef = parseXml_EfFlag(*child, TAPE_EF);
-                    if (child->GetAttribute("type") == "run")
+                    if (child->GetAttribute("type", wxEmptyString) == "run")
                         computerConfiguration.swTapeConfiguration.efRun = parseXml_EfFlag(*child, TAPE_RUNNING_EF);
                 }
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "q")
+                if (child->GetAttribute("type", wxEmptyString) == "q")
                     computerConfiguration.swTapeConfiguration.outputQ = parseXml_IoPort(*child, TAPE_Q_OUT);
-                if (child->GetAttribute("type") == "micro")
+                if (child->GetAttribute("type", wxEmptyString) == "micro")
                     computerConfiguration.swTapeConfiguration.output = parseXml_IoPort(*child, TAPE_MICRO_OUT);
                 else
                     computerConfiguration.swTapeConfiguration.output = parseXml_IoPort(*child, TAPE_ON_OFF_OUT);
@@ -10452,7 +9129,7 @@ void XmlParser::parseXml_SwCassette(wxXmlNode &node)
 
             case TAG_STOPDELAY:
                 computerConfiguration.swTapeConfiguration.stopDelay = (int)parseXml_Number(*child);
-                if (child->GetAttribute("flipq") == "yes")
+                if (child->GetAttribute("flipq", wxEmptyString) == "yes")
                     computerConfiguration.swTapeConfiguration.flipq = true;
             break;
 
@@ -10461,17 +9138,17 @@ void XmlParser::parseXml_SwCassette(wxXmlNode &node)
             break;
 
             case TAG_FILENAME:
-                if (child->GetAttribute("cassette") == "0")
+                if (child->GetAttribute("cassette", wxEmptyString) == "0")
                     cassetteNumber = 0;
-                if (child->GetAttribute("cassette") == "1")
+                if (child->GetAttribute("cassette", wxEmptyString) == "1")
                     cassetteNumber = 1;
                 computerConfiguration.wavConfiguration[cassetteNumber].fileName = child->GetNodeContent();
             break;
 
             case TAG_DIRNAME:
-                if (child->GetAttribute("cassette") == "0")
+                if (child->GetAttribute("cassette", wxEmptyString) == "0")
                     cassetteNumber = 0;
-                if (child->GetAttribute("cassette") == "1")
+                if (child->GetAttribute("cassette", wxEmptyString) == "1")
                     cassetteNumber = 1;
                 computerConfiguration.wavConfiguration[cassetteNumber].directory = dataDir_ + child->GetNodeContent();
                 if (computerConfiguration.wavConfiguration[cassetteNumber].directory.Right(1) != pathSeparator_)
@@ -10556,12 +9233,12 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
     computerConfiguration.hwTapeConfiguration.ioGroupVector.clear();
     computerConfiguration.hwTapeConfiguration.output = init_IoPort();
     computerConfiguration.hwTapeConfiguration.outputMode = init_IoPort();
-    computerConfiguration.hwTapeConfiguration.outputMode = init_IoPort();
     computerConfiguration.hwTapeConfiguration.outputSound = init_IoPort();
     computerConfiguration.hwTapeConfiguration.input = init_IoPort();
     computerConfiguration.hwTapeConfiguration.ef = init_EfFlag();
     computerConfiguration.hwTapeConfiguration.efRun = init_EfFlag();
     computerConfiguration.hwTapeConfiguration.efError = init_EfFlag();
+    computerConfiguration.hwTapeConfiguration.efBufferEmpty = init_EfFlag();
 
     computerConfiguration.hwTapeConfiguration.stopTone = false;
     computerConfiguration.hwTapeConfiguration.startOnReset = false;
@@ -10602,18 +9279,18 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
                 }
                 else
                 {
-                    if (child->GetAttribute("type") == "out")
+                    if (child->GetAttribute("type", wxEmptyString) == "out")
                         computerConfiguration.hwTapeConfiguration.efBufferEmpty = parseXml_EfFlag(*child, TAPE_CV_BUFFER_EMPTY_EF);
-                    if (child->GetAttribute("type") == "in")
+                    if (child->GetAttribute("type", wxEmptyString) == "in")
                     {
                         if (computerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_CV)
                             computerConfiguration.hwTapeConfiguration.ef = parseXml_EfFlag(*child, TAPE_CV_DATA_READY_EF);
                         else
                             computerConfiguration.hwTapeConfiguration.ef = parseXml_EfFlag(*child, KEY_TAPE_FRED_EF);
                     }
-                    if (child->GetAttribute("type") == "run")
+                    if (child->GetAttribute("type", wxEmptyString) == "run")
                         computerConfiguration.hwTapeConfiguration.efRun = parseXml_EfFlag(*child, TAPE_CONTROL_FRED_EF);
-                    if (child->GetAttribute("type") == "error")
+                    if (child->GetAttribute("type", wxEmptyString) == "error")
                         computerConfiguration.hwTapeConfiguration.efError = parseXml_EfFlag(*child, TAPE_ERROR_FRED_EF);
                 }
             break;
@@ -10631,9 +9308,9 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
             case TAG_OUT:
                 if (child->HasAttribute("type"))
                 {
-                    if (child->GetAttribute("type") == "mode")
+                    if (child->GetAttribute("type", wxEmptyString) == "mode")
                         computerConfiguration.hwTapeConfiguration.outputMode = parseXml_IoPort(*child, TAPE_MODE_FRED_OUT);
-                    if (child->GetAttribute("type") == "sound")
+                    if (child->GetAttribute("type", wxEmptyString) == "sound")
                     {
                         computerConfiguration.hwTapeConfiguration.outputSound = parseXml_IoPort(*child, TAPE_SOUND_FRED_OUT);
                         computerConfiguration.soundConfiguration.type = SOUND_Q_SW;
@@ -10647,19 +9324,19 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
             break;
 
             case TAG_FREQ:
-                if (child->GetAttribute("type") == "0")
+                if (child->GetAttribute("type", wxEmptyString) == "0")
                     computerConfiguration.hwTapeConfiguration.frequency0 = (int)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "1")
+                if (child->GetAttribute("type", wxEmptyString) == "1")
                     computerConfiguration.hwTapeConfiguration.frequency1 = (int)parseXml_Number(*child);
                 computerConfiguration.hwTapeConfiguration.frequencyBorder = (computerConfiguration.hwTapeConfiguration.frequency1 + computerConfiguration.hwTapeConfiguration.frequency0) / 2;
             break;
 
             case TAG_THRESHOLD:
-                if (child->GetAttribute("type") == "8bit")
+                if (child->GetAttribute("type", wxEmptyString) == "8bit")
                     computerConfiguration.hwTapeConfiguration.threshold8Bit = (char)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "16bit")
+                if (child->GetAttribute("type", wxEmptyString) == "16bit")
                     computerConfiguration.hwTapeConfiguration.threshold16Bit  = (wxInt16)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "24bit")
+                if (child->GetAttribute("type", wxEmptyString) == "24bit")
                     computerConfiguration.hwTapeConfiguration.threshold24Bit  = (wxInt32)parseXml_Number(*child);
             break;
 
@@ -10673,7 +9350,7 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
 
             case TAG_STOPBIT:
                 computerConfiguration.hwTapeConfiguration.stopBit = (int)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "ignore")
+                if (child->GetAttribute("type", wxEmptyString) == "ignore")
                     computerConfiguration.hwTapeConfiguration.stopBitIgnore = true;
             break;
 
@@ -10690,13 +9367,13 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
             break;
             
             case TAG_FILENAME:
-                if (child->GetAttribute("cassette") == "1")
+                if (child->GetAttribute("cassette", wxEmptyString) == "1")
                     cassetteNumber = 1;
                 computerConfiguration.wavConfiguration[cassetteNumber].fileName = child->GetNodeContent();
             break;
 
             case TAG_DIRNAME:
-                if (child->GetAttribute("cassette") == "1")
+                if (child->GetAttribute("cassette", wxEmptyString) == "1")
                     cassetteNumber = 1;
                 computerConfiguration.wavConfiguration[cassetteNumber].directory = dataDir_ + child->GetNodeContent();
                 if (computerConfiguration.wavConfiguration[cassetteNumber].directory.Right(1) != pathSeparator_)
@@ -10704,12 +9381,12 @@ void XmlParser::parseXml_HwCassette(wxXmlNode &node)
             break;
 
             case TAG_CHANNEL:
-                if (child->GetAttribute("type") == "audio")
+                if (child->GetAttribute("type", wxEmptyString) == "audio")
                 {
                     if (child->GetNodeContent() == "right")
                         computerConfiguration.hwTapeConfiguration.audioChannelLeft = false;
                 }
-                if (child->GetAttribute("type") == "data")
+                if (child->GetAttribute("type", wxEmptyString) == "data")
                 {
                     if (child->GetNodeContent() == "right")
                         computerConfiguration.hwTapeConfiguration.dataChannelLeft = false;
@@ -10849,6 +9526,35 @@ void XmlParser::parseXml_KeyFile(wxXmlNode &node)
     }
 }
 
+// Splash text on the wx 2.8 ANSI W2K build: wx 2.8's XML parser leaves UTF-8
+// content as raw bytes for a UTF-8 document, while Unicode builds store code
+// points. Handle both forms, plus XML already decoded to the ANSI code page.
+static void splashAsciiQuotes(wxString &text)
+{
+    static const struct
+    {
+        const char *utf8;
+        const char *ascii;
+    } quotes[] =
+    {
+        { "\xE2\x80\x98", "'" },   // left single quote
+        { "\xE2\x80\x99", "'" },   // right single quote
+        { "\xE2\x80\x9C", "\"" },  // left double quote
+        { "\xE2\x80\x9D", "\"" },  // right double quote
+    };
+
+    for (size_t i = 0; i < sizeof(quotes) / sizeof(quotes[0]); i++)
+    {
+        // Raw UTF-8 bytes as returned by wxXmlNode::GetNodeContent().
+        text.Replace(wxString::From8BitData(quotes[i].utf8), quotes[i].ascii);
+
+        // Text already converted from UTF-8 to the current (ANSI) code page.
+        wxString decoded = wxString::FromUTF8(quotes[i].utf8);
+        if (!decoded.empty())
+            text.Replace(decoded, quotes[i].ascii);
+    }
+}
+
 void XmlParser::parseXml_Splash(wxXmlNode &node)
 {
     computerConfiguration.useSplashScreen_ = true;
@@ -10878,7 +9584,6 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
     int tagTypeInt;
 
     wxXmlNode *child = node.GetChildren();
-    computerConfiguration.splashConfiguration.dialog = "DEFAULT";
     
     while (child)
     {
@@ -10891,13 +9596,16 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_DIALOG:
-                computerConfiguration.splashConfiguration.dialog = child->GetNodeContent();
+                // Deprecated: named splash dialogs were replaced by the text
+                // elements below. Kept in the tag list so old configurations
+                // load without an unknown tag warning; content is ignored.
             break;
                 
             case TAG_TEXT:
                 computerConfiguration.splashConfiguration.text = child->GetNodeContent();
                 computerConfiguration.splashConfiguration.text.Replace("\r", "\n");
                 computerConfiguration.splashConfiguration.text.Replace("&","&&");
+                splashAsciiQuotes(computerConfiguration.splashConfiguration.text);
             break;
                 
             case TAG_MAC:
@@ -10905,6 +9613,7 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
                 computerConfiguration.splashConfiguration.text = child->GetNodeContent();
                 computerConfiguration.splashConfiguration.text.Replace("\r", "\n");
                 computerConfiguration.splashConfiguration.text.Replace("&","&&");
+                splashAsciiQuotes(computerConfiguration.splashConfiguration.text);
 #endif
             break;
 
@@ -10913,6 +9622,7 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
                 computerConfiguration.splashConfiguration.text = child->GetNodeContent();
                 computerConfiguration.splashConfiguration.text.Replace("\r", "\n");
                 computerConfiguration.splashConfiguration.text.Replace("&","&&");
+                splashAsciiQuotes(computerConfiguration.splashConfiguration.text);
 #endif
             break;
 
@@ -10921,6 +9631,7 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
                 computerConfiguration.splashConfiguration.text = child->GetNodeContent();
                 computerConfiguration.splashConfiguration.text.Replace("\r", "\n");
                 computerConfiguration.splashConfiguration.text.Replace("&","&&");
+                splashAsciiQuotes(computerConfiguration.splashConfiguration.text);
 #endif
             break;
 
@@ -10936,6 +9647,11 @@ void XmlParser::parseXml_Splash(wxXmlNode &node)
         
         child = child->GetNext();
     }
+
+    // Legacy configurations with only a (now ignored) <dialog> element have no
+    // text; do not create an empty splash window for them.
+    if (computerConfiguration.splashConfiguration.text.empty())
+        computerConfiguration.useSplashScreen_ = false;
 }
 
 void XmlParser::parseXml_VideoDump(wxXmlNode &node)
@@ -11195,9 +9911,9 @@ void XmlParser::parseXml_Diag(wxXmlNode &node)
             break;
 
             case TAG_IN:
-                if (child->GetAttribute("type") == "1")
+                if (child->GetAttribute("type", wxEmptyString) == "1")
                     computerConfiguration.diagnosticBoardConfiguration.input1 = parseXml_IoPort(*child, COMX_DIAGNOSTIC_BOARD_IN1);
-                if (child->GetAttribute("type") == "2")
+                if (child->GetAttribute("type", wxEmptyString) == "2")
                     computerConfiguration.diagnosticBoardConfiguration.input2 = parseXml_IoPort(*child, COMX_DIAGNOSTIC_BOARD_IN2);
             break;
 
@@ -11235,6 +9951,8 @@ void XmlParser::parseXml_Debugger(wxXmlNode &node)
         "scrt",
         "sep",
         "assembler",
+        "read_value",
+        "pseudo",
         "comment",
         "undefined"
     };
@@ -11244,6 +9962,8 @@ void XmlParser::parseXml_Debugger(wxXmlNode &node)
         TAG_SCRT,
         TAG_SEP,
         TAG_ASSEMBLER,
+        TAG_READ_VALUE,
+        TAG_PSEUDO,
         TAG_COMMENT,
         TAG_UNDEFINED
     };
@@ -11263,7 +9983,7 @@ void XmlParser::parseXml_Debugger(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_SCRT:
-                computerConfiguration.debuggerConfiguration.mode = (child->GetAttribute("mode") == "on");
+                computerConfiguration.debuggerConfiguration.mode = (child->GetAttribute("mode", wxEmptyString) == "on");
                     parseXml_Scrt (*child);
             break;
 
@@ -11288,6 +10008,26 @@ void XmlParser::parseXml_Debugger(wxXmlNode &node)
                 	parseXml_Sep (*child, &sep);
                     computerConfiguration.sepConfiguration.push_back(sep);
                 }
+            break;
+
+            case TAG_READ_VALUE:
+            {
+                Byte val = (Byte)getHexDec(child->GetAttribute("value", wxEmptyString));
+                wxString addressList = child->GetNodeContent();
+                while (addressList != "")
+                {
+                    ReadValueOverride readValueOverride;
+                    readValueOverride.address = (Word)getNextHexDec(&addressList);
+                    readValueOverride.value = val;
+                    computerConfiguration.debuggerConfiguration.readValueOverride.push_back(readValueOverride);
+                }
+            }
+            break;
+
+            case TAG_PSEUDO:
+                computerConfiguration.debuggerConfiguration.pseudoVariant = child->GetNodeContent();
+                computerConfiguration.debuggerConfiguration.pseudoVariant.Trim(false);
+                computerConfiguration.debuggerConfiguration.pseudoVariant.Trim(true);
             break;
 
             case TAG_COMMENT:
@@ -11323,7 +10063,6 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
     };
     
     int tagTypeInt;
-
     wxXmlNode *child = node.GetChildren();
     while (child)
     {
@@ -11336,17 +10075,29 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_CALL:
+            {
+                ScrtAddressConfiguration addressInfo;
+                addressInfo.registerValue = computerConfiguration.debuggerConfiguration.callRegister;
                 if (child->HasAttribute("reg"))
-                    computerConfiguration.debuggerConfiguration.callRegister = (Byte)parseXml_Number(*child, "reg");
-                computerConfiguration.debuggerConfiguration.callAddress = (int)parseXml_Number(*child);
+                    addressInfo.registerValue = (Byte)parseXml_Number(*child, "reg");
+                addressInfo.address = (Word)parseXml_Number(*child);
+                addressInfo.initial = (child->GetAttribute("init", wxEmptyString) == "yes");
+                computerConfiguration.debuggerConfiguration.callAddresses.push_back(addressInfo);
                 p_Main->setJumpCorrection(0xd4, 2);
                 p_Main->setNumberOfBytes(0xd4, 3);
+            }
             break;
 
             case TAG_RETURN:
+            {
+                ScrtAddressConfiguration addressInfo;
+                addressInfo.registerValue = computerConfiguration.debuggerConfiguration.returnRegister;
                 if (child->HasAttribute("reg"))
-                    computerConfiguration.debuggerConfiguration.returnRegister = (Byte)parseXml_Number(*child, "reg");
-                computerConfiguration.debuggerConfiguration.returnAddress = (int)parseXml_Number(*child);
+                    addressInfo.registerValue = (Byte)parseXml_Number(*child, "reg");
+                addressInfo.address = (Word)parseXml_Number(*child);
+                addressInfo.initial = (child->GetAttribute("init", wxEmptyString) == "yes");
+                computerConfiguration.debuggerConfiguration.returnAddresses.push_back(addressInfo);
+            }
             break;
 
             case TAG_COMMENT:
@@ -11360,6 +10111,36 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
         }
         
         child = child->GetNext();
+    }
+
+    if (!computerConfiguration.debuggerConfiguration.callAddresses.empty())
+    {
+        std::vector<ScrtAddressConfiguration>::iterator activeAddress = computerConfiguration.debuggerConfiguration.callAddresses.begin();
+        for (std::vector<ScrtAddressConfiguration>::iterator addressInfo = computerConfiguration.debuggerConfiguration.callAddresses.begin(); addressInfo != computerConfiguration.debuggerConfiguration.callAddresses.end(); ++addressInfo)
+        {
+            if (addressInfo->initial)
+            {
+                activeAddress = addressInfo;
+                break;
+            }
+        }
+        computerConfiguration.debuggerConfiguration.callRegister = activeAddress->registerValue;
+        computerConfiguration.debuggerConfiguration.callAddress = activeAddress->address;
+    }
+
+    if (!computerConfiguration.debuggerConfiguration.returnAddresses.empty())
+    {
+        std::vector<ScrtAddressConfiguration>::iterator activeAddress = computerConfiguration.debuggerConfiguration.returnAddresses.begin();
+        for (std::vector<ScrtAddressConfiguration>::iterator addressInfo = computerConfiguration.debuggerConfiguration.returnAddresses.begin(); addressInfo != computerConfiguration.debuggerConfiguration.returnAddresses.end(); ++addressInfo)
+        {
+            if (addressInfo->initial)
+            {
+                activeAddress = addressInfo;
+                break;
+            }
+        }
+        computerConfiguration.debuggerConfiguration.returnRegister = activeAddress->registerValue;
+        computerConfiguration.debuggerConfiguration.returnAddress = activeAddress->address;
     }
 }
 
@@ -11741,9 +10522,9 @@ void XmlParser::parseXml_StudioSound(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_FREQ:
-                if (child->GetAttribute("type") == "start")
+                if (child->GetAttribute("type", wxEmptyString) == "start")
                     computerConfiguration.soundConfiguration.beepFrequency = (int)parseXml_Number(*child);
-                if (child->GetAttribute("type") == "end")
+                if (child->GetAttribute("type", wxEmptyString) == "end")
                     computerConfiguration.soundConfiguration.targetBeepFrequency = (int)parseXml_Number(*child);
             break;
 
@@ -11830,6 +10611,154 @@ void XmlParser::parseXml_OutBitSound(wxXmlNode &node)
     }
 }
 
+void XmlParser::parseXml_InputSound(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "port",
+        "pulse",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_PORT,
+        TAG_PULSE,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+
+    int tagTypeInt;
+
+    computerConfiguration.inputSoundConfiguration.port = -1;
+    computerConfiguration.inputSoundConfiguration.pulse = 8;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+
+        switch (tagTypeInt)
+        {
+            case TAG_PORT:
+                computerConfiguration.inputSoundConfiguration.port = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_PULSE:
+                computerConfiguration.inputSoundConfiguration.pulse = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unknown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+
+        child = child->GetNext();
+    }
+
+    computerConfiguration.inputSoundConfiguration.defined = (computerConfiguration.inputSoundConfiguration.port >= 0);
+}
+
+void XmlParser::parseXml_CoinSound(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "out",
+        "iogroup",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_OUT,
+        TAG_IOGROUP,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+    
+    int tagTypeInt;
+    wxString iogroup;
+    size_t ioGroupNumber = 0;
+
+    computerConfiguration.cdp1863Configuration.ioGroupVector.clear();
+    computerConfiguration.cdp1863Configuration.toneLatch = init_IoPort();
+    computerConfiguration.cdp1863Configuration.toneSwitch1 = init_IoPort();
+    computerConfiguration.cdp1863Configuration.toneSwitch2 = init_IoPort();
+    computerConfiguration.cdp1863Configuration.toneFactor = 32;
+    computerConfiguration.cdp1863Configuration.toneReversed = false;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+        
+        switch (tagTypeInt)
+        {
+            case TAG_OUT:
+                computerConfiguration.soundConfiguration.type = SOUND_1863_1864;
+
+                if (child->GetAttribute("type", wxEmptyString) == "switch")
+                {
+                    if (computerConfiguration.cdp1863Configuration.toneSwitch1.portNumber[0] != -1)
+                    {
+                        computerConfiguration.soundConfiguration.type = SOUND_1863_NOQ;
+                        computerConfiguration.cdp1863Configuration.toneSwitch2 = parseXml_IoPort(*child, COIN_TONE_SWITCH_OUT2);
+                    }
+                    else
+                    {
+                        computerConfiguration.soundConfiguration.type = SOUND_1863_NOQ;
+                        computerConfiguration.cdp1863Configuration.toneSwitch1 = parseXml_IoPort(*child, COIN_TONE_SWITCH_OUT1);
+                    }
+                }
+                else
+                    computerConfiguration.cdp1863Configuration.toneLatch = parseXml_IoPort(*child, COIN_TONE_LATCH_OUT);
+
+                if (child->HasAttribute("factor"))
+                    computerConfiguration.cdp1863Configuration.toneFactor = (int)parseXml_Number(*child, "factor");
+
+                if (child->GetAttribute("pol", wxEmptyString) == "rev")
+                    computerConfiguration.cdp1863Configuration.toneReversed = true;
+
+            break;
+
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    computerConfiguration.cdp1863Configuration.ioGroupVector.resize(ioGroupNumber+1);
+                    computerConfiguration.cdp1863Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
+                }
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+}
+
 void XmlParser::parseXml_Cdp1863Sound(wxXmlNode &node)
 {
     wxString tagList[]=
@@ -11856,6 +10785,8 @@ void XmlParser::parseXml_Cdp1863Sound(wxXmlNode &node)
     computerConfiguration.cdp1863Configuration.toneLatch = init_IoPort();
     computerConfiguration.cdp1863Configuration.toneSwitch1 = init_IoPort();
     computerConfiguration.cdp1863Configuration.toneSwitch2 = init_IoPort();
+    computerConfiguration.cdp1863Configuration.toneFactor = 32;
+    computerConfiguration.cdp1863Configuration.toneReversed = false;
 
     wxXmlNode *child = node.GetChildren();
     while (child)
@@ -11871,7 +10802,7 @@ void XmlParser::parseXml_Cdp1863Sound(wxXmlNode &node)
             case TAG_OUT:
                 computerConfiguration.soundConfiguration.type = SOUND_1863_1864;
 
-                if (child->GetAttribute("type") == "switch")
+                if (child->GetAttribute("type", wxEmptyString) == "switch")
                 {
                     if (computerConfiguration.cdp1863Configuration.toneSwitch1.portNumber[0] != -1)
                     {
@@ -11886,6 +10817,13 @@ void XmlParser::parseXml_Cdp1863Sound(wxXmlNode &node)
                 }
                 else
                     computerConfiguration.cdp1863Configuration.toneLatch = parseXml_IoPort(*child, CDP1863_TONE_LATCH_OUT);
+
+                if (child->HasAttribute("factor"))
+                    computerConfiguration.cdp1863Configuration.toneFactor = (int)parseXml_Number(*child, "factor");
+
+                if (child->GetAttribute("pol", wxEmptyString) == "rev")
+                    computerConfiguration.cdp1863Configuration.toneReversed = true;
+
             break;
 
             case TAG_IOGROUP:
@@ -11962,13 +10900,13 @@ void XmlParser::parseXml_AY_3_8912Sound(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "register")
+                if (child->GetAttribute("type", wxEmptyString) == "register")
                 {
                     if (child->HasAttribute("ay"))
                     {
-                        if (child->GetAttribute("ay") == "1")
+                        if (child->GetAttribute("ay", wxEmptyString) == "1")
                             computerConfiguration.ay_3_8912Configuration.registerAddressAy1 = parseXml_IoPort(*child, AY_3_8912_REGISTER_ADDRESS_1);
-                        if (child->GetAttribute("ay") == "2")
+                        if (child->GetAttribute("ay", wxEmptyString) == "2")
                             computerConfiguration.ay_3_8912Configuration.registerAddressAy2 = parseXml_IoPort(*child, AY_3_8912_REGISTER_ADDRESS_2);
                     }
                     else
@@ -11977,20 +10915,20 @@ void XmlParser::parseXml_AY_3_8912Sound(wxXmlNode &node)
             break;
 
             case TAG_IO:
-                if (child->GetAttribute("type") == "data")
+                if (child->GetAttribute("type", wxEmptyString) == "data")
                     computerConfiguration.ay_3_8912Configuration.dataAddress = parseXml_IoPort(*child, AY_3_8912_DATA);
             break;
           
             case TAG_CHANNEL:
-                if (child->GetAttribute("type") == "a")
+                if (child->GetAttribute("type", wxEmptyString) == "a")
                 {
                     getChannels("a", child->GetNodeContent(), &computerConfiguration.ay_3_8912Configuration.channel_a_1, &computerConfiguration.ay_3_8912Configuration.channel_a_2);
                 }
-                if (child->GetAttribute("type") == "b")
+                if (child->GetAttribute("type", wxEmptyString) == "b")
                 {
                     getChannels("b", child->GetNodeContent(), &computerConfiguration.ay_3_8912Configuration.channel_b_1, &computerConfiguration.ay_3_8912Configuration.channel_b_2);
                 }
-                if (child->GetAttribute("type") == "c")
+                if (child->GetAttribute("type", wxEmptyString) == "c")
                 {
                     getChannels("c", child->GetNodeContent(), &computerConfiguration.ay_3_8912Configuration.channel_c_1, &computerConfiguration.ay_3_8912Configuration.channel_c_2);
                 }
@@ -12041,7 +10979,7 @@ void XmlParser::getChannels(wxString channel, wxString side, int *one, int *two)
 
 void XmlParser::parseXml_Dip(wxXmlNode &node)
 {
-    computerConfiguration.dipConfiguration.defined = true;
+    DipConfiguration dip;
 
     wxString tagList[]=
     {
@@ -12065,10 +11003,10 @@ void XmlParser::parseXml_Dip(wxXmlNode &node)
     wxString iogroup;
     size_t ioGroupNumber = 0;
 
-    computerConfiguration.dipConfiguration.ioGroupVector.clear();
-    computerConfiguration.dipConfiguration.input = init_IoPort();
-    computerConfiguration.dipConfiguration.input.portNumber[0] = 2;
-    computerConfiguration.dipConfiguration.value = 0xf;
+    dip.ioGroupVector.clear();
+    dip.input = init_IoPort();
+    dip.input.portNumber[0] = 2;
+    dip.value = 0xf;
     
     wxXmlNode *child = node.GetChildren();
     while (child)
@@ -12082,19 +11020,19 @@ void XmlParser::parseXml_Dip(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_IN:
-                computerConfiguration.dipConfiguration.input = parseXml_IoPort(*child, DIP_IN);
+                dip.input = parseXml_IoPort(*child, DIP_IN);
             break;
 
             case TAG_VALUE:
-                computerConfiguration.dipConfiguration.value = (int)parseXml_Number(*child);
+                dip.value = (int)parseXml_Number(*child);
             break;
 
             case TAG_IOGROUP:
                 iogroup = child->GetNodeContent();
                 while (iogroup != "")
                 {
-                    computerConfiguration.dipConfiguration.ioGroupVector.resize(ioGroupNumber+1);
-                    computerConfiguration.dipConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
+                    dip.ioGroupVector.resize(ioGroupNumber+1);
+                    dip.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
             break;
 
@@ -12110,6 +11048,8 @@ void XmlParser::parseXml_Dip(wxXmlNode &node)
         
         child = child->GetNext();
     }
+    
+    computerConfiguration.dipConfiguration.push_back(dip);
 }
 
 void XmlParser::parseXml_IoGroup(wxXmlNode &node)
@@ -12155,7 +11095,7 @@ void XmlParser::parseXml_IoGroup(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_OUT:
-                if (child->GetAttribute("type") == "disable")
+                if (child->GetAttribute("type", wxEmptyString) == "disable")
                 {
                     computerConfiguration.ioGroupConfiguration.disable = parseXml_IoPort(*child, IO_PORT_DISABLE);
                     computerConfiguration.ioGroupConfiguration.disableBitMask = parseXml_Number(*child, "bitmask");
@@ -12374,14 +11314,14 @@ void XmlParser::parseXml_Memory(wxXmlNode &node)
         switch (tagTypeInt)
         {
             case TAG_ROM:
-                configNumber = getMemConfig(child->GetAttribute("type"));
-                setCartType(configNumber, child->GetAttribute("cart"));
+                configNumber = getMemConfig(child->GetAttribute("type", wxEmptyString));
+                setCartType(configNumber, child->GetAttribute("cart", wxEmptyString));
                 parseXml_RomRam (*child, (int)(ROM + 256*configNumber), configNumber);
                 setMemMask(configNumber, parseXml_Number(*child, "mask"));
             break;
 
             case TAG_DIAG:
-                computerConfiguration.diagnosticBoardConfiguration.active = child->GetAttribute("type") == "on";
+                computerConfiguration.diagnosticBoardConfiguration.active = child->GetAttribute("type", wxEmptyString) == "on";
                 computerConfiguration.memoryConfiguration.resize(memConfigNumber_+1);
                 parseXml_RomRam (*child, (int)(DIAGROM + 256*memConfigNumber_), memConfigNumber_);
                 computerConfiguration.memoryConfiguration[memConfigNumber_].useMemMask = false;
@@ -12389,8 +11329,8 @@ void XmlParser::parseXml_Memory(wxXmlNode &node)
             break;
 
             case TAG_RAM:
-                configNumber = getMemConfig(child->GetAttribute("type"));
-                setCartType(configNumber, child->GetAttribute("cart"));
+                configNumber = getMemConfig(child->GetAttribute("type", wxEmptyString));
+                setCartType(configNumber, child->GetAttribute("cart", wxEmptyString));
                 parseXml_RomRam (*child, (int)(RAM + 256*configNumber), configNumber);
                 setMemMask(configNumber, parseXml_Number(*child, "mask"));
             break;
@@ -12398,11 +11338,11 @@ void XmlParser::parseXml_Memory(wxXmlNode &node)
             case TAG_NVRAM:
                 computerConfiguration.nvRamConfiguration.disable = false;
                 computerConfiguration.nvRamConfiguration.defined = true;
-                if (child->GetAttribute("default") == "off")
+                if (child->GetAttribute("default", wxEmptyString) == "off")
                     computerConfiguration.nvRamConfiguration.disable = true;
                 
-                configNumber = getMemConfig(child->GetAttribute("type"));
-                setCartType(configNumber, child->GetAttribute("cart"));
+                configNumber = getMemConfig(child->GetAttribute("type", wxEmptyString));
+                setCartType(configNumber, child->GetAttribute("cart", wxEmptyString));
                 parseXml_RomRam (*child, (int)(NVRAM + 256*configNumber), configNumber);
                 setMemMask(configNumber, parseXml_Number(*child, "mask"));
             break;
@@ -12411,10 +11351,10 @@ void XmlParser::parseXml_Memory(wxXmlNode &node)
                 computerConfiguration.emsMemoryConfiguration.resize(emsConfigNumber+1);
                 computerConfiguration.emsMemoryConfiguration[emsConfigNumber].emsType = RAM;
 
-                if (child->GetAttribute("type") == "ROM")
+                if (child->GetAttribute("type", wxEmptyString) == "ROM")
                     computerConfiguration.emsMemoryConfiguration[emsConfigNumber].emsType = ROM;
                 
-                if (child->GetAttribute("type") == "multicart")
+                if (child->GetAttribute("type", wxEmptyString) == "multicart")
                 {
                     computerConfiguration.emsMemoryConfiguration[emsConfigNumber].emsType = ROM;
                     computerConfiguration.multicartEmsNumber_ = (int)emsConfigNumber;
@@ -12427,11 +11367,12 @@ void XmlParser::parseXml_Memory(wxXmlNode &node)
             case TAG_MAPPER:
                 computerConfiguration.memoryConfiguration.resize(memConfigNumber_+1);
                 computerConfiguration.memoryMapperConfiguration.defined = true;
+                computerConfiguration.memoryMapperConfiguration.nvram = (child->GetAttribute("type", wxEmptyString) == "nvram");
                 
                 memMask = parseXml_Number(*child, "mask");
-                if (memMask != 0)
+                if (memMask == 0)
                     memMask = 0xffff;
-                memMask  |= 0xff;
+                memMask |= 0xff;
 
                 computerConfiguration.memoryMapperConfiguration.maskBits = 16;
                 computerConfiguration.memoryMapperConfiguration.mask = 0xFFFF;
@@ -12576,7 +11517,7 @@ void XmlParser::parseXml_RomRam(wxXmlNode &node, int type, size_t configNumber)
     computerConfiguration.memoryConfiguration[configNumber].start = 0;
     computerConfiguration.memoryConfiguration[configNumber].end = 0;
     computerConfiguration.memoryConfiguration[configNumber].memMask = 0;
-    if (configNumber != 0 && configNumber != 1)
+    if (configNumber != 0 && configNumber != 1) // this doesn't work for xml configuration where no dropdown or directory is specified....??
         computerConfiguration.memoryConfiguration[configNumber].dirname = computerConfiguration.mainDir_ ;
     computerConfiguration.memoryConfiguration[configNumber].filename = "";
     computerConfiguration.memoryConfiguration[configNumber].filename2 = "";
@@ -12584,6 +11525,8 @@ void XmlParser::parseXml_RomRam(wxXmlNode &node, int type, size_t configNumber)
     computerConfiguration.memoryConfiguration[configNumber].loadOffSet.addressStart = 0;
     computerConfiguration.memoryConfiguration[configNumber].loadOffSet.offSet = 0;
     computerConfiguration.memoryConfiguration[configNumber].mcr = false;
+    computerConfiguration.memoryConfiguration[configNumber].verifyFileExist = false;
+    computerConfiguration.memoryConfiguration[configNumber].checkFwList = false;
 
     if ((type & 0xff) == NVRAM)
         computerConfiguration.memoryConfiguration[configNumber].dumpFilename = "ramdump.bin";
@@ -12623,8 +11566,9 @@ void XmlParser::parseXml_RomRam(wxXmlNode &node, int type, size_t configNumber)
                     computerConfiguration.memoryConfiguration[configNumber].filename2 = child->GetNodeContent();
                 else
                     computerConfiguration.memoryConfiguration[configNumber].filename = child->GetNodeContent();
-                
-                computerConfiguration.memoryConfiguration[configNumber].verifyFileExist = (child->GetAttribute("verify") == "true");
+
+                computerConfiguration.memoryConfiguration[configNumber].verifyFileExist = (child->GetAttribute("verify", wxEmptyString) == "true");
+                computerConfiguration.memoryConfiguration[configNumber].checkFwList = (child->GetAttribute("payphone_fw", wxEmptyString) == "true");
             break;
 
             case TAG_DUMP:
@@ -12648,19 +11592,19 @@ void XmlParser::parseXml_RomRam(wxXmlNode &node, int type, size_t configNumber)
                 
                 pulldownString = "";
                 if (child->HasAttribute("mask"))
-                    pulldownString = child->GetAttribute("mask");
+                    pulldownString = child->GetAttribute("mask", wxEmptyString);
                 computerConfiguration.memoryConfiguration[configNumber].pulldownMask.Add(pulldownString);
 
                 pulldownString = "";
                 if (child->HasAttribute("exclude"))
-                    pulldownString = child->GetAttribute("exclude");
+                    pulldownString = child->GetAttribute("exclude", wxEmptyString);
                 if (child->HasAttribute("exclude1"))
-                    pulldownString = child->GetAttribute("exclude1");
+                    pulldownString = child->GetAttribute("exclude1", wxEmptyString);
                 computerConfiguration.memoryConfiguration[configNumber].pulldownExclude.Add(pulldownString);
 
                 pulldownString = "";
                 if (child->HasAttribute("exclude2"))
-                    pulldownString = child->GetAttribute("exclude2");
+                    pulldownString = child->GetAttribute("exclude2", wxEmptyString);
                 computerConfiguration.memoryConfiguration[configNumber].pulldownExclude2.Add(pulldownString);
             break;
 
@@ -12759,6 +11703,8 @@ void XmlParser::parseXml_Ems(wxXmlNode &node, int type, size_t configNumber)
     computerConfiguration.emsMemoryConfiguration[configNumber].dirname = computerConfiguration.mainDir_ ;
     computerConfiguration.emsMemoryConfiguration[configNumber].type = type;
     computerConfiguration.emsMemoryConfiguration[configNumber].output = init_IoPort();
+    computerConfiguration.emsMemoryConfiguration[configNumber].addressMask = 0xffff;
+    computerConfiguration.emsMemoryConfiguration[configNumber].granularity = 0;
 
     size_t rangeNumber = 0;
     Word mask;
@@ -12783,6 +11729,13 @@ void XmlParser::parseXml_Ems(wxXmlNode &node, int type, size_t configNumber)
                 else
                     computerConfiguration.emsMemoryConfiguration[configNumber].range[rangeNumber].end = (Word) end & 0xffff;
                 computerConfiguration.emsMemoryConfiguration[configNumber].range[rangeNumber].start = (Word) start & 0xffff;
+
+                if (child->HasAttribute("addressmask"))
+                    computerConfiguration.emsMemoryConfiguration[configNumber].addressMask = (Word)parseXml_Number(*child, "addressmask");
+
+                if (child->HasAttribute("granularity"))
+                    computerConfiguration.emsMemoryConfiguration[configNumber].granularity = (int)parseXml_Number(*child, "granularity");
+
                 rangeNumber++;
             break;
 
@@ -12964,7 +11917,7 @@ void XmlParser::parseXml_Slot(wxXmlNode &node, int maxSlots)
 
             case TAG_SLOTSHIFT:
                 computerConfiguration.slotConfiguration.slotOutputShift = (int)parseXml_Number(*child);
-                computerConfiguration.slotConfiguration.slotOutputNumber = (child->GetAttribute("type") == "number");
+                computerConfiguration.slotConfiguration.slotOutputNumber = (child->GetAttribute("type", wxEmptyString) == "number");
                 if (computerConfiguration.slotConfiguration.slotOutputNumber)
                 {
                     if (maxSlots > 255)
@@ -12993,7 +11946,7 @@ void XmlParser::parseXml_Slot(wxXmlNode &node, int maxSlots)
 
             case TAG_BANKSHIFT:
                 computerConfiguration.slotConfiguration.bankOutputShift = (int)parseXml_Number(*child);
-                computerConfiguration.slotConfiguration.bankOutputNumber = (child->GetAttribute("type") == "number");
+                computerConfiguration.slotConfiguration.bankOutputNumber = (child->GetAttribute("type", wxEmptyString) == "number");
                 computerConfiguration.slotConfiguration.bankOutputMask = (int)parseXml_Number(*child, "mask");
             break;
 
@@ -13327,12 +12280,12 @@ void XmlParser::parseXml_Mcr(wxXmlNode &node, int maxMaps)
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "mcr")
+                if (child->GetAttribute("type", wxEmptyString) == "mcr")
                     computerConfiguration.mcrConfiguration.output = parseXml_IoPort(*child);
             break;
 
             case TAG_IN:
-                if (child->GetAttribute("type") == "bbat")
+                if (child->GetAttribute("type", wxEmptyString) == "bbat")
                     computerConfiguration.mcrConfiguration.bbat = parseXml_IoPort(*child);
             break;
 
@@ -13545,6 +12498,7 @@ void XmlParser::parseXml_portExt(wxXmlNode &node, int type, size_t configNumber)
         "start",
         "end",
         "iogroup",
+        "dump",
         "comment",
         "undefined"
     };
@@ -13556,6 +12510,7 @@ void XmlParser::parseXml_portExt(wxXmlNode &node, int type, size_t configNumber)
         TAG_START,
         TAG_END,
         TAG_IOGROUP,
+        TAG_DUMP,
         TAG_COMMENT,
         TAG_UNDEFINED
     };
@@ -13568,6 +12523,7 @@ void XmlParser::parseXml_portExt(wxXmlNode &node, int type, size_t configNumber)
     computerConfiguration.memoryConfiguration[configNumber].end = 0;
     computerConfiguration.memoryConfiguration[configNumber].type = type;
     computerConfiguration.memoryMapperConfiguration.ioGroupVector.clear();
+    computerConfiguration.memoryMapperConfiguration.addressOutputs.clear();
     computerConfiguration.memoryMapperConfiguration.selectOutput = init_IoPort();
     computerConfiguration.memoryMapperConfiguration.writeOutput = init_IoPort();
     computerConfiguration.memoryMapperConfiguration.input = init_IoPort();
@@ -13596,9 +12552,19 @@ void XmlParser::parseXml_portExt(wxXmlNode &node, int type, size_t configNumber)
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "select")
+                if (child->HasAttribute("slot"))
+                {
+                    AddressOutput addrOut;
+                    addrOut.address = (Word)parseXml_Number(*child) & 0xFFFF;
+                    addrOut.slot = (Byte)parseXml_Number(*child, "slot");
+                    addrOut.mask = 0xFF;
+                    if (child->HasAttribute("mask"))
+                        addrOut.mask = (Byte)parseXml_Number(*child, "mask");
+                    computerConfiguration.memoryMapperConfiguration.addressOutputs.push_back(addrOut);
+                }
+                else if (child->GetAttribute("type", wxEmptyString) == "select")
                     computerConfiguration.memoryMapperConfiguration.selectOutput = parseXml_IoPort(*child, PORT_EXTENDER_SELECT_OUT);
-                if (child->GetAttribute("type") == "write")
+                else if (child->GetAttribute("type", wxEmptyString) == "write")
                     computerConfiguration.memoryMapperConfiguration.writeOutput = parseXml_IoPort(*child, PORT_EXTENDER_WRITE_OUT);
             break;
 
@@ -13609,6 +12575,10 @@ void XmlParser::parseXml_portExt(wxXmlNode &node, int type, size_t configNumber)
                     computerConfiguration.memoryMapperConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.memoryMapperConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
+            break;
+
+            case TAG_DUMP:
+                computerConfiguration.memoryMapperConfiguration.dumpFilename = child->GetNodeContent();
             break;
 
             case TAG_COMMENT:
@@ -13914,9 +12884,9 @@ void XmlParser::parseXml_RtcDS12887(wxXmlNode &node)
             break;
 
             case TAG_OUT:
-                if (child->GetAttribute("type") == "select")
+                if (child->GetAttribute("type", wxEmptyString) == "select")
                     computerConfiguration.rtcDs12887Configuration.outputSelectPort = parseXml_IoPort(*child, RTC_SELECT_PORT_OUT);
-                if (child->GetAttribute("type") == "write")
+                if (child->GetAttribute("type", wxEmptyString) == "write")
                     computerConfiguration.rtcDs12887Configuration.outputWritePort = parseXml_IoPort(*child, RTC_WRITE_PORT_OUT);
             break;
 
@@ -13934,6 +12904,70 @@ void XmlParser::parseXml_RtcDS12887(wxXmlNode &node)
     }
 }
 
+
+void XmlParser::parseXml_RtcMM58174(wxXmlNode &node)
+{
+    wxString tagList[]=
+    {
+        "iogroup",
+        "base",
+        "comment",
+        "undefined"
+    };
+
+    enum
+    {
+        TAG_IOGROUP,
+        TAG_BASE,
+        TAG_COMMENT,
+        TAG_UNDEFINED
+    };
+    
+    int tagTypeInt;
+    wxString iogroup;
+    size_t ioGroupNumber = 0;
+
+    computerConfiguration.rtcMm58174Configuration.ioGroupVector.clear();
+    computerConfiguration.rtcMm58174Configuration.defined = true;
+    computerConfiguration.rtcMm58174Configuration.base = 0;
+
+    wxXmlNode *child = node.GetChildren();
+    while (child)
+    {
+        wxString childName = child->GetName();
+
+        tagTypeInt = 0;
+        while (tagTypeInt != TAG_UNDEFINED && tagList[tagTypeInt] != childName)
+            tagTypeInt++;
+
+        switch (tagTypeInt)
+        {
+            case TAG_IOGROUP:
+                iogroup = child->GetNodeContent();
+                while (iogroup != "")
+                {
+                    computerConfiguration.rtcMm58174Configuration.ioGroupVector.resize(ioGroupNumber+1);
+                    computerConfiguration.rtcMm58174Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
+                }
+            break;
+
+            case TAG_BASE:
+                computerConfiguration.rtcMm58174Configuration.base = (int)parseXml_Number(*child);
+            break;
+
+            case TAG_COMMENT:
+            break;
+
+            default:
+                warningText_ += "Unkown tag: ";
+                warningText_ += childName;
+                warningText_ += "\n";
+            break;
+        }
+        
+        child = child->GetNext();
+    }
+}
 
 void XmlParser::parseXml_UsbSuperBoard(wxXmlNode &node)
 {
@@ -13989,9 +13023,9 @@ void XmlParser::parseXml_UsbSuperBoard(wxXmlNode &node)
             break;
 
             case TAG_IN:
-                if (child->GetAttribute("type") == "ef")
+                if (child->GetAttribute("type", wxEmptyString) == "ef")
                     computerConfiguration.superBoardConfiguration.input6 = parseXml_IoPort(*child, SUPERBOARD_RESET_EF_IN);
-                if (child->GetAttribute("type") == "usb")
+                if (child->GetAttribute("type", wxEmptyString) == "usb")
                     computerConfiguration.superBoardConfiguration.input5 = parseXml_IoPort(*child, SUPERBOARD_UART_IN);
             break;
 
@@ -14078,423 +13112,4 @@ void XmlParser::parseXml_nvRamMp(wxXmlNode &node)
         
         child = child->GetNext();
     }
-}
-
-IoPort XmlParser::parseXml_IoPort(wxXmlNode &node, int ioDefinition, Byte defaultMask)
-{
-    IoPort ioPort;
-    
-    wxString ports = node.GetNodeContent();
-    long portNumber;
-    ioPort.portNumber.clear();
-    ioPort.addressMode = false;
-
-    while (ports != "")
-    {
-        portNumber = getNextHexDec(&ports);
-        ioPort.portNumber.push_back((int)portNumber);
-    }
-    if (ioPort.portNumber.size() == 0)
-    {
-        ioPort.portNumber.resize(1);
-        ioPort.portNumber[0] = -1;
-    }
-
-    ioPort.qValue = -1;
-    if (node.GetAttribute("q") == "1")
-        ioPort.qValue = 1;
-    if (node.GetAttribute("q") == "0")
-        ioPort.qValue = 0;
-
-    ioPort.mask = defaultMask;
-    if (node.HasAttribute("mask"))
-        ioPort.mask = (Byte)parseXml_Number(node, "mask");
-
-    if (ioPort.portNumber[0] > 7 || node.GetAttribute("type") == "address")
-        ioPort.addressMode = true;
-    else
-    {
-        ioPort.ioDefinition = 0;
-        if (ioDefinition != 0)
-        {
-            computerConfiguration.ioMask[ioDefinition] = ioPort.mask;
-            ioPort.ioDefinition = ioDefinition;
-        }
-    }
-
-    ioPort.addressMask = 0xffff;
-    if (node.HasAttribute("addressmask"))
-        ioPort.addressMask = (Word)parseXml_Number(node, "addressmask");
-
-    return ioPort;
-}
-
-IoPort XmlParser::init_IoPort()
-{
-    IoPort ioPort;
-
-    ioPort.portNumber.clear();
-    ioPort.portNumber.resize(1);
-    ioPort.portNumber[0] = -1;
-    ioPort.qValue = -1;
-    ioPort.mask = 0xff;
-    ioPort.addressMask = 0xffff;
-    ioPort.addressMode = false;
-    ioPort.ioDefinition = 0;
-
-    return ioPort;
-}
-
-EfFlag XmlParser::parseXml_EfFlag(wxXmlNode &node, int ioDefinition)
-{
-    EfFlag efFlag;
-    
-    efFlag.ioDefinition = 0;
-    efFlag.excludeIoGroup = false;
-
-    efFlag.flagNumber = (int)parseXml_Number(node);
-    efFlag.qValue = -1;
-    if (node.GetAttribute("q") == "1")
-        efFlag.qValue = 1;
-    if (node.GetAttribute("q") == "0")
-        efFlag.qValue = 0;
-    
-    if (ioDefinition != 0)
-        efFlag.ioDefinition = ioDefinition;
-
-    if (node.GetAttribute("pol") == "rev")
-        efFlag.reverse = 1;
-    else
-        efFlag.reverse = 0;
-
-    if (node.GetAttribute("iogroup") == "no")
-        efFlag.excludeIoGroup = true;
-
-    return efFlag;
-}
-
-EfFlag XmlParser::init_EfFlag()
-{
-    EfFlag efFlag;
-
-    efFlag.flagNumber = -1;
-    efFlag.qValue = -1;
-    efFlag.reverse = 0;
-    efFlag.ioDefinition = 0;
-    efFlag.excludeIoGroup = false;
-
-    return efFlag;
-}
-
-long XmlParser::parseXml_Number(wxXmlNode &node)
-{
-    return getHexDec(node.GetNodeContent());
-}
-
-void XmlParser::parseXml_Mc6857BitSetup(wxXmlNode &node,  int bitNumber, wxString childName)
-{
-    wxString bitList[]=
-    {
-        "",
-        "b0",
-        "b1",
-        "b2",
-        "b3",
-        "b4",
-        "b5",
-        "b6",
-        "b7",
-        "0",
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-        "7",
-        "dd6",
-        "dd7",
-        "dd8",
-        "dd9",
-        "dd10",
-        "dd11",
-        "comment",
-        "undefined"
-    };
-    
-    enum
-    {
-        BIT_NONE,
-        BIT_B0,
-        BIT_B1,
-        BIT_B2,
-        BIT_B3,
-        BIT_B4,
-        BIT_B5,
-        BIT_B6,
-        BIT_B7,
-        BIT_0,
-        BIT_1,
-        BIT_2,
-        BIT_3,
-        BIT_4,
-        BIT_5,
-        BIT_6,
-        BIT_7,
-        BIT_DD6,
-        BIT_DD7,
-        BIT_DD8,
-        BIT_DD9,
-        BIT_DD10,
-        BIT_DD11,
-        TAG_COMMENT,
-        BIT_UNDEFINED
-    };
-
-    int bitTypeInt = 0;
-
-    wxString bitType = node.GetNodeContent();
-    
-    while (bitTypeInt != BIT_UNDEFINED && bitList[bitTypeInt] != bitType)
-        bitTypeInt++;
-    
-    switch (bitTypeInt)
-    {
-        case BIT_NONE:
-        break;
-
-        case BIT_0:
-        case BIT_B0:
-        case BIT_DD8:
-            computerConfiguration.mc6847Configuration.b0 =  bitNumber;
-        break;
-
-        case BIT_1:
-        case BIT_B1:
-        case BIT_DD9:
-            computerConfiguration.mc6847Configuration.b1 =  bitNumber;
-        break;
-
-        case BIT_2:
-        case BIT_B2:
-        case BIT_DD10:
-            computerConfiguration.mc6847Configuration.b2 =  bitNumber;
-        break;
-
-        case BIT_3:
-        case BIT_B3:
-        case BIT_DD11:
-            computerConfiguration.mc6847Configuration.b3 =  bitNumber;
-        break;
-
-        case BIT_4:
-        case BIT_B4:
-            computerConfiguration.mc6847Configuration.b4 =  bitNumber;
-        break;
-
-        case BIT_5:
-        case BIT_B5:
-            computerConfiguration.mc6847Configuration.b5 =  bitNumber;
-        break;
-
-        case BIT_6:
-        case BIT_B6:
-            computerConfiguration.mc6847Configuration.b6 =  bitNumber;
-        break;
-
-        case BIT_7:
-        case BIT_B7:
-            computerConfiguration.mc6847Configuration.b7 =  bitNumber;
-        break;
-
-        case BIT_DD6:
-            computerConfiguration.mc6847Configuration.dd6 =  bitNumber;
-        break;
-
-        case BIT_DD7:
-            computerConfiguration.mc6847Configuration.dd7 =  bitNumber;
-        break;
-            
-        case TAG_COMMENT:
-        break;
-
-        default:
-            warningText_ += "Unkown mc6847 bit number";
-            warningText_ += childName;
-            warningText_ += "\n";
-        break;
-    }
-
-}
-
-long XmlParser::parseXml_Number(wxXmlNode &node, wxString attribute)
-{
-    return getHexDec(node.GetAttribute(attribute));
-}
-
-bool XmlParser::parseXml_Range(wxXmlNode &node, long *start, long *end)
-{
-    wxString numberString1, numberString2;
-
-    numberString1 = node.GetNodeContent();
-    int dash = numberString1.Find("-");
-    int x = numberString1.Find("x");
-
-    if (dash == wxNOT_FOUND && x == wxNOT_FOUND)
-    {
-        *start = parseXml_Number(node);
-        return false;
-    }
-    
-    if (dash == wxNOT_FOUND)
-    {
-        *start = parseXml_Number(node);
-        *end = *start;
-        return true;
-    }
-    numberString2 = numberString1.Right(numberString1.Len()-(dash+1));
-    numberString1 = numberString1.Left(dash);
-    
-    *start = getHexDec(numberString1);
-    *end = getHexDec(numberString2);
-
-    return true;
-}
-
-long XmlParser::getHexDec(wxString numberString)
-{
-    int base;
-    long number;
-
-    if (numberString.Left(2) == "0x")
-    {
-        base = 16;
-        numberString = numberString.Right(numberString.Len()-2);
-    }
-    else
-        base = 10;
-    
-    if (!numberString.ToLong(&number, base))
-        number = 0;
-
-    return number;
-}
-
-long XmlParser::getNextHexDec(wxString *numberString)
-{
-    int base;
-    long number;
-    wxString nextNumberString;
-
-    nextNumberString = *numberString;
-    nextNumberString.Trim(false);
-    numberString->Trim(false);
-    
-    if (nextNumberString.Left(2) == "0x")
-    {
-        base = 16;
-        nextNumberString = nextNumberString.Right(nextNumberString.Len()-2);
-        *numberString = nextNumberString;
-    }
-    else
-        base = 10;
-    
-    int comma = nextNumberString.Find(",");
-    if (comma == wxNOT_FOUND)
-		comma = nextNumberString.Find("-");
-    if (comma == wxNOT_FOUND)
-    {
-        int cr = nextNumberString.Find("\n");
-        if (cr == wxNOT_FOUND)
-            *numberString = "";
-        else
-        {
-            nextNumberString = nextNumberString.Left(cr);
-            nextNumberString.Trim();
-            *numberString = numberString->Right(numberString->Len()-(cr+1));
-        }
-    }
-    else
-    {
-        nextNumberString = nextNumberString.Left(comma);
-        nextNumberString.Trim();
-        *numberString = numberString->Right(numberString->Len()-(comma+1));
-    }
-    
-    if (!nextNumberString.ToLong(&number, base))
-        number = 0;
-
-    return number;
-}
-
-bool XmlParser::parseXml_Size(wxXmlNode &node, long *width, long *height)
-{
-    wxString numberString1, numberString2;
-    numberString1 = node.GetNodeContent();
-
-    int x = numberString1.Find("x");
-    if (x == wxNOT_FOUND)
-        return false;
-
-    numberString2 = numberString1.Right(numberString1.Len()-(x+1));
-    numberString1 = numberString1.Left(x);
-
-    *width = getHexDec(numberString1);
-    *height = getHexDec(numberString2);
-
-    return true;
-}
-
-wxString XmlParser::getDoubleString(wxString doubleString, wxString tag, double max, wxString maxStr)
-{
-    double floatValue;
-
-    if (!toDouble(doubleString, (double*)&floatValue))
-    {
-        warningText_ += tag;
-        warningText_ += " incorrect number format\n";
-        return "1.0";
-    }
-    if (floatValue == 0)
-    {
-        warningText_ += tag;
-        warningText_ += " should not be 0\n";
-        return "1.0";
-    }
-    if (floatValue >= max && max != -1)
-    {
-        warningText_ += tag;
-        warningText_ += " should be < ";
-        warningText_ += maxStr;
-        warningText_ += "\n";
-        return "1.0";
-    }
-    return doubleString;
-}
-
-double XmlParser::getDouble(wxString doubleString, wxString tag, double max, wxString maxStr, bool allowZero)
-{
-    double floatValue;
-
-    if (!toDouble(doubleString, (double*)&floatValue))
-    {
-        warningText_ += tag;
-        warningText_ += " incorrect number format\n";
-        return 1;
-    }
-    if (floatValue == 0 && !allowZero)
-    {
-        warningText_ += tag;
-        warningText_ += " should not be 0\n";
-        return 1;
-    }
-    if (floatValue >= max && max != -1)
-    {
-        warningText_ += tag;
-        warningText_ += " should be < ";
-        warningText_ += maxStr;
-        warningText_ += "\n";
-        return 1;
-    }
-    return floatValue;
 }

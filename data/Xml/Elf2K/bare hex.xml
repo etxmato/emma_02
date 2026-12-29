@@ -14,6 +14,10 @@
         <dirname>Elf2K</dirname>
     </system>
 
+    <sound type="q">
+        <sw />
+    </sound>
+
     <frontpanel init="on">
         <out>4</out>
         <in>4</in>

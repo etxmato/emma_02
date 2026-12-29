@@ -39,6 +39,15 @@ using namespace std;
 #define DMA_VISICOM 3
 #define DMA_COLOR 4*/
 
+class Interrupt
+{
+public:
+    bool requested;
+    bool mask;
+    int picNumber;
+    int requestedCounter;
+};
+
 class Cdp1802 : public IoDevice, public Memory, public Sound
 {
 public:
@@ -56,6 +65,12 @@ public:
     int getClear() {return clear_;};
     void setWait(int value);
     int getWait() {return wait_;};
+    void setIdle(bool value);
+    void holdIdle();
+    void setSys00Rpt(bool value);
+    bool getSys00Rpt() {return sys00Rpt_;};
+    void setSys00Cm(bool value);
+    bool getSys00Cm() {return sys00Cm_;};
     void cpuCycleStep();
     void singleStateStep();
     void cpuCycleFetch();
@@ -74,6 +89,7 @@ public:
 
     bool interrupt();
     void requestInterrupt(int type, bool state, int picNumber);
+    void maskInterrupt(int type, bool state);
     void pixieInterrupt();
     void setEf(int flag, int value);
 
@@ -100,28 +116,30 @@ public:
     bool readFile(wxString fileName, int memoryType, Word address, long end, bool showFilename, bool showAddressPopup, Word specifiedStartAddress);
 
     Word getScratchpadRegister(int number) {return scratchpadRegister_[number];};
-    void setScratchpadRegister(int number, Word scratchpadRegister) {scratchpadRegister_[number] = scratchpadRegister;};
-    Word getAndIncRegister0() {return scratchpadRegister_[0]++;};
+    void setScratchpadRegister(int number, Word scratchpadRegister, bool noTrace = false);
+    Word getAndIncRegister0();
     Byte getAccumulator() {return accumulator_;};
-    void setAccumulator(Byte accumulator) {accumulator_ = accumulator;};
+    void setAccumulator(Byte value, bool noTrace = false);
     Byte getDataFlag() {return dataFlag_;};
-    void setDataFlag(Byte dataFlag) {dataFlag_ = dataFlag;};
+    void setDataFlag(Byte value, bool noTrace = false);
     Byte getRegisterT() {return registerT_;};
-    void setRegisterT(Byte registerT) {registerT_ = registerT;};
+    void setRegisterT(Byte value, bool noTrace = false);
     Byte getRegisterB() {return registerB_;};
-    void setRegisterB(Byte registerB) {registerB_ = registerB;};
+    void setRegisterB(Byte value, bool noTrace = false);
+    Byte getRegisterN() {return registerN_;};
+    void setRegisterN(Byte value, bool noTrace = false);
     Byte getCounterJamValue() {return ch_;};
-    void setCounterJamValue(Byte ch) {ch_ = ch;};
+    void setCounterJamValue(Byte value, bool noTrace = false);
     Byte getCounterTimer() {return counter_;};
-    void setCounterTimer(Byte counter) {counter_ = counter;};
+    void setCounterTimer(Byte value, bool noTrace = false);
     Byte getFlipFlopQ() { return flipFlopQ_; };
-    void setFlipFlopQ(Byte flipFlopQ) { flipFlopQ_ = flipFlopQ; };
+    void setFlipFlopQ(Byte value, bool noTrace = false);
     Byte isReadyToReceiveData(int ef) { return readyToReceiveData[ef]; };
     void setNotReadyToReceiveData(int ef) { readyToReceiveData[ef] = false; };
     Byte getProgramCounter() {return programCounter_;};
-    void setProgramCounter(Byte programCounter) {programCounter_ = programCounter;};
+    void setProgramCounter(Byte value, bool noTrace = false);
     Byte getDataPointer() {return dataPointer_;};
-    void setDataPointer(Byte dataPointer) {dataPointer_ = dataPointer;};
+    void setDataPointer(Byte value, bool noTrace = false);
     Byte getInterruptEnable() {return interruptEnable_;};
     void setInterruptEnable(Byte interruptEnable) {interruptEnable_ = interruptEnable;};
     Byte getCounterInterruptEnable() {return cie_;};
@@ -131,8 +149,10 @@ public:
     uint64_t getCpuCycles() {return cpuCycles_;};
     uint64_t getInstructionCounter() {return instructionCounter_;};
     long getSteps(){return steps_;};
+    void setScrtLearnOn(bool on) {scrtLearnOn_ = on;};
     void setSteps(long steps);
     void setTraceStatus(bool trace) {trace_ = trace;};
+    void setTraceBackStatus(bool traceBack) {traceBack_ = traceBack;};
     void setDmaTraceStatus(bool traceDma) {traceDma_ = traceDma;};
     void setIntTraceStatus(bool traceInt) {traceInt_ = traceInt;};
     void setChip8IntTraceStatus(bool traceChip8Int) {traceChip8Int_ = traceChip8Int;};
@@ -140,12 +160,10 @@ public:
     void setOutValue(int number, Byte outValue) {outValues_[number] = outValue;};
     Byte getInValue(int number) {return inValues_[number];};
     void setInValue(int number, Byte inValue) {inValues_[number] = inValue;};
-    void setDebugMode (bool debugModeNew, bool debugChip8ModeNew, bool trace, bool traceDma, bool traceInt, bool traceChip8Int);
+    void setDebugMode (bool debugModeNew, bool debugChip8ModeNew, bool trace, bool traceBack, bool traceDma, bool traceInt, bool traceChip8Int);
     void debugTrace (wxString text);
     Byte getCpuMode() {return cpuMode_;};
     void useColour(int colourMask) {colourMask_ = colourMask;};
-    Byte get1805Counter() {return counter_;};
-    Byte get1805Ch() {return ch_;};
     Byte is1805CtrRunning() {return ctrRunning_;};
     bool getSkipTraceMode() {return skipTrace_ || skipTraceHb_;};
     
@@ -169,7 +187,6 @@ public:
     void clearProfiler();
     
     void setCpuMode(int mode);
-//    bool getInterruptRequestState(int type){return interruptRequested[type];};
 
 protected:
     Byte cycle0_;
@@ -188,15 +205,19 @@ protected:
 
     // 1802 CPU Registers
     Word scratchpadRegister_[16];
+    volatile bool scrtLearnOn_;     // SCRT checkbox state, cached for the SEP path (set from the GUI thread)
     Byte programCounter_;
     Byte scrtProgramCounter_;
 
     Byte idle_;
     int cpuType_;
     bool singleStateStep_;
+    bool sys00Rpt_;              // System 00 RPT switch: hold/repeat the execute machine cycle
+    bool sys00Cm_;               // System 00 CM switch: clear memory during the RPT walk
 
     Byte bus_;
     Byte instructionCode_;
+    Word instructionAddress_;
     wxString traceBuffer_;
     wxString lastTraceBuffer_;
     bool stopHiddenTrace_;
@@ -220,9 +241,8 @@ protected:
     Word setLatch_;
     Word romMask_;
     
-    bool interruptRequested[INTERRUPT_TYPE_MAX];
-    int picInterruptNumber[INTERRUPT_TYPE_MAX];
-    int interruptRequestedCounter[INTERRUPT_TYPE_MAX];
+    Interrupt interruptStatus[INTERRUPT_TYPE_MAX];
+    
     bool pseudoLoaded_;
     
     bool resetPressed_;
@@ -239,10 +259,12 @@ private:
     Byte dataPointer_;
     Byte registerB_;
     Byte registerT_;
+    Byte registerN_;            // N nibble (low nibble of the fetched instruction code)
     Byte efFlags_;
     Byte accumulator_;
 
     bool trace_;
+    bool traceBack_;
     bool skipTrace_;
     bool skipTraceHb_;
     bool traceDma_;

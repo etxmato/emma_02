@@ -43,6 +43,51 @@
 #define UPD_WRITE 2
 #define UPD_FORMAT_WRITE 3
 
+// Enable to trace the uPD765 HD (directory simulation) path. Used to locate
+// the Windows "DIR hangs" report and the MS2000 MicroDos "wrong software
+// loaded" symptoms: every HD read/write, the directory-cluster build, the SDW
+// descriptor build and any out-of-range guard fire are logged. Output goes to
+// <home>/upd765_hd_trace.log rather than the message window (the per-cluster
+// traffic is far too heavy for it). Comment out to silence.
+//#define UPD765_HD_DEBUG
+
+#ifdef UPD765_HD_DEBUG
+// Single-writer HD trace (emulation thread only). APPENDS to
+// <home>/upd765_hd_trace.log, one line per event, flushed immediately so a
+// crash still leaves the log. Appended (never truncated) so every run is
+// preserved, each prefixed with a timestamped session header.
+// upd765HdTraceClose() closes the file; it is called on every uPD765
+// (re)configure (see configureUpd765) so the file is left closed and a later
+// run cannot wipe it.
+static wxFFile upd765HdTraceFile;
+static bool upd765HdTraceOpened = false;
+
+static void upd765HdTrace(const wxString &line)
+{
+    if (!upd765HdTraceOpened)
+    {
+        upd765HdTraceOpened = true;
+        wxFileName logFile(wxFileName::GetHomeDir(), "upd765_hd_trace.log");
+        upd765HdTraceFile.Open(logFile.GetFullPath(), "a");
+        if (upd765HdTraceFile.IsOpened())
+            upd765HdTraceFile.Write(wxString::Format("\n=== upd765 HD trace session %s ===\n",
+                wxDateTime::Now().FormatISOCombined(' ').c_str()));
+    }
+    if (upd765HdTraceFile.IsOpened())
+    {
+        upd765HdTraceFile.Write(line + "\n");
+        upd765HdTraceFile.Flush();
+    }
+}
+
+static void upd765HdTraceClose()
+{
+    if (upd765HdTraceFile.IsOpened())
+        upd765HdTraceFile.Close();
+    upd765HdTraceOpened = false;
+}
+#endif
+
 #define HD_UPD_NONE 0                // Direct PC HD access commands
 #define HD_UPD_WRITE 1
 #define HD_UPD_DEL 2
@@ -116,6 +161,9 @@ Upd765::Upd765()
 */
 void Upd765::configureUpd765(Upd765Configuration upd765Configuration)
 {
+#ifdef UPD765_HD_DEBUG
+    upd765HdTraceClose();     // close/flush the previous run's trace before a new session
+#endif
     upd765Configuration_ = upd765Configuration;
     
     for (int i=0; i<4; i++)
@@ -153,6 +201,8 @@ void Upd765::configureUpd765(Upd765Configuration upd765Configuration)
             clusterInfo_[drive][cluster].filenameDefined = false;
             clusterInfo_[drive][cluster].readCluster = true;
             clusterInfo_[drive][cluster].sdwClusterDefined = false;
+            clusterInfo_[drive][cluster].sdwCluster = false;
+            clusterInfo_[drive][cluster].startCluster = 0;
         }
     }
 
@@ -197,7 +247,7 @@ void Upd765::doRead()
             // Folloing 3 commented lines are for debug purpose showing current data in debug message window
             // wxString textMessage;
             // textMessage.Printf("READ, Cluster %02X, drive %i, image %04X-%04X, size %i", offset, drive_, offset*512, offset * 512+dmaCounter_, dmaCounter_);
-            // p_Main->eventShowTextMessage(textMessage);
+            // p_Main->guiShowTextMessage(textMessage);
             if (!diskCreated_[drive_] || diskName_[drive_] == "")
             {
                 statusRegister0_ = SR_ABNORMAL_TERMINATION | SR_HEAD_ADDRESS | drive_;
@@ -230,7 +280,31 @@ void Upd765::doRead()
             // Folloing 3 commented lines are for debug purpose showing current data in debug message window
             // wxString textMessage;
             // textMessage.Printf("READ, Cluster %i, drive %i", offset, drive_);
-            // p_Main->eventShowTextMessage(textMessage);
+            // p_Main->guiShowTextMessage(textMessage);
+
+            // Cluster number comes from the guest command packet. diskBuffer_
+            // is only MAX_CLUSTER clusters deep, so reject out-of-range
+            // accesses instead of reading/writing past the buffer.
+            if (offset < 0 || offset >= MAX_CLUSTER)
+            {
+#ifdef UPD765_HD_DEBUG
+                upd765HdTrace(wxString::Format("UPD765 HD GUARD: doRead offset=%d OUT OF RANGE (MAX_CLUSTER=%d) rejected -> ABNORMAL_TERMINATION drv=%d dma=%d", offset, MAX_CLUSTER, drive_, dmaCounter_));
+#endif
+                updActivity_ = UPD_NONE;
+                statusRegister0_ = SR_ABNORMAL_TERMINATION | SR_HEAD_ADDRESS | drive_;
+                commandReturnCounter_ = 1;
+                commandReturnValue_ = 0;
+                masterStatus_ = MS_FDC_BUSY | MS_DATA_IO | MS_REQUEST_FOR_MASTER;
+                return;
+            }
+
+#ifdef UPD765_HD_DEBUG
+            {
+                wxString dbgMsg;
+                dbgMsg.Printf("UPD765 HD READ: off=%d drv=%d dma=%d", offset, drive_, dmaCounter_);
+                upd765HdTrace(dbgMsg);
+            }
+#endif
 
             if (offset == 0)
             {
@@ -272,7 +346,17 @@ void Upd765::doRead()
 
             if (offset >= 1 && offset <= 8)
             {
+#ifdef UPD765_HD_DEBUG
+                {
+                    wxString dbgMsg;
+                    dbgMsg.Printf("UPD765 HD READ: build dir cluster %d ...", offset);
+                    upd765HdTrace(dbgMsg);
+                }
+#endif
                 buildDirectoryClusters(offset);
+#ifdef UPD765_HD_DEBUG
+                upd765HdTrace("UPD765 HD READ: build dir done");
+#endif
                 for (int pos = offset * 512; pos < (offset * 512) + dmaCounter_; pos++)
                     p_Computer->writeMem(p_Computer->getAndIncRegister0(), diskBuffer_[drive_][pos], false);
             }
@@ -285,7 +369,27 @@ void Upd765::doRead()
 
             if (offset >= FIRST_CLUSTER)
             {
-                if (!clusterInfo_[drive_][offset].readCluster)
+#ifdef UPD765_HD_DEBUG
+                {
+                    wxString dbgMsg;
+                    dbgMsg.Printf("UPD765 HD: cluster off=%d read=%d sdw=%d sdwDef=%d start=%d fname='%s'",
+                        offset, clusterInfo_[drive_][offset].readCluster, clusterInfo_[drive_][offset].sdwCluster,
+                        clusterInfo_[drive_][offset].sdwClusterDefined, clusterInfo_[drive_][offset].startCluster,
+                        clusterInfo_[drive_][offset].fileName.c_str());
+                    upd765HdTrace(dbgMsg);
+                }
+#endif
+                // A directory-listed handle (sdwCluster && !filenameDefined)
+                // must (re)build its SDW from the host file, even if its
+                // readCluster flag is stale; otherwise MicroDos parses raw
+                // buffer bytes as if they were the descriptor. Every other
+                // cluster keeps the original short-cut: readCluster==false
+                // serves the raw buffer, which is exactly what a guest that
+                // has just written its own SDW (filenameDefined==true) needs
+                // when it reads the handle back.
+                bool directoryHandle = clusterInfo_[drive_][offset].sdwCluster &&
+                                       !clusterInfo_[drive_][offset].filenameDefined;
+                if (!clusterInfo_[drive_][offset].readCluster && !directoryHandle)
                 {
                     for (int pos = offset * 512; pos < (offset * 512) + dmaCounter_; pos++)
                         p_Computer->writeMem(p_Computer->getAndIncRegister0(), diskBuffer_[drive_][pos], false);
@@ -365,10 +469,12 @@ void Upd765::doRead()
                         int clusterPointer = 0, subNumberOfClusters = numberOfClusters, subClusterStart = offset, sdwCorrection = 1, subNextClusterNumber, subLastClusterNumber;
                         
                         subNextClusterNumber = 0;
-                        while (subNextClusterNumber < (subClusterStart + 1))
+                        int spaceSearchCount = 0;
+                        while (subNextClusterNumber < (subClusterStart + 1) && spaceSearchCount < MAX_CLUSTER)
                         {
                             subNextClusterNumber = getFreeCatCluster();
                             setCatMask(subNextClusterNumber);
+                            spaceSearchCount++;
                         }
                         
                         while (subNumberOfClusters > 0)
@@ -410,7 +516,12 @@ void Upd765::doRead()
                         
                         wxFileName FullPath = wxFileName(clusterInfo_[drive_][offset].fileName);
                         wxString name = FullPath.GetFullName();
-                        wxString path = FullPath.GetPath(true);
+                        // Use GetPathWithSep(), NOT GetPath(true): the bool
+                        // overload maps to GetPath(wxPATH_GET_SEPARATOR) and
+                        // drops wxPATH_GET_VOLUME, so on Windows the drive
+                        // letter was omitted and the ".name" sidecar lookup
+                        // failed (DIR hung).
+                        wxString path = FullPath.GetPathWithSep();
                         
                         if (wxFile::Exists(path + "." + name))
                         {
@@ -419,6 +530,19 @@ void Upd765::doRead()
                             infoFile.Read(&diskBuffer_[drive_][offset * 512 + 0x1F4], 12);
                             infoFile.Close();
                         }
+#ifdef UPD765_HD_DEBUG
+                        {
+                            wxString dbgMsg;
+                            dbgMsg.Printf("UPD765 HD: SDW off=%d n=%d hdr=%02X %02X %02X %02X %02X size=%02X %02X %02X %02X fname='%s'",
+                                offset, numberOfClusters,
+                                diskBuffer_[drive_][offset*512], diskBuffer_[drive_][offset*512+1], diskBuffer_[drive_][offset*512+2],
+                                diskBuffer_[drive_][offset*512+3], diskBuffer_[drive_][offset*512+4],
+                                diskBuffer_[drive_][offset*512+0x1F4], diskBuffer_[drive_][offset*512+0x1F5],
+                                diskBuffer_[drive_][offset*512+0x1F6], diskBuffer_[drive_][offset*512+0x1F7],
+                                name.c_str());
+                            upd765HdTrace(dbgMsg);
+                        }
+#endif
                     }
                     for (int pos = offset * 512; pos < (offset * 512) + dmaCounter_; pos++)
                         p_Computer->writeMem(p_Computer->getAndIncRegister0(), diskBuffer_[drive_][pos], false);
@@ -459,6 +583,13 @@ void Upd765::doRead()
                 }
                 diskFile.Close();
             }
+#ifdef UPD765_HD_DEBUG
+            {
+                wxString dbgMsg;
+                dbgMsg.Printf("UPD765 HD READ: off=%d complete", offset);
+                upd765HdTrace(dbgMsg);
+            }
+#endif
             updActivity_ = UPD_NONE;
             statusRegister0_ = drive_;
             commandReturnCounter_ = 7;
@@ -482,7 +613,7 @@ void Upd765::doWrite()
         // Folloing 3 commented lines are for debug purpose showing current data in debug message window
         // wxString textMessage;
         // textMessage.Printf("WRITE, Cluster %02X, drive %i", offset_, drive_);
-        // p_Main->eventShowTextMessage(textMessage);
+        // p_Main->guiShowTextMessage(textMessage);
         if (!diskCreated_[drive_] || diskName_[drive_] == "")
         {
             statusRegister0_ = SR_ABNORMAL_TERMINATION | SR_HEAD_ADDRESS | drive_;
@@ -514,7 +645,32 @@ void Upd765::doWrite()
         // Folloing 3 commented lines are for debug purpose showing current data in debug message window
         // wxString textMessage;
         // textMessage.Printf("WRITE, Cluster %i, drive %i", offset_, drive_);
-        // p_Main->eventShowTextMessage(textMessage);
+        // p_Main->guiShowTextMessage(textMessage);
+
+        // Cluster number comes from the guest command packet. diskBuffer_ is
+        // only MAX_CLUSTER clusters deep, so reject out-of-range accesses
+        // instead of reading/writing past the buffer.
+        if (offset_ < 0 || offset_ >= MAX_CLUSTER)
+        {
+#ifdef UPD765_HD_DEBUG
+            upd765HdTrace(wxString::Format("UPD765 HD GUARD: doWrite offset_=%d OUT OF RANGE (MAX_CLUSTER=%d) rejected -> ABNORMAL_TERMINATION drv=%d dma=%d", offset_, MAX_CLUSTER, drive_, dmaCounter_));
+#endif
+            updActivity_ = UPD_NONE;
+            statusRegister0_ = SR_ABNORMAL_TERMINATION | SR_HEAD_ADDRESS | drive_;
+            commandReturnCounter_ = 1;
+            commandReturnValue_ = 0;
+            masterStatus_ = MS_FDC_BUSY | MS_DATA_IO | MS_REQUEST_FOR_MASTER;
+            return;
+        }
+
+#ifdef UPD765_HD_DEBUG
+        {
+            wxString dbgMsg;
+            dbgMsg.Printf("UPD765 HD WRITE: off=%d drv=%d dma=%d", offset_, drive_, dmaCounter_);
+            upd765HdTrace(dbgMsg);
+        }
+#endif
+
         if (offset_ >= 1 && offset_ <= 8)
         {
             bool clusterEmpty=true;
@@ -558,10 +714,12 @@ void Upd765::doWrite()
                 cluster = diskBuffer_[drive_][offset_ * 512 + clusterPointer] * 256 + diskBuffer_[drive_][offset_ * 512 + clusterPointer + 1] + 1;
                 clusterPointer += 2;
 
-                while ((numberOfClusters & 0x80) == 0)
+                while ((numberOfClusters & 0x80) == 0 && clusterPointer < 0x200)
                 {
                     for (int clusterCount = cluster; clusterCount < (cluster + numberOfClusters); clusterCount++)
                     {
+                        if (clusterCount < 0 || clusterCount >= (MAX_CLUSTER + BUFFER_CLUSTER))
+                            continue;
                         clusterInfo_[drive_][clusterCount].sdwCluster = false;
                         clusterInfo_[drive_][clusterCount].filenameDefined = clusterInfo_[drive_][offset_].filenameDefined;
                         clusterInfo_[drive_][clusterCount].startCluster = offset_;
@@ -574,7 +732,14 @@ void Upd765::doWrite()
 
                 // Folloing 2 commented lines are for debug purpose showing current data in debug message window
                 // textMessage.Printf("WRITE SDW, number of clusters %i, start cluster %i", diskBuffer_[drive_][offset_ * 512], diskBuffer_[drive_][offset_ * 512 + 1] * 256 + diskBuffer_[drive_][offset_ * 512 + 2]);
-                // p_Main->eventShowTextMessage(textMessage);
+                // p_Main->guiShowTextMessage(textMessage);
+
+#ifdef UPD765_HD_DEBUG
+                upd765HdTrace(wxString::Format("UPD765 HD WRITE SDW: off_=%d count=%d start=%d file='%s'",
+                    offset_, diskBuffer_[drive_][offset_ * 512],
+                    diskBuffer_[drive_][offset_ * 512 + 1] * 256 + diskBuffer_[drive_][offset_ * 512 + 2] + 1,
+                    clusterInfo_[drive_][offset_].fileName.c_str()));
+#endif
 
                 bool writeInfoFile = false;
                 for (int i = 0x1f5; i < 0x200; i++)
@@ -590,7 +755,7 @@ void Upd765::doWrite()
                 {
                     wxFileName FullPath = wxFileName(clusterInfo_[drive_][offset_].fileName);
                     wxString name = FullPath.GetFullName();
-                    wxString path = FullPath.GetPath(true);
+                    wxString path = FullPath.GetPathWithSep();
                     
                     if (wxFile::Exists(path + "." + name))
                     {
@@ -622,12 +787,18 @@ void Upd765::doWrite()
                 
                 wxFile createDiskFile;
                 createDiskFile.Create(clusterInfo_[drive_][offset_].fileName);
+#ifdef UPD765_HD_DEBUG
+                upd765HdTrace(wxString::Format("UPD765 HD WRITE FILE: '%s' startCluster=%d firstCluster=%d",
+                    clusterInfo_[drive_][offset_].fileName.c_str(), offset_,
+                    diskBuffer_[drive_][offset_ * 512 + 1] * 256 + diskBuffer_[drive_][offset_ * 512 + 2] + 1));
+#endif
                 
                 numberOfClusters = diskBuffer_[drive_][offset_ * 512 + clusterPointer++];
                 cluster = diskBuffer_[drive_][offset_ * 512 + clusterPointer] * 256 + diskBuffer_[drive_][offset_ * 512 + clusterPointer+1] + 1;
                 clusterPointer += 2;
 
-                while ((numberOfClusters & 0x80) == 0)
+                while ((numberOfClusters & 0x80) == 0 && clusterPointer < 0x200 &&
+                       cluster >= 0 && cluster < MAX_CLUSTER)
                 {
                     createDiskFile.Write(&diskBuffer_[drive_][cluster * 512], numberOfClusters * 512);
                     
@@ -732,6 +903,14 @@ void Upd765::startHdCommand(int commandPos)
 {
     wxString fileName, ext;
 
+#ifdef UPD765_HD_DEBUG
+    {
+        wxString dbgMsg;
+        dbgMsg.Printf("UPD765 HD: startHdCommand hdCommand=%d commandPos=%d drv=%d", hdCommand_, commandPos, drive_);
+        upd765HdTrace(dbgMsg);
+    }
+#endif
+
     switch (hdCommand_)
     {
         case HD_UPD_WRITE:
@@ -776,6 +955,20 @@ void Upd765::startHdCommand(int commandPos)
     {
         case HD_UPD_WRITE:
             swdClusterNumber = dirBuffer_[commandPos + 1] * 256 + dirBuffer_[commandPos + 2];
+            // Cluster number comes straight from the guest command packet;
+            // reject anything outside the generated buffers (clusterInfo_ has
+            // MAX_CLUSTER+BUFFER_CLUSTER entries, diskBuffer_ only MAX_CLUSTER).
+            if (swdClusterNumber < 0 || swdClusterNumber >= MAX_CLUSTER)
+            {
+#ifdef UPD765_HD_DEBUG
+                upd765HdTrace(wxString::Format("UPD765 HD GUARD: startHdCommand SDW cluster=%d OUT OF RANGE (MAX_CLUSTER=%d) for file '%s' -> dropped", swdClusterNumber, MAX_CLUSTER, writeFileName_.c_str()));
+#endif
+                hdCommand_ = HD_UPD_NONE;
+                return;
+            }
+#ifdef UPD765_HD_DEBUG
+            upd765HdTrace(wxString::Format("UPD765 HD WRITE DIR: file='%s' swdCluster=%d", writeFileName_.c_str(), swdClusterNumber));
+#endif
             clusterInfo_[drive_][swdClusterNumber].sdwCluster = true;
             clusterInfo_[drive_][swdClusterNumber].fileName = diskDir_[drive_] + writeFileName_;
             clusterInfo_[drive_][swdClusterNumber].filenameDefined = true;
@@ -787,10 +980,12 @@ void Upd765::startHdCommand(int commandPos)
             cluster = diskBuffer_[drive_][swdClusterNumber * 512 + clusterPointer] * 256 + diskBuffer_[drive_][swdClusterNumber * 512 + clusterPointer + 1] + 1;
             clusterPointer += 2;
 
-            while ((numberOfClusters & 0x80) == 0 && cluster < MAX_CLUSTER)
+            while ((numberOfClusters & 0x80) == 0 && cluster < MAX_CLUSTER && clusterPointer < 0x200)
             {
                 for (int clusterCount = cluster; clusterCount < (cluster + numberOfClusters); clusterCount++)
                 {
+                    if (clusterCount < 0 || clusterCount >= (MAX_CLUSTER + BUFFER_CLUSTER))
+                        continue;
                     clusterInfo_[drive_][clusterCount].sdwCluster = false;
                     clusterInfo_[drive_][clusterCount].filenameDefined = clusterInfo_[drive_][swdClusterNumber].filenameDefined;
                     clusterInfo_[drive_][clusterCount].startCluster = swdClusterNumber;
@@ -860,6 +1055,10 @@ void Upd765::startHdCommand(int commandPos)
             hdCommand_ = HD_UPD_NONE;
         break;
     }
+
+#ifdef UPD765_HD_DEBUG
+    upd765HdTrace("UPD765 HD: startHdCommand done");
+#endif
 }
 
 void Upd765::setCatMask(int cluster)
@@ -900,12 +1099,19 @@ int Upd765::getCatMask(int cluster)
 
 int Upd765::getFreeCatCluster()
 {
+    // Scan the cluster allocation bitmap for the first free cluster. The
+    // bitmap sits at diskBuffer_[0x1200] and covers clusters 7..MAX_CLUSTER;
+    // cap the scan there so a full or corrupt bitmap cannot run off the end
+    // of the buffer and loop forever (seen as a DIR hang).
     int cluster = 7, catPos = 0x1200;
-    while (diskBuffer_[drive_][catPos] == 0xff)
+    int catPosEnd = 0x1200 + (MAX_CLUSTER - 7 + 7) / 8 + 1;
+    while (catPos < catPosEnd && diskBuffer_[drive_][catPos] == 0xff)
     {
         cluster += 8;
         catPos++;
     }
+    if (catPos >= catPosEnd)
+        return (MAX_CLUSTER - 1);
     int value = diskBuffer_[drive_][catPos];
     while ((value & 0x80) == 0x80)
     {
@@ -919,9 +1125,15 @@ int Upd765::getFreeCatCluster()
 
 int Upd765::get20FreeCatCluster()
 {
+    // Scan the cluster allocation bitmap for a free bit with 2 clear bytes
+    // behind it (20 free clusters). The bitmap sits at diskBuffer_[0x1200]
+    // and covers clusters 7 up to MAX_CLUSTER; cap the scan at that region so
+    // a full or corrupt bitmap cannot run off the end of the buffer and loop
+    // forever (seen as a DIR hang).
     int cluster = 7, catPos = 0x1200;
+    int catPosEnd = 0x1200 + (MAX_CLUSTER - 7 + 7) / 8 + 2;
     bool emptySpaceFound = false;
-    while (!emptySpaceFound)
+    while (!emptySpaceFound && catPos < catPosEnd)
     {
         if (diskBuffer_[drive_][catPos] != 0xff && diskBuffer_[drive_][catPos+1] == 0 && diskBuffer_[drive_][catPos+2] == 0)
             emptySpaceFound = true;
@@ -931,6 +1143,8 @@ int Upd765::get20FreeCatCluster()
             catPos++;
         }
     }
+    if (!emptySpaceFound)
+        return (MAX_CLUSTER - 1);
     int value = diskBuffer_[drive_][catPos];
     while ((value & 0x80) == 0x80)
     {
@@ -954,15 +1168,26 @@ void Upd765::doCommand()
     drive_ = commandPacket_[1] & 3;                 // extract drive #
     resetHdData_ = true;
 
+#ifdef UPD765_HD_DEBUG
+    if (p_Main->getDirectoryMode(FDCTYPE_UPD765, drive_) &&
+        (commandPacket_[0] == RDCMD || commandPacket_[0] == WTCMD || commandPacket_[0] == FORMATCMD))
+    {
+        wxString dbgMsg;
+        dbgMsg.Printf("UPD765 HD: cmd=%02X drv=%d cyl=%d rec=%d dma=%d",
+                      commandPacket_[0], drive_, commandPacket_[2], commandPacket_[4], dmaCounter_);
+        upd765HdTrace(dbgMsg);
+    }
+#endif
+
     switch(commandPacket_[0])
     {
         case SPCMD:                  // specify
-            //p_Main->eventShowTextMessage("specify ");
+            //p_Main->guiShowTextMessage("specify ");
             // Nothing to do
         break;
             
         case RCCMD:                  // recalibrate            
-            //p_Main->eventShowTextMessage("recalibrate ");
+            //p_Main->guiShowTextMessage("recalibrate ");
             if (!diskCreated_[drive_] && !p_Main->getDirectoryMode(FDCTYPE_UPD765, drive_))
             {
                 if (diskName_[drive_] == "")
@@ -1003,7 +1228,7 @@ void Upd765::doCommand()
         break;
             
         case SKCMD:                  // seek
-            //p_Main->eventShowTextMessage("seek ");
+            //p_Main->guiShowTextMessage("seek ");
             // store some values in case this is followed by sense interrupt
             if(diskCreated_[drive_])
             {
@@ -1028,12 +1253,12 @@ void Upd765::doCommand()
         break;
             
         case RDCMD:                  // read
-            //p_Main->eventShowTextMessage("read ");
+            //p_Main->guiShowTextMessage("read ");
             doRead();
         break;
             
         case WTCMD:                  // write
-            //p_Main->eventShowTextMessage("write ");
+            //p_Main->guiShowTextMessage("write ");
             doWrite();
         break;
             
@@ -1044,7 +1269,7 @@ void Upd765::doCommand()
         case SISCMD:                 // sense interrupt status
             if (lastCommand_ != commandPacket_[0])
             {
-                //p_Main->eventShowTextMessage("sense ");
+                //p_Main->guiShowTextMessage("sense ");
                 interrupt_ = 0;
                 masterStatus_ = MS_FDC_BUSY | MS_DATA_IO | MS_REQUEST_FOR_MASTER;
                 commandReturnCounter_ = 2;
@@ -1052,7 +1277,7 @@ void Upd765::doCommand()
             }
             else
             {
-                //p_Main->eventShowTextMessage("invalid/second sense ");
+                //p_Main->guiShowTextMessage("invalid/second sense ");
                 statusRegister0_ = SR_INVALID_COMMAND;
                 commandReturnCounter_ = 1;
                 commandReturnValue_ = 0;
@@ -1061,7 +1286,7 @@ void Upd765::doCommand()
         break;
             
         default:                 // Invalid command
-            //p_Main->eventShowTextMessage("invalid ");
+            //p_Main->guiShowTextMessage("invalid ");
             statusRegister0_ = SR_INVALID_COMMAND;
             commandReturnCounter_ = 1;
             commandReturnValue_ = 0;
@@ -1340,16 +1565,32 @@ void Upd765::buildDirectoryClusters(int clusterRequest)
     // Folloing 3 commented lines are for debug purpose showing current data in debug message window
     // wxString textMessage;
     // textMessage.Printf("DIR, Cluster %i, drive %i", firstCluster, drive_);
-    // p_Main->eventShowTextMessage(textMessage);
+    // p_Main->guiShowTextMessage(textMessage);
+
+#ifdef UPD765_HD_DEBUG
+    {
+        wxString dbgMsg;
+        dbgMsg.Printf("UPD765 HD: buildDirectoryClusters req=%d firstCluster=%d drv=%d", clusterRequest, firstCluster, drive_);
+        upd765HdTrace(dbgMsg);
+    }
+#endif
 
     wxDir dir (diskDir_[drive_]);
-    bool cont = dir.GetFirst(&filename);
-    
+    bool cont = dir.IsOpened() && dir.GetFirst(&filename);
+
+#ifdef UPD765_HD_DEBUG
+    if (!cont)
+        upd765HdTrace("UPD765 HD: buildDirectoryClusters - dir not opened or empty");
+#endif
+
+    int filesProcessed = 0;
+
     for (int i=0x200; i<0x1200; i++)
         diskBuffer_[drive_][i] = 0;
     
     while (cont)
     {
+        filesProcessed++;
         wxFileName FullPath = wxFileName(diskDir_[drive_] + filename, wxPATH_NATIVE);
         wxString ext = FullPath.GetExt();
         wxString name = FullPath.GetName();
@@ -1365,7 +1606,7 @@ void Upd765::buildDirectoryClusters(int clusterRequest)
         ext = ext.Left(3);
 
         wxString filenameAdapted = name + ext;
-        int directoryCluster = hash(filenameAdapted);
+        int directoryCluster = hash(filenameAdapted.mb_str());
         
         int bufferPointer = (directoryCluster + 1) * 512;
         int clusterPointer = 0;
@@ -1392,11 +1633,39 @@ void Upd765::buildDirectoryClusters(int clusterRequest)
                 diskBuffer_[drive_][bufferPointer++] = filenameAdapted[i];
             
             bufferPointer ++;
-            clusterInfo_[drive_][firstCluster].fileName = diskDir_[drive_] + filename;
-            clusterInfo_[drive_][firstCluster].sdwCluster = true;
+            // (Re)assign this handle. Reset the per-cluster state when the
+            // handle is new or previously belonged to a different file, so a
+            // stale sdwClusterDefined/startCluster/filenameDefined cannot make
+            // doRead() serve raw buffer bytes (or a previous file's descriptor)
+            // instead of (re)building the SDW. If the same file keeps the
+            // handle, leave the state alone so the SDW is not re-allocated
+            // (which would drift its data clusters upward) on every directory
+            // read.
+            wxString handleFileName = diskDir_[drive_] + filename;
+            if (clusterInfo_[drive_][firstCluster].fileName != handleFileName ||
+                !clusterInfo_[drive_][firstCluster].sdwCluster)
+            {
+                clusterInfo_[drive_][firstCluster].fileName = handleFileName;
+                clusterInfo_[drive_][firstCluster].sdwCluster = true;
+                clusterInfo_[drive_][firstCluster].sdwClusterDefined = false;
+                clusterInfo_[drive_][firstCluster].startCluster = 0;
+                // Clear any stale 'created by the guest' marker: this handle
+                // now describes a directory-listed file, so doRead() must
+                // (re)build its SDW from the host file. readCluster is left
+                // untouched (it has never been set here, in any version).
+                clusterInfo_[drive_][firstCluster].filenameDefined = false;
+            }
             
             diskBuffer_[drive_][bufferPointer++] = (firstCluster & 0xff00) >> 8;
             diskBuffer_[drive_][bufferPointer++] = firstCluster & 0xff;
+#ifdef UPD765_HD_DEBUG
+            if (directoryCluster == clusterRequest)
+            {
+                wxString dbgMsg;
+                dbgMsg.Printf("UPD765 HD: entry '%s' -> clus %d", filenameAdapted.c_str(), firstCluster);
+                upd765HdTrace(dbgMsg);
+            }
+#endif
             if (directoryCluster == clusterRequest)
                 firstCluster++;
  
@@ -1426,6 +1695,14 @@ void Upd765::buildDirectoryClusters(int clusterRequest)
  
         cont = dir.GetNext(&filename);
     }
+
+#ifdef UPD765_HD_DEBUG
+    {
+        wxString dbgMsg;
+        dbgMsg.Printf("UPD765 HD: buildDirectoryClusters req=%d done, files=%d", clusterRequest, filesProcessed);
+        upd765HdTrace(dbgMsg);
+    }
+#endif
 }
 
 void Upd765::initializeCat(int drive)

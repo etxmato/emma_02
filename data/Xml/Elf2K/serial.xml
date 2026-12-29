@@ -16,7 +16,7 @@
     </system>
 
     <splash>
-        <dialog>Elf2K_VT</dialog>
+        <text>To start the Elf2K for the first time:&#xD;- Wait for the hexadecimal display to show 16&#xD;- Press 'return' to set default baud rate&#xD;- Baud rate will be stored in non-volatile RAM</text>
     </splash>
 
     <iogroup>
@@ -29,6 +29,10 @@
 
     <hexmodem>
     </hexmodem>
+
+    <sound type="q">
+        <sw />
+    </sound>
 
     <locations>
         <!-- key input -->
@@ -155,10 +159,10 @@
         <font>vt100.bin</font>
         <out>7</out>
         <ef>3</ef>
-        <q></q>
+        <q pol="rev"></q>
         <baud type="receive">4800</baud>
         <baud type="transmit">4800</baud>
-        <border>0x0</border>
+        <border>5x5</border>
         <color type="fore">0, 255, 0</color>
         <color type="back">0, 0x40, 0</color>
         <color type="high">0, 0xff, 0</color>

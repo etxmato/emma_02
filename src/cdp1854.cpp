@@ -18,10 +18,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -185,7 +181,10 @@ void Cdp1854Instance::writeControlRegister(Byte value)
 Byte Cdp1854Instance::readStatusRegister()
 {
     clearInterrupt();
-    return statusRegister_.to_ulong();
+    Byte status = statusRegister_.to_ulong();
+    if (cdp1854Configuration_.busyPolarity)
+        status ^= 0x80;         // present THRE inverted as a BUSY flag (1 = transmitting)
+    return status;
 }
 
 void Cdp1854Instance::writeTransmitterHoldingRegister(Byte value)
@@ -195,7 +194,7 @@ void Cdp1854Instance::writeTransmitterHoldingRegister(Byte value)
     statusRegister_[TRANSMITTER_SHIFT_REGISTER] = REGISTER_FULL;
 }
 
-Byte Cdp1854Instance::readReceiverHoldingRegister_()
+Byte Cdp1854Instance::readReceiverHoldingRegister()
 {
     framingError(0);
     dataAvailableUart(0);

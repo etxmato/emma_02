@@ -1,17 +1,18 @@
 #ifndef VIDEO_H
 #define VIDEO_H
 
+#include "wx/thread.h"
 #include "splash.h"
 #include "definition.h"
 
-class CharacterList
-{
-public:
-    wxCoord x;
-    wxCoord y;
-    CharacterList *nextCharacter;
-    int doubleWidth;
-};
+// True when the video window must be painted from the paint handler
+// (onPaint -> reBlit(dc)) instead of the emulation thread blitting a
+// wxClientDC. Always true on macOS (AppKit requires main-thread drawing) and,
+// on Linux, true only when GTK runs on the Wayland backend: GTK3/Wayland
+// cannot composite emulation-thread wxClientDC draws, which otherwise leaves
+// the emulated screen black. Set once at startup by videoInitPaintDelivery().
+extern bool videoPaintFromPaintHandler_;
+void videoInitPaintDelivery();
 
 class VideoScreen : public wxWindow
 {
@@ -66,7 +67,7 @@ class Video : public wxFrame
 {
 public:
     Video(const wxString& title, const wxPoint& pos, const wxSize& size);
-    ~Video() {};
+    virtual ~Video();
 
     virtual void onClose(wxCloseEvent&event );
     void onSize(wxSizeEvent&event);
@@ -111,15 +112,18 @@ public:
     virtual void setZoom(double zoom);
     virtual void drawExtraBackground(wxColour clr);
     virtual void copyScreen();
+    virtual void setCycle() {};
+    virtual void drawScreen() {};
+    virtual void blinkScreen() {};
     virtual void reDrawBar();
     virtual void updateStatusLed(bool status, int card, int i = 0);
     virtual void setClock(double clock);
     void activateMainWindow();
 
-    void setColour(int clr);
+    virtual void setColour(int clr);
     void setColour(wxColour clr);
-    void drawRectangle(wxCoord x, wxCoord y, wxCoord width, wxCoord height);
-    void drawPoint(wxCoord x, wxCoord y);
+    virtual void drawRectangle(wxCoord x, wxCoord y, wxCoord width, wxCoord height);
+    virtual void drawPoint(wxCoord x, wxCoord y);
     void setColourMutex(int clr);
     void drawRectangleMutex(wxCoord x, wxCoord y, wxCoord width, wxCoord height);
     void drawPointMutex(wxCoord x, wxCoord y);
@@ -150,6 +154,25 @@ public:
     virtual void pixieBarSize() {};
 
 protected:
+    Sn76430NConfiguration sn76430NConfiguration_;
+
+    // Shared pieces of Video::copyScreen(). updateReColour() applies any
+    // pending colour/border changes (set via reColour()) and marks the
+    // screen for a full redraw. The virtual hooks let individual video
+    // types vary the few per-chip differences: eventRefreshScreen() posts
+    // the async refresh event (vt100 posts it with isVt=true and
+    // uartNumber_, the other video types with isVt=false and videoNumber_);
+    // copyScreenHeight() and copyScreenBackgroundColour() define the blit
+    // geometry and the extra-background colour.
+    void updateReColour();
+    // Derived video types can resize auxiliary backing surfaces before the
+    // screen memory DC is made valid again.
+    virtual void onScreenSizeChanged() {};
+    virtual void eventRefreshScreen();
+    virtual void applyScaleFactor();
+    virtual int copyScreenHeight() {return videoHeight_+2*offsetY_;};
+    virtual wxColour copyScreenBackgroundColour() {return colour_[colourIndex_+backGround_];};
+    
     Byte pageMemory_[4096];
     Byte characterMemory_[4096];
     Byte graphicMemory_[8192];
@@ -175,17 +198,20 @@ protected:
     int borderYNew_[VIDEOXMLMAX];
 
     wxMemoryDC dcMemory;
-    wxGraphicsContext *gc;
+    // Protects dcMemory and the plane memory DCs/bitmaps against concurrent
+    // use by the emulation thread (blits, bitmap replacement, framebuffer
+    // flush) and the GUI paint thread (reBlit in onPaint). During a config
+    // switch or a VIS1870 R5 bit-3 change the emulation thread deletes and
+    // recreates screenCopyPointer; without this lock the GUI thread could
+    // blit from a freed GdkPixmap (todo 17).
+    wxCriticalSection dcMemoryCriticalSection_;
     wxImage *screenImage;
 
     wxMemoryDC dcMemoryMainAndSpritePlane;
-    wxGraphicsContext *gcMainAndSpritePlane;
     
     wxMemoryDC dcMemoryMainPlane;
-    wxGraphicsContext *gcMainPlane;
     
     wxMemoryDC dcMemorySpritePlane;
-    wxGraphicsContext *gcSpritePlane;
         
     double clock_;
 
@@ -194,6 +220,7 @@ protected:
     int backGround_;
     bool reBlit_;
     bool reDraw_;
+    bool reBlink_;
     bool reDrawMultiColor_;
     bool reColour_;
     bool reCycle_;
@@ -209,9 +236,9 @@ protected:
     bool changeScreenSize_;
     double zoomChanged_;
     bool memoryDCvalid_;
-    
+    bool memoryDCBeingUsed_;
+
     double zoom_;
-    bool zoomFraction_;
     double xZoomFactor_;
     double xZoomFactorNew_;
 
@@ -232,8 +259,39 @@ protected:
     int uartNumber_;
     int colourIndex_;
     int videoNumber_;
-
+    int statusBarType_;
+    
     bool graphicsOn_;
+    
+// Software framebuffer (see video.cpp). All per-pixel drawing
+    // funnels through the virtual setColour / drawPoint / drawRectangle
+    // (and the setColourMutex / drawPointMutex / drawRectangleMutex
+    // variants, which delegate to them). They write into a plain wxImage
+    // software framebuffer instead of issuing per-pixel drawing calls,
+    // which is what kept the pixie-family displays below real-time and
+    // starved the audio ring. Once per video frame, copyScreen() calls
+    // flushFramebuffer() to push the touched planes into their backing
+    // memory DCs with one DrawBitmap each.
+    //
+    // There is one framebuffer per rendering plane, matching the base
+    // Video memory DCs: [0]=dcMemory, [1]=dcMemoryMainPlane,
+    // [2]=dcMemorySpritePlane. Single-plane video types (Pixie,
+    // MC6847, VIS1870, ...) only ever use plane 0.
+    //
+    // Every Video subclass uses this path (each enables it at construction);
+    // there is no non-framebuffer fallback draw path left, and no graphics
+    // context is created on any platform.
+    void flushFramebuffer();
+    void copyFramebuffer(int fromPlane, int toPlane);
+    void setMacPlane(int plane);
+    void ensureFramebuffer(int plane = 0);
+    void drawPointFramebuffer(wxCoord x, wxCoord y);
+    void drawRectangleFramebuffer(wxCoord x, wxCoord y, wxCoord width, wxCoord height);
+
+    wxImage *macFrameImage_[3];
+    wxColour macCurrentColour_[3];
+    int  macPlaneId_;
+    bool macPlaneDirty_[3];
     
 private:
     SplashScreen *splashScreen_;

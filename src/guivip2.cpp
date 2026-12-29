@@ -18,10 +18,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -54,7 +50,7 @@ void GuiVipII::pixieBarSize(wxCommandEvent&WXUNUSED(event))
 
 void GuiVipII::pixieBarSizeEvent()
 {
-    if (computerConfiguration.cdp1861Configuration.statusBarType != STATUSBAR_VIP2)
+    if (computerConfiguration.statusBarType != STATUSBAR_VIP2)
         return;
 
     wxCommandEvent event(STATUS_BAR_PIXIE, 810);

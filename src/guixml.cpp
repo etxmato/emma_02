@@ -18,16 +18,14 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
 
 #include "wx/xrc/xmlres.h"
+#include "xrc_compat.h"
 #include "wx/spinctrl.h"
+#include "wx/odcombo.h"
 
 #include "main.h"
 #include "guixml.h"
@@ -46,7 +44,7 @@ BEGIN_EVENT_TABLE(GuiXml, GuiVipII)
     EVT_COMBOBOX(XRCID("MainXmlXml"), GuiXml::onMainXmlComboXml)
     EVT_BUTTON(XRCID("XmlButtonXml"), GuiXml::onMainXmlXml)
 
-    EVT_CHOICE(XRCID("MainDirXml"), GuiXml::onMainDirComboXml)
+    EVT_COMBOBOX(XRCID("MainDirXml"), GuiXml::onMainDirComboXml)
 
     EVT_TEXT(XRCID("KeyFileXml"), GuiXml::onKeyFileText)
     EVT_BUTTON(XRCID("KeyFileButtonXml"), GuiXml::onKeyFile)
@@ -156,7 +154,6 @@ BEGIN_EVENT_TABLE(GuiXml, GuiVipII)
 GuiXml::GuiXml(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir)
 : GuiVipII(title, pos, size, mode, dataDir, iniDir)
 {
-    dropdownUpdateOngoing_ = false;
     xmlFileComboSelection = 0;
     xmlDirComboSelection = 0;
     romRamFileComboSelection[0] = 0;
@@ -179,7 +176,7 @@ void GuiXml::readXmlConfig()
     dropdownUpdateOngoing_ = false;
 
     parseXmlFile(computerConfiguration.xmlFileConfiguration.directory, computerConfiguration.xmlFileConfiguration.fileName);
-    
+
     setRomRamButtonOrder();
     
     dropdownUpdateOngoing_ = true;
@@ -216,13 +213,13 @@ void GuiXml::readXmlConfig()
     computerConfiguration.turboClock_ = configPointer->Read("Computer/Turbo_Clock_Speed", "15");
     computerConfiguration.videoTerminalConfiguration.packetSize = (int)configPointer->Read("Computer/Ymodem_PacketSize", 0l);
     configPointer->Read("Computer/Enable_Real_Cassette", &computerConfiguration.realCassetteLoad_, false);
-    computerConfiguration.soundConfiguration.volume = (int)configPointer->Read("Computer/Volume", 25l);
+    computerConfiguration.soundConfiguration.volume = (int)configPointer->Read("Computer/Volume", 50l);
 
     hwTapeState_ = HW_TAPE_STATE_PLAY;
         
     setRealCas();
     setXmlGui();
-    
+
     computerConfiguration.soundConfiguration.tempo = (int)configPointer->Read("/Computer/Tempo", 100l);
 
     if (mode_.gui)
@@ -271,9 +268,9 @@ void GuiXml::writeXmlDirConfig()
 
 void GuiXml::writeXmlConfig()
 {
-    wxString buffer, numberStr, type;
+    wxString numberStr, type;
 
-    configPointer->Write("Computer/XmlDirComboSelection", xmlDirComboSelection);
+    configPointer->Write("Computer/XmlDirComboSelection", (long)xmlDirComboSelection);
     configPointer->Write("Computer/XmlDirComboString", xmlDirComboString);
 
     for (size_t number=0; number < dirNameList_.GetCount(); number++)
@@ -349,10 +346,14 @@ void GuiXml::readXmlWindowConfig()
     computerConfiguration.fredVideoConfiguration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_FRED_Y", computerConfiguration.fredVideoConfiguration.defaultY);
     computerConfiguration.tmsConfiguration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_Tms_X", computerConfiguration.tmsConfiguration.defaultX);
     computerConfiguration.tmsConfiguration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_Tms_Y", computerConfiguration.tmsConfiguration.defaultY);
+    computerConfiguration.scn2672Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_SCN2672_X", computerConfiguration.scn2672Configuration.defaultX);
+    computerConfiguration.scn2672Configuration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_SCN2672_Y", computerConfiguration.scn2672Configuration.defaultY);
     computerConfiguration.mc6845Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6845_X", computerConfiguration.mc6845Configuration.defaultX);
     computerConfiguration.mc6845Configuration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6845_Y", computerConfiguration.mc6845Configuration.defaultY);
     computerConfiguration.mc6847Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6847_X", computerConfiguration.mc6847Configuration.defaultX);
     computerConfiguration.mc6847Configuration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6847_Y", computerConfiguration.mc6847Configuration.defaultY);
+    computerConfiguration.hd44780Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_HD44780_X", computerConfiguration.hd44780Configuration.defaultX);
+    computerConfiguration.hd44780Configuration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_HD44780_Y", computerConfiguration.hd44780Configuration.defaultY);
     computerConfiguration.i8275Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_I8275_X", computerConfiguration.i8275Configuration.defaultX);
     computerConfiguration.i8275Configuration.y = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_I8275_Y", computerConfiguration.i8275Configuration.defaultY);
     computerConfiguration.vis1870Configuration.x = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_v1870_X", computerConfiguration.vis1870Configuration.defaultX);
@@ -431,6 +432,13 @@ void GuiXml::writeXmlWindowConfig()
         if (computerConfiguration.tmsConfiguration.y > 0)
             configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_Tms_Y", computerConfiguration.tmsConfiguration.y);
     }
+    if (computerConfiguration.scn2672Configuration.defined)
+    {
+        if (computerConfiguration.scn2672Configuration.x > 0)
+            configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_SCN2672_X", computerConfiguration.scn2672Configuration.x);
+        if (computerConfiguration.scn2672Configuration.y > 0)
+            configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_SCN2672_Y", computerConfiguration.scn2672Configuration.y);
+    }
     if (computerConfiguration.mc6845Configuration.defined)
     {
         if (computerConfiguration.mc6845Configuration.x > 0)
@@ -444,6 +452,13 @@ void GuiXml::writeXmlWindowConfig()
             configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6847_X", computerConfiguration.mc6847Configuration.x);
         if (computerConfiguration.mc6847Configuration.y > 0)
             configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_MC6847_Y", computerConfiguration.mc6847Configuration.y);
+    }
+    if (computerConfiguration.hd44780Configuration.defined)
+    {
+        if (computerConfiguration.hd44780Configuration.x > 0)
+            configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_HD44780_X", computerConfiguration.hd44780Configuration.x);
+        if (computerConfiguration.hd44780Configuration.y > 0)
+            configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Window_Position_HD44780_Y", computerConfiguration.hd44780Configuration.y);
     }
     if (computerConfiguration.i8275Configuration.defined)
     {
@@ -516,31 +531,56 @@ void GuiXml::writeCoinWindowConfig()
 
 void GuiXml::readDefaultVtConfig()
 {
-    long value = computerConfiguration.videoTerminalConfiguration.vt52DefaultSetUpFeature.to_ulong();
-    computerConfiguration.videoTerminalConfiguration.vt52SetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT52Setup", value);
-    value = computerConfiguration.videoTerminalConfiguration.vt100DefaultSetUpFeature.to_ulong();
-    computerConfiguration.videoTerminalConfiguration.vt100SetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT100Setup", value);
-    value = computerConfiguration.videoTerminalConfiguration.vtExternalDefaultSetUpFeature.to_ulong();
-    computerConfiguration.videoTerminalConfiguration.vtExternalSetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTExternalSetup", value);
-    computerConfiguration.videoTerminalConfiguration.vtLoopBackSetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTLoopBackSetup", value);
+    computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting = (int) configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTselectedTerminalSetting", (long) XML_SETTING);
+    long value = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt52SetUpFeature.to_ulong();
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vt52SetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT52Setup", value);
+    value = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vt100SetUpFeature.to_ulong();
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vt100SetUpFeature = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT100Setup", value);
+
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].charactersPerRow = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharactersPerRow", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].bitsPerCharacter = (int) configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtBitsPerCharacter", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].bitsPerCharacter);
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtParity", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].parity, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].parity);
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtParitySense", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].paritySense, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].paritySense);
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtStopBit", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].stopBit, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].stopBit * 10);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].stopBit = (double) (computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].stopBit / 10);
+
     computerConfiguration.videoTerminalConfiguration.bellFrequency = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Bell_Frequency", computerConfiguration.videoTerminalConfiguration.defaultBellFrequency);
-    computerConfiguration.videoTerminalConfiguration.charactersPerRow = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharactersPerRow", computerConfiguration.videoTerminalConfiguration.defaultCharactersPerRow);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].charactersPerRow = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharactersPerRow", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].charactersPerRow);
     computerConfiguration.videoTerminalConfiguration.characterWidth = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharacterWidth", computerConfiguration.videoTerminalConfiguration.defaultCharacterWidth);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vtCharRomDirectory = convertLocale(configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtCharRomDirectory", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomDirectory));
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vtCharRomFileName = convertLocale(configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtCharRomFileName", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].vtCharRomFileName));
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].wavDirectory = convertLocale(configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/wavDirectory", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavDirectory));
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].wavFileName = convertLocale(configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/wavFileName", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].wavFileName));
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/uart16450_defined", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].uart16450_defined, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart16450_defined);
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/uart1854_defined", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].uart1854_defined, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].uart1854_defined);
+    configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtEfReverse", &computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].efReverse, computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].efReverse);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].reverseQ = (int)configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtReverseQ", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ);
+    computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].serialPort = convertLocale(configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtSerialPort", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].serialPort));
 }
 
 void GuiXml::writeDefaultVtConfig()
 {
-    long value = computerConfiguration.videoTerminalConfiguration.vt52SetUpFeature.to_ulong();
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTselectedTerminalSetting", computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting);
+    long value = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vt52SetUpFeature.to_ulong();
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT52Setup", value);
-    value = computerConfiguration.videoTerminalConfiguration.vt100SetUpFeature.to_ulong();
+    value = computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vt100SetUpFeature.to_ulong();
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VT100Setup", value);
-    value = computerConfiguration.videoTerminalConfiguration.vtExternalSetUpFeature.to_ulong();
-    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTExternalSetup", value);
-    value = computerConfiguration.videoTerminalConfiguration.vtLoopBackSetUpFeature.to_ulong();
-    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VTLoopBackSetup", value);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtBitsPerCharacter", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].bitsPerCharacter);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtParity", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].parity);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtParitySense", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].paritySense);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtStopBit", (int) (double)(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].stopBit * 10));
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Bell_Frequency", computerConfiguration.videoTerminalConfiguration.bellFrequency);
-    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharactersPerRow", computerConfiguration.videoTerminalConfiguration.charactersPerRow);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharactersPerRow", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].charactersPerRow);
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtCharacterWidth", computerConfiguration.videoTerminalConfiguration.characterWidth);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtCharRomDirectory", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vtCharRomDirectory);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtCharRomFileName", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].vtCharRomFileName);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/wavDirectory", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].wavDirectory);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/wavFileName", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].wavFileName);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/uart16450_defined", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].uart16450_defined);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/uart1854_defined", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].uart1854_defined);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/vtEfReverse", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].efReverse);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtReverseQ", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].reverseQ);
+    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/VtSerialPort", computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[MANUAL_SETTING].serialPort);
 }
 
 bool GuiXml::showSplashScreen()
@@ -679,7 +719,11 @@ void GuiXml::onXmodem(wxCommandEvent& WXUNUSED(event))
 
 void GuiXml::onXmodemText(wxCommandEvent&event)
 {
+    if (dropdownUpdateOngoing_)
+        return;
+
     computerConfiguration.videoTerminalConfiguration.xmodemFileName = event.GetString();
+    computerConfiguration.videoTerminalConfiguration.xmodemFileName.Trim();
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Xmodem_File", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
 }
 
@@ -732,7 +776,7 @@ void GuiXml::startTerminalSave(int protocol)
         
         writeConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Dir/Xmodem_File", computerConfiguration.videoTerminalConfiguration.xmodemDirectory);
         configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Xmodem_File", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
-        p_Main->eventSetTextValue("XmodemFileXml", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
+        p_Main->guiSetTextValue("XmodemFileXml", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
         
         filePath = computerConfiguration.videoTerminalConfiguration.xmodemDirectory;
         filePath.operator += (computerConfiguration.videoTerminalConfiguration.xmodemFileName);
@@ -759,7 +803,7 @@ void GuiXml::startTerminalSave(int protocol)
             
             writeConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Dir/Xmodem_File", computerConfiguration.videoTerminalConfiguration.xmodemDirectory);
             configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Xmodem_File", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
-            p_Main->eventSetTextValue("XmodemFileXml", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
+            p_Main->guiSetTextValue("XmodemFileXml", computerConfiguration.videoTerminalConfiguration.xmodemFileName);
             
             filePath = computerConfiguration.videoTerminalConfiguration.xmodemDirectory;
             filePath.operator += (computerConfiguration.videoTerminalConfiguration.xmodemFileName);
@@ -769,7 +813,7 @@ void GuiXml::startTerminalSave(int protocol)
     }
     terminalSave_ = true;
 
-    p_Main->eventSetTapeState(TAPE_RECORD, "");
+    p_Main->guiSetTapeState(TAPE_RECORD, "");
     p_Computer->terminalSave(filePath, protocol);
 }
 
@@ -874,6 +918,9 @@ void GuiXml::onCassette1Eject(wxCommandEvent& WXUNUSED(event) )
 
 void GuiXml::onCassetteText(wxCommandEvent&event)
 {
+    if (dropdownUpdateOngoing_)
+        return;
+
     wxString newFile = event.GetString();
     
     if (newFile != computerConfiguration.wavConfiguration[0].fileName)
@@ -890,6 +937,9 @@ void GuiXml::onCassetteText(wxCommandEvent&event)
 
 void GuiXml::onCassette1Text(wxCommandEvent&event)
 {
+    if (dropdownUpdateOngoing_)
+        return;
+
     computerConfiguration.wavConfiguration[1].fileName = event.GetString();
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Wav_File1", computerConfiguration.wavConfiguration[1].fileName);
 }
@@ -932,7 +982,7 @@ void GuiXml::onDisk(int diskNumber)
             wxFileName setectedDirFile = wxFileName(floppyDirSwitched_[computerConfiguration.fdcType_][diskNumber]);
             wxArrayString dirArray = setectedDirFile.GetDirs();
             dirName = dirArray.Last();
-            XRCCTRL(*this, "FDC"+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(dirName);
+            XRCCTRL(*this, wxString("FDC")+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(dirName);
         }
     }
     else
@@ -963,7 +1013,7 @@ void GuiXml::onDisk(int diskNumber)
         writeConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Dir/FDC"+diskNumberString+"_File_" + type, floppyDir_[computerConfiguration.fdcType_][diskNumber]);
         configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/FDC"+diskNumberString+"_File_" + type, floppy_[computerConfiguration.fdcType_][diskNumber]);
         if (mode_.gui)
-            XRCCTRL(*this, "FDC"+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][diskNumber]);
+            XRCCTRL(*this, wxString("FDC")+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][diskNumber]);
     }
 }
 
@@ -989,6 +1039,9 @@ void GuiXml::onDiskText3(wxCommandEvent&event)
 
 void GuiXml::onDiskText(int diskNumber, wxString eventString)
 {
+    if (dropdownUpdateOngoing_)
+        return;
+
     wxString diskNumberString;
     diskNumberString.Printf("%d", diskNumber);
 
@@ -1046,7 +1099,7 @@ void GuiXml::onDiskEject(int diskNumber)
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/FDC"+diskNumberString+"_File_" + type, floppy_[computerConfiguration.fdcType_][diskNumber]);
 
     if (mode_.gui)
-        XRCCTRL(*this, "FDC"+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][diskNumber]);
+        XRCCTRL(*this, wxString("FDC")+diskNumberString+"_FileXml", wxTextCtrl)->SetValue(floppy_[computerConfiguration.fdcType_][diskNumber]);
 }
 
 void GuiXml::onDiskDirSwitch0(wxCommandEvent&WXUNUSED(event))
@@ -1104,17 +1157,25 @@ void GuiXml::onLedTimerXml(wxCommandEvent&event)
     if (computerRunning_ && (selectedTab_ == XMLTAB))
         p_Computer->setLedMs(ms);
 
-    configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Led_Update_Frequency", computerConfiguration.ledTime_);
-    configPointer->Flush();
+    // The dropdown arrays are only filled by setXmlDirDropDown() during GUI
+    // initialisation. wx 3.0 fires EVT_TEXT while the XRC panel is still being
+    // built, so guard against indexing the empty arrays (wx 3.2 does not send
+    // the event at creation time and therefore hid this).
+    if (dirNameList_.GetCount() > 0)
+    {
+        configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Led_Update_Frequency", computerConfiguration.ledTime_);
+        configPointer->Flush();
+    }
 }
 
 void GuiXml::onAutoLoadXml(wxCommandEvent&event)
 {
     computerConfiguration.autoCassetteLoad_ = event.IsChecked();
-    if (computerRunning_ && (selectedTab_ == XMLTAB))
+    if (computerRunning_)
     {
-        XRCCTRL(*this, "CasLoadXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_);
-        XRCCTRL(*this, "CasSaveXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_ && !computerConfiguration.videoTerminalConfiguration.hexModem_defined);
+        XRCCTRL(*this, "CasLoadXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_ || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined);
+        XRCCTRL(*this, "CasStopXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_ || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined);
+        XRCCTRL(*this, "CasSaveXml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_ || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined);
         if (computerConfiguration.swTapeConfiguration.twoDecks || computerConfiguration.hwTapeConfiguration.twoDecks)
         {
             XRCCTRL(*this, "CasLoad1Xml", wxButton)->Enable(!computerConfiguration.autoCassetteLoad_);
@@ -1168,7 +1229,7 @@ void GuiXml::romRamXml(int romRamButton, wxString romRamButtonString)
         romRam = "NVR";
 
     fileName = wxFileSelector( "Select the " + romRam + " file to load",
-                              computerConfiguration.memoryConfiguration[romRamButton].dirname, XRCCTRL(*this, "RomRam"+romRamButtonString+"Xml", wxComboBox)->GetValue(),
+                              computerConfiguration.memoryConfiguration[romRamButton].dirname, XRCCTRL(*this, wxString("RomRam")+romRamButtonString+"Xml", wxComboBox)->GetValue(),
                                "",
                                wxString::Format
                               (
@@ -1186,7 +1247,7 @@ void GuiXml::romRamXml(int romRamButton, wxString romRamButtonString)
     computerConfiguration.memoryConfiguration[romRamButton].dirname = FullPath.GetPath(wxPATH_GET_VOLUME|wxPATH_GET_SEPARATOR, wxPATH_NATIVE);
     computerConfiguration.memoryConfiguration[romRamButton].filename = FullPath.GetFullName();
 
-    XRCCTRL(*this, "RomRam"+romRamButtonString+"Xml", wxComboBox)->SetValue(computerConfiguration.memoryConfiguration[romRamButton].filename);
+    XRCCTRL(*this, wxString("RomRam")+romRamButtonString+"Xml", wxComboBox)->SetValue(computerConfiguration.memoryConfiguration[romRamButton].filename);
 
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam"+romRamButtonString, computerConfiguration.memoryConfiguration[romRamButton].filename);
     configPointer->Flush();
@@ -1207,7 +1268,7 @@ void GuiXml::romRomTextXml(int romRamButton, wxString romRamButtonString)
     if (dropdownUpdateOngoing_)
         return;
 
-    computerConfiguration.memoryConfiguration[romRamButton].filename = XRCCTRL(*this, "RomRam"+romRamButtonString+"Xml", wxComboBox)->GetValue();
+    computerConfiguration.memoryConfiguration[romRamButton].filename = XRCCTRL(*this, wxString("RomRam")+romRamButtonString+"Xml", wxComboBox)->GetValue();
 
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam"+romRamButtonString, computerConfiguration.memoryConfiguration[romRamButton].filename);
     configPointer->Flush();
@@ -1236,7 +1297,7 @@ void GuiXml::onRomRom1ComboXml(wxCommandEvent& event)
 void GuiXml::romRomComboXml(int romRamButton, wxString romRamButtonString)
 {
     computerConfiguration.memoryConfiguration[romRamButton].dirname = romRamDirNameListGui_[romRamButton][romRamFileComboSelection[romRamButton]];
-    computerConfiguration.memoryConfiguration[romRamButton].filename = XRCCTRL(*this, "RomRam"+romRamButtonString+"Xml", wxComboBox)->GetValue();
+    computerConfiguration.memoryConfiguration[romRamButton].filename = XRCCTRL(*this, wxString("RomRam")+romRamButtonString+"Xml", wxComboBox)->GetValue();
 
     configPointer->Write(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam"+romRamButtonString, computerConfiguration.memoryConfiguration[romRamButton].filename);
     configPointer->Flush();
@@ -1244,8 +1305,6 @@ void GuiXml::romRomComboXml(int romRamButton, wxString romRamButtonString)
 
 void GuiXml::onMainXmlXml(wxCommandEvent& WXUNUSED(event) )
 {
-    wxString fileName;
-
     wxString dirName = wxDirSelector( "Select main XML folder", computerConfiguration.xmlFileConfiguration.mainDirectory);
     if (!dirName)
         return;
@@ -1265,7 +1324,9 @@ void GuiXml::onMainXmlTextXml(wxCommandEvent& WXUNUSED(event))
         return;
 
     computerConfiguration.xmlFileConfiguration.fileName = XRCCTRL(*this, "MainXmlXml", wxComboBox)->GetValue();
-    
+    if (dirNameListDefaultFile_.GetCount() > 0)
+        dirNameListDefaultFile_[xmlDirComboSelection] = computerConfiguration.xmlFileConfiguration.fileName;
+
     setXmlDirFileGui();
     setRomRamDropDown(romRamButton0_, "0");
     setRomRamDropDown(romRamButton1_, "1");
@@ -1310,6 +1371,8 @@ void GuiXml::setXmlDirFileGui()
     dropdownUpdateOngoing_ = false;
     
     parseXmlFile(computerConfiguration.xmlFileConfiguration.directory, computerConfiguration.xmlFileConfiguration.fileName);
+    p_Main->adjustGuiSize();
+    
     if (computerConfiguration.xmlFileConfiguration.fileName != "")
         if (dirNameListGui_.GetCount() > 0)
             dirNameListGui_[xmlDirComboSelection] = computerInfo.name;
@@ -1320,6 +1383,8 @@ void GuiXml::setXmlDirFileGui()
 
 void GuiXml::setXmlDropDown()
 {
+    if (!wxDirExists(computerConfiguration.xmlFileConfiguration.directory))
+        return;
     dropdownUpdateOngoing_ = true;
 
     if (mode_.gui)
@@ -1333,7 +1398,7 @@ void GuiXml::setXmlDropDown()
     
     wxDir *dir;
     dir = new wxDir (computerConfiguration.xmlFileConfiguration.directory);
-    
+        
     bool dirFound = dir->GetFirst(&fileName,  wxEmptyString, wxDIR_FILES);
     while (dirFound)
     {
@@ -1426,7 +1491,7 @@ void GuiXml::setRomRamDropDown(int romRamButton, wxString romRamButtonString)
         }
 
         if (mode_.gui)
-            XRCCTRL(*this, "RomRam"+romRamButtonString+"Xml", wxComboBox)->Append(romRamFileNameListGui_[romRamButton][number]);
+            XRCCTRL(*this, wxString("RomRam")+romRamButtonString+"Xml", wxComboBox)->Append(romRamFileNameListGui_[romRamButton][number]);
     }
 
     dropdownUpdateOngoing_ = false;
@@ -1437,12 +1502,21 @@ void GuiXml::setXmlDirDropDown()
 {    
     dropdownUpdateOngoing_ = true;
     if (mode_.gui)
-        XRCCTRL(*this, "MainDirXml", wxChoice)->Clear();
+    {
+#if defined(__linux__)
+        // wxGTK3 grows a wxOwnerDrawnComboBox to its widest item once the strings are
+        // appended, which widens the column past the XML field grid below it. Cap the
+        // minimum width so the sizer stretches it to the grid column instead.
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetMinSize(wxSize(80, -1));
+#endif
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->Clear();
+    }
 
-    wxString dirName, dummyFile;
+    wxString dirName;
     dirNameList_.Clear();
     dirNameListDefaultFile_.Clear();
     dirNameListGui_.Clear();
+    computerConfiguration.xmlFileConfiguration.subDirectory = "";
 
     wxDir *dir;
     
@@ -1451,13 +1525,25 @@ void GuiXml::setXmlDirDropDown()
         int answer = wxMessageBox("XML directory " + computerConfiguration.xmlFileConfiguration.mainDirectory + " does not exist, install default files?", "Emma 02",  wxICON_EXCLAMATION | wxYES_NO);
         if (answer == wxYES)
         {
-            wxDir::Make(computerConfiguration.xmlFileConfiguration.mainDirectory);
+            EMMA_MKDIR(computerConfiguration.xmlFileConfiguration.mainDirectory);
             p_Main->reInstall(applicationDirectory_ + "data" + pathSeparator_ + "Xml" + pathSeparator_,  computerConfiguration.xmlFileConfiguration.mainDirectory, pathSeparator_);
+        }
+
+        if (!wxDir::Exists(computerConfiguration.xmlFileConfiguration.mainDirectory))
+        {
+            dropdownUpdateOngoing_ = false;
+            return;
         }
     }
 
     dir = new wxDir (computerConfiguration.xmlFileConfiguration.mainDirectory);
-    
+    if (!dir->IsOpened())
+    {
+        delete dir;
+        dropdownUpdateOngoing_ = false;
+        return;
+    }
+
     bool dirFound = dir->GetFirst(&dirName, wxEmptyString, wxDIR_DIRS);
     while (dirFound)
     {
@@ -1491,7 +1577,7 @@ void GuiXml::setXmlDirDropDown()
         dirNameListDefaultFile_[number] = configPointer->Read("/Computer/XmlFile/"+dirNameList_[number], defaultComputerList_[defaultNumber+1]);
 
         if (mode_.gui)
-            XRCCTRL(*this, "MainDirXml", wxChoice)->Append(dirNameListGui_[number]);
+            XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->Append(dirNameListGui_[number]);
     }
     
     if (dirNameList_.GetCount() > 0)
@@ -1502,7 +1588,7 @@ void GuiXml::setXmlDirDropDown()
     if (mode_.gui)
     {
         if (dirNameListGui_.GetCount() > 0)
-            XRCCTRL(*this, "MainDirXml", wxChoice)->SetSelection((int)xmlDirComboSelection);
+            XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetSelection((int)xmlDirComboSelection);
    //     else
    //        XRCCTRL(*this, "MainDirXml", wxComboBox)->SetString("");
     }
@@ -1529,7 +1615,7 @@ void GuiXml::setXmlSubDir(wxString directory)
     computerConfiguration.xmlFileConfiguration.subDirectory = dirNameList_[xmlDirComboSelection];
 
     if (mode_.gui)
-        XRCCTRL(*this, "MainDirXml", wxChoice)->SetSelection((int)xmlDirComboSelection);
+        XRCCTRL(*this, "MainDirXml", wxOwnerDrawnComboBox)->SetSelection((int)xmlDirComboSelection);
 }
 
 void GuiXml::setPrintModeXml()
@@ -1595,10 +1681,26 @@ void GuiXml::setXmlGui()
     setRomRamButtonOrder();
     if (isXmlRomRamOptionGui())
     {
-        computerConfiguration.memoryConfiguration[romRamButton0_].dirname = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton0_].filename+"/Dir/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].dirname);
-        computerConfiguration.memoryConfiguration[romRamButton1_].dirname = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton1_].filename+"/Dir/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].dirname);
-        computerConfiguration.memoryConfiguration[romRamButton0_].filename = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].filename);
-        computerConfiguration.memoryConfiguration[romRamButton1_].filename = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].filename);
+ //       computerConfiguration.memoryConfiguration[romRamButton0_].dirname = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton0_].filename+"/Dir/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].dirname);
+//        computerConfiguration.memoryConfiguration[romRamButton1_].dirname = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton1_].filename+"/Dir/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].dirname);
+//        computerConfiguration.memoryConfiguration[romRamButton0_].filename = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].filename);
+//        computerConfiguration.memoryConfiguration[romRamButton1_].filename = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].filename);
+
+        wxString guiDirRom0 = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton0_].filename+"/Dir/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].dirname);
+        if (guiDirRom0 != "")
+            computerConfiguration.memoryConfiguration[romRamButton0_].dirname = guiDirRom0;
+          
+        wxString guiDirRom1 = readConfigDir(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/"+computerConfiguration.memoryConfiguration[romRamButton1_].filename+"/Dir/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].dirname);
+        if (guiDirRom1 != "")
+            computerConfiguration.memoryConfiguration[romRamButton1_].dirname = guiDirRom1;
+
+        wxString guiRom0 = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam0", computerConfiguration.memoryConfiguration[romRamButton0_].filename);
+        if (guiRom0 != "")
+              computerConfiguration.memoryConfiguration[romRamButton0_].filename = guiRom0;
+          
+        wxString guiRom1 = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/GuiRomRam1", computerConfiguration.memoryConfiguration[romRamButton1_].filename);
+        if (guiRom1 != "")
+              computerConfiguration.memoryConfiguration[romRamButton1_].filename = guiRom1;
     }
     computerConfiguration.ledTime_ = configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Led_Update_Frequency", computerConfiguration.ledTime_);
     configPointer->Read(dirNameList_[xmlDirComboSelection]+"/"+dirNameListDefaultFile_[xmlDirComboSelection]+"/Enable_Turbo_Cassette", &computerConfiguration.turbo_, computerConfiguration.turbo_);
@@ -1679,12 +1781,13 @@ void GuiXml::setXmlGui()
     XRCCTRL(*this,"RomRam0Xml", wxComboBox)->Enable(romButtonEnable);
     XRCCTRL(*this,"RomRamButton0Xml", wxButton)->Enable(romButtonEnable);
 
+    dropdownUpdateOngoing_ = true;
     XRCCTRL(*this, "RomRam1Xml", wxComboBox)->SetValue(computerConfiguration.memoryConfiguration[romRamButton1_].filename);
     XRCCTRL(*this, "RomRam0Xml", wxComboBox)->SetValue(computerConfiguration.memoryConfiguration[romRamButton0_].filename);
-    
     XRCCTRL(*this, "WavFileXml", wxTextCtrl)->SetValue(computerConfiguration.wavConfiguration[0].fileName);
     XRCCTRL(*this, "WavFile1Xml", wxTextCtrl)->SetValue(computerConfiguration.wavConfiguration[1].fileName);
     XRCCTRL(*this, "XmodemFileXml", wxTextCtrl)->SetValue(computerConfiguration.videoTerminalConfiguration.xmodemFileName);
+    dropdownUpdateOngoing_ = false;
 
     XRCCTRL(*this, "CasButtonXml", wxButton)->Enable(computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined);
     XRCCTRL(*this, "WavFileXml", wxTextCtrl)->Enable(computerConfiguration.swTapeConfiguration.defined || computerConfiguration.hwTapeConfiguration.defined);
@@ -1700,23 +1803,32 @@ void GuiXml::setXmlGui()
 
     XRCCTRL(*this, "PrintFileXml", wxTextCtrl)->ChangeValue(computerConfiguration.printerFileConfiguration.fileName);
     XRCCTRL(*this, "KeyFileXml", wxTextCtrl)->ChangeValue(computerConfiguration.keyFileConfiguration.fileName);
+#if wxCHECK_VERSION(2, 9, 0)
     XRCCTRL(*this, "ScreenDumpFileXml", wxComboBox)->ChangeValue(computerConfiguration.screenDumpFileConfiguration.fileName);
+#else
+    // wx 2.8 wxComboBox has only SetValue(), which also sends wxEVT_TEXT.
+    // onScreenDumpFileText() then reads the value back into the same config
+    // field, so the extra event is a no-op here.
+    XRCCTRL(*this, "ScreenDumpFileXml", wxComboBox)->SetValue(computerConfiguration.screenDumpFileConfiguration.fileName);
+#endif
 
     if (computerConfiguration.videoTerminalConfiguration.hexModem_defined)
         XRCCTRL(*this, "XmodemButtonXml", wxButton)->SetLabel("HEX");
     else
         XRCCTRL(*this, "XmodemButtonXml", wxButton)->SetLabel("XMODEM");
     
+    dropdownUpdateOngoing_ = true;
     for (int drive=0; drive <4; drive++)
         setUpdFloppyGui(drive);
+    dropdownUpdateOngoing_ = false;
 
     setBaudChoice();
     setPrintModeXml();
     
-    XRCCTRL(*this, "AutoCasLoadXml", wxCheckBox)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || isTapeHwFred()) && !computerConfiguration.realCassetteLoad_ && !isTapeHwCybervision());
-    XRCCTRL(*this, "TurboXml", wxCheckBox)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && !computerConfiguration.realCassetteLoad_);
-    XRCCTRL(*this, "TurboClockXml", wxTextCtrl)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && computerConfiguration.turbo_);
-    XRCCTRL(*this, "TurboMhzTextXml", wxStaticText)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && computerConfiguration.turbo_);
+    XRCCTRL(*this, "AutoCasLoadXml", wxCheckBox)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || isTapeHwFred()) && !computerConfiguration.realCassetteLoad_ && !isTapeHwCybervision());
+    XRCCTRL(*this, "TurboXml", wxCheckBox)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && !computerConfiguration.realCassetteLoad_);
+    XRCCTRL(*this, "TurboClockXml", wxTextCtrl)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && computerConfiguration.turbo_);
+    XRCCTRL(*this, "TurboMhzTextXml", wxStaticText)->Enable((computerConfiguration.swTapeConfiguration.defined || computerConfiguration.pecomNetConfiguration.defined || computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined) && computerConfiguration.turbo_);
 #if defined(__WXMSW__)
     XRCCTRL(*this, "RealCasLoadXml", wxBitmapButton)->Enable(computerConfiguration.swTapeConfiguration.defined && !computerConfiguration.videoTerminalConfiguration.xModem_defined || computerConfiguration.videoTerminalConfiguration.hexModem_defined || computerConfiguration.hwTapeConfiguration.defined);
 #endif
@@ -1738,6 +1850,7 @@ void GuiXml::setXmlGui()
         else
             XRCCTRL(*this, "CasLoadXml", wxBitmapButton)->SetBitmapLabel(playBlackBitmap);
     }
+
     if (computerConfiguration.hwTapeConfiguration.defined)
     {
         XRCCTRL(*this, "CasLoadXml", wxButton)->Enable(false);
@@ -1758,14 +1871,14 @@ void GuiXml::setXmlGui()
     }
 
     XRCCTRL(*this, "ControlWindowsXml", wxCheckBox)->SetValue(computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show);
-    XRCCTRL(*this,"AddressText1Xml", wxStaticText)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.vis1870Configuration.statusBarType == STATUSBAR_VIP2);
-    XRCCTRL(*this,"AddressText2Xml", wxStaticText)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.vis1870Configuration.statusBarType == STATUSBAR_VIP2);
-    XRCCTRL(*this,"ShowAddressXml", wxTextCtrl)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.vis1870Configuration.statusBarType == STATUSBAR_VIP2);
+    XRCCTRL(*this,"AddressText1Xml", wxStaticText)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.statusBarType == STATUSBAR_VIP2);
+    XRCCTRL(*this,"AddressText2Xml", wxStaticText)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.statusBarType == STATUSBAR_VIP2);
+    XRCCTRL(*this,"ShowAddressXml", wxTextCtrl)->Enable((computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show && computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined) || computerConfiguration.statusBarType == STATUSBAR_VIP2);
 
     XRCCTRL(*this,"ControlWindowsXml", wxCheckBox)->Enable(computerConfiguration.frontPanelConfiguration[PANEL_MAIN].defined);
 
     XRCCTRL(*this, "InterlaceXml", wxCheckBox)->SetValue(computerConfiguration.interlace_);
-    XRCCTRL(*this, "InterlaceXml", wxCheckBox)->Enable(computerConfiguration.videoTerminalConfiguration.defined || computerConfiguration.fredVideoConfiguration.defined || computerConfiguration.mc6845Configuration.defined || computerConfiguration.i8275Configuration.defined);
+    XRCCTRL(*this, "InterlaceXml", wxCheckBox)->Enable(computerConfiguration.videoTerminalConfiguration.defined || computerConfiguration.fredVideoConfiguration.defined  || computerConfiguration.scn2672Configuration.defined || computerConfiguration.mc6845Configuration.defined || computerConfiguration.i8275Configuration.defined);
 
     XRCCTRL(*this, "clockTextCtrl", wxTextCtrl)->ChangeValue(computerConfiguration.clock_);
 
@@ -1879,7 +1992,7 @@ void GuiXml::setXmlGui()
 
 void GuiXml::setClockTextCtrl(wxString clock)
 {
-    XRCCTRL(*this, "clockTextCtrl", wxTextCtrl)->ChangeValue(computerConfiguration.clock_);
+    XRCCTRL(*this, "clockTextCtrl", wxTextCtrl)->ChangeValue(clock);
 }
 
 void GuiXml::onVideoNumber(wxCommandEvent&WXUNUSED(event))
@@ -2016,7 +2129,7 @@ void GuiXml::onXmlBaudT(wxCommandEvent&event)
         XRCCTRL(*this, "XmlClearRam", wxCheckBox)->SetValue(true);
         computerConfiguration.clearRam = true;
         computerConfiguration.videoTerminalConfiguration.baudT = event.GetSelection();
-        if (!computerConfiguration.videoTerminalConfiguration.uart1854_defined && !computerConfiguration.videoTerminalConfiguration.uart16450_defined)
+        if (!computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined && !computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined)
         {
             computerConfiguration.videoTerminalConfiguration.baudR = event.GetSelection();
             XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->SetSelection(computerConfiguration.videoTerminalConfiguration.baudR);

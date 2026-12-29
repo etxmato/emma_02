@@ -3,14 +3,6 @@
 
 #include "video.h"
 
-class CharacterList8275
-{
-public:
-    wxCoord x;
-    wxCoord y;
-    CharacterList8275 *nextCharacter;
-};
-
 class i8275 : public Video
 {
 public:
@@ -24,20 +16,32 @@ public:
     Byte frameEf8275();
     Byte rowEf8275();
     void setRowEf8275(Byte value);
+    void setStatus(Byte value) {status_ = value;};
 
     void setClock(double clock);
     void setCycle();
-    void pRegWrite(Byte value);
-    void cRegWrite(Byte value);
+    void pRegWrite(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setCharRow(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setVerticalRetrace(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setRowsFrame(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setUnderline(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setLinesRow(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setCursorFormat(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setHorizontalRetrace(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setCursorChar(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setCursorRow(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    void cRegWrite(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setBurstSpaceCode(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
+    int setDmaCyclesBurst(Byte value, int showTrace = SHOW_ADDRESS_TRACE);
     Byte pRegRead();
     Byte sRegRead();
     Byte read8275CharRom(Word addr);
     void write8275CharRom(Word addr, Byte value);
     Byte read8275VideoRam(Word addr);
     void write8275VideoRam(Word addr, Byte value);
-    void copyScreen();
     void drawScreen();
-    void blinkScreen8275();
+    void blinkScreen();
+    int copyScreenHeight();
     void draw8275(Word addr, Byte value);
     void drawCharacter8275(int x, int y, Byte value, bool cursor, Word addr);
     void setInterlace(bool status);
@@ -46,17 +50,16 @@ public:
     void onF3();
 
 private:
-    Byte i8275ram_[5120];
-    bool cursorReset_[5120];
-    bool reverseScr_[5120];
-    bool underlineScr_[5120];
-    bool highlightScr_[5120];
-    int gpaScr_[5120];
-    bool blinkScr_[5120];
-    bool graphicLineScr_[5120];
-    Byte i8275CharRom_[8192];
+    Byte i8275ram_[0x2000];
+    bool cursorReset_[0x2000];
+    bool reverseScr_[0x2000];
+    bool underlineScr_[0x2000];
+    bool highlightScr_[0x2000];
+    int gpaScr_[0x2000];
+    bool blinkScr_[0x2000];
+    bool graphicLineScr_[0x2000];
+    Byte i8275CharRom_[0x2000];
 
-    CharacterList8275 *characterListPointer8275;
     I8275Configuration i8275Configuration_;
 
     int cycleValue8275_;
@@ -73,11 +76,8 @@ private:
     int verticalRetraceCycleSize8275_;
     int fullCycleSize8275_;
 
-    bool reBlink_;
-
     bool interlace_;
     int videoM_;
-    int updateCharacter8275_;
 
     int screenLocation_;
     int bufferLocation_;

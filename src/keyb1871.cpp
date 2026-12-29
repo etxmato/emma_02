@@ -31,10 +31,6 @@
     #include "wx/wx.h"
 #endif
 
-#ifdef __WXMSW__
-#include "wx/msw/private.h"
-#endif
-
 #if !wxUSE_COMBOCTRL
     #error "Please set wxUSE_COMBOCTRL to 1 and rebuild the library."
 #endif
@@ -471,7 +467,7 @@ void Keyb1871::diagOut(Byte value)
     {
         case 0:
             debounceCounter_ = 4000;
-            p_Main->eventDebounceTimer();
+            p_Main->guiDebounceTimer();
         break;
             
         case 0x10:

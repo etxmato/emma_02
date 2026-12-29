@@ -214,11 +214,11 @@
     <vt type="vt100" connection="serial">
         <font>vt100.bin</font>
         <ef pol="rev">3</ef>
-        <q></q>
+        <q pol="rev"></q>
         <caps />
         <baud type="receive" correction="2">9600</baud>
         <baud type="transmit" correction="2">9600</baud>
-        <border>0x0</border>
+        <border>5x5</border>
         <color type="fore">0, 255, 0</color>
         <color type="back">0, 0x40, 0</color>
         <color type="high">0, 0xff, 0</color>
@@ -226,6 +226,10 @@
 
     <debugger>
         <scrt mode="on">
+            <call reg="4" init="yes">0x8ADB</call>
+            <return reg="5" init="yes">0x8AED</return>
+            <call reg="4">0x9E0A</call>
+            <return reg="5">0x9E1A</return>
             <call reg="4">0xB6E8</call>
             <return reg="5">0xACF2</return>
         </scrt>

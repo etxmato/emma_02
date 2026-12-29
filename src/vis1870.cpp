@@ -49,13 +49,14 @@ BEGIN_EVENT_TABLE(VIS1870, wxFrame)
     EVT_SIZE(VIS1870::onSize)
 END_EVENT_TABLE()
 
-VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, Vis1870Configuration vis1870Configuration)
+VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, double zoom, double clock, Vis1870Configuration vis1870Configuration, int statusBarType)
 : Video(title, pos, size)
 {
     clock_ = clock;
     colourIndex_ = 0;
     videoClock_ = vis1870Configuration.videoClock;
     vis1870Configuration_ = vis1870Configuration;
+    statusBarType_ = statusBarType;
     videoNumber_ = vis1870Configuration.videoNumber;
     pageMemoryMask_ = vis1870Configuration.pageMemSize;
     pageMemorySize_ = vis1870Configuration.pageMemSize;
@@ -74,9 +75,6 @@ VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, 
 
     fullScreenSet_ = false;
     zoom_ = zoom;
-
-    double intPart;
-    zoomFraction_ = (modf(zoom_, &intPart) != 0);
 
     videoType_ = VIDEOXML1870;
 
@@ -128,7 +126,7 @@ VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, 
         videoHeight_ = shownLinesPerCharacters_*vis1870Configuration_.maxScreenLines;
     }
 
-    switch (vis1870Configuration_.statusBarType)
+    switch (statusBarType_)
     {
         case STATUSBAR_COMX:
             comxStatusBarPointer = new ComxStatusBar(this);
@@ -149,50 +147,32 @@ VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, 
         break;
     }
 
+    vismacRegisterLatch_ = 0;
+
     setCycle();
 
     videoScreenPointer = new VideoScreen(this, wxSize(videoWidth_, videoHeight_), zoom, videoNumber_);
     
-    screenCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
-    screenScrollCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
+    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
-    dcScroll.SelectObject(*screenScrollCopyPointer);
-    
-#if defined(__WXMAC__)
-    gc = wxGraphicsContext::Create(dcMemory);
-    gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+
+    // The software framebuffer is enabled on ALL platforms (see video.h/
+    // video.cpp); render per-pixel drawing through it (one DrawBitmap per
+    // frame instead of per-pixel draws).
 
     this->SetClientSize((videoWidth_+2*borderX_[videoType_])*zoom_, (videoHeight_+2*borderY_[videoType_])*zoom_);
     this->SetBackgroundColour(wxColour(0, 0, 0));
-    characterListPointer = NULL;
 }
 
 VIS1870::~VIS1870()
 {
-    CharacterList *temp;
-
     dcMemory.SelectObject(wxNullBitmap);
-    dcScroll.SelectObject(wxNullBitmap);
     delete videoScreenPointer;
     if (!v1870Configured_)
         return;
     delete screenCopyPointer;
-    delete screenScrollCopyPointer;
-#if defined(__WXMAC__)
-    delete gc;
-#endif
-    if (updateCharacter_)
-    {
-        while(characterListPointer != NULL)
-        {
-            temp = characterListPointer;
-            characterListPointer = temp->nextCharacter;
-            delete temp;
-        }
-    }
 
-    if (vis1870Configuration_.statusBarType != STATUSBAR_NONE)
+    if (statusBarType_ != STATUSBAR_NONE)
         delete statusBarPointer;
 }
 
@@ -218,7 +198,7 @@ bool VIS1870::configure1870()
     p_Main->configureMessage(&vis1870Configuration_.ioGroupVector, "Video Interface System CDP 1869/1870");
     
     p_Computer->setOutType(&vis1870Configuration_.ioGroupVector, vis1870Configuration_.outputInterruptEnable, "Interrupt enable");
-    p_Computer->setOutType(&vis1870Configuration_.ioGroupVector, vis1870Configuration_.outputInterruptReset, "Interrupt reset");
+    p_Computer->setOutType(&vis1870Configuration_.ioGroupVector, vis1870Configuration_.outputInterruptReset, "Interrupt request");
     if (vis1870Configuration_.outputWrite.portNumber[0] == -1 && vis1870Configuration_.outputSelect.portNumber[0] == -1)
     {
         p_Main->message("	Output 3 to 7: VIS OUT 3 to 7");
@@ -264,7 +244,7 @@ bool VIS1870::configure1870()
         message.Printf("	%d Characters with size: 6x%d\n", (charMemorySize_+1)/maxLinesPerCharacters_, linesPerCharacters_);
     p_Main->message(message);
 
-    if (vis1870Configuration_.statusBarType != STATUSBAR_NONE)
+    if (statusBarType_ != STATUSBAR_NONE)
     {
         statusBarPointer->init(vis1870Configuration_.expansionConfiguration_defined);
         statusBarPointer->configure(vis1870Configuration_.statusBarLedOut);
@@ -353,7 +333,6 @@ void VIS1870::init1870()
     reBlit_ = false;
     newBackGround_ = false;
     extraBackGround_ = false;
-    updateCharacter_ = false;
     vismacBlink_ = false;
     graphicMode_ = false;
     pcbBit_ = 0;
@@ -365,6 +344,58 @@ Byte VIS1870::ef1_1870()
     return ef1Value_^vis1870Configuration_.ef.reverse;
 }
 
+void VIS1870::setRegisterSelect_1870(Byte value, int showTrace)
+{
+    vismacRegisterLatch_ = value;
+    p_Main->setVisRegister(VIS_REGISTER, value, showTrace);
+}
+
+Word VIS1870::setOutData_1870(Word address, Byte value, int showTrace)
+{
+    switch (vismacRegisterLatch_)
+    {
+        case 0x20:
+            vis1870Pointer->out2_1870(value);
+            showTrace = p_Main->setVisRegister(VIS_DATA, value, showTrace);
+            p_Main->setVisRegister(VIS_COLOR_LATCH, value, showTrace);
+            return value;
+        break;
+            
+        case 0x30:
+            vis1870Pointer->out3_1870(value);
+            showTrace = p_Main->setVisRegister(VIS_DATA, value, showTrace);
+            p_Main->setVisRegister(VIS_R3, value, showTrace);
+            return value;
+        break;
+        
+        case 0x40:
+            vis1870Pointer->out4_1870(address);
+            showTrace = p_Main->setVisRegister(VIS_DATA, address, showTrace);
+            p_Main->setVisRegister(VIS_R4, address, showTrace);
+        break;
+            
+        case 0x50:
+            vis1870Pointer->out5_1870(address);
+            showTrace = p_Main->setVisRegister(VIS_DATA, address, showTrace);
+            showTrace = p_Main->setVisRegister(VIS_R5_1, (Byte)(address >> 8), showTrace);
+            p_Main->setVisRegister(VIS_R5_0, (Byte)(address & 0xe9), showTrace);
+        break;
+            
+        case 0x60:
+            vis1870Pointer->out6_1870(address);
+            showTrace = p_Main->setVisRegister(VIS_DATA, address, showTrace);
+            p_Main->setVisRegister(VIS_R6, address, showTrace);
+        break;
+            
+        case 0x70:
+            vis1870Pointer->out7_1870(address);
+            showTrace = p_Main->setVisRegister(VIS_DATA, address, showTrace);
+            p_Main->setVisRegister(VIS_R7, address, showTrace);
+        break;
+    }
+    return address;
+}
+
 void VIS1870::out2_1870(Byte value)
 {
     vismacColorLatch_ = value;
@@ -372,7 +403,7 @@ void VIS1870::out2_1870(Byte value)
 
 void VIS1870::out3_1870(Byte value)
 {
-    Byte old;
+        Byte old;
 
     old = register3_;
     register3_ = value;
@@ -448,16 +479,9 @@ void VIS1870::out5_1870(Word address)
     if ((old & 0x8) != (register5_ & 0x8)) // && (computerType_ == COMX))
     {
         if (fullScreenSet_)
-        {
             changeScreenSize();
-        }
         else
         {
-            dcMemory.SelectObject(wxNullBitmap);
-            dcScroll.SelectObject(wxNullBitmap);
-            delete screenCopyPointer;
-            delete screenScrollCopyPointer;
-            
             int height;
             if (linesPerCharacters_ != 16)
                 height = linesPerCharacters_*rowsPerScreen_*pixelHeight_;
@@ -468,17 +492,18 @@ void VIS1870::out5_1870(Word address)
                 videoWidth_ = height;
             else
                 videoHeight_ = height;
-            
-            screenCopyPointer = new wxBitmap(2*offsetX_+videoWidth_, 2*offsetY_+videoHeight_);
-            screenScrollCopyPointer = new wxBitmap(videoWidth_, videoHeight_);
-            dcMemory.SelectObject(*screenCopyPointer);
-            dcScroll.SelectObject(*screenScrollCopyPointer);
 
-#ifdef __WXMAC__
-            delete gc;
-            gc = wxGraphicsContext::Create(dcMemory);
-            gc->SetAntialiasMode(wxANTIALIAS_NONE);
-#endif
+            {
+                // R5 bit 3 can change on the emulation thread while the GUI
+                // paint handler is blitting from dcMemory; hold the lock while
+                // replacing the selected bitmap (todo 17).
+                wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+                dcMemory.SelectObject(wxNullBitmap);
+                delete screenCopyPointer;
+                
+                screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+                dcMemory.SelectObject(*screenCopyPointer);
+            }
 
             setScreenSize();
         }
@@ -529,18 +554,18 @@ void VIS1870::out7_1870(Word address)
         {
             if ((register7_ == (old+40)) || ((register7_ == 0) && (old == 920)))
             {
-                dcScroll.Blit(0, 0, videoWidth_, videoHeight_-linesPerCharacters_, &dcMemory, offsetX_, linesPerCharacters_+offsetY_);
-                dcScroll.Blit(0, videoHeight_-linesPerCharacters_, videoWidth_, linesPerCharacters_, &dcMemory, offsetX_, 0);
-                dcMemory.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcScroll, 0, 0);
-                reBlit_ = true;
+                // Framebuffer path: dcMemory is rebuilt from the software
+                // framebuffer on every flush on all platforms, so a dcMemory
+                // scroll blit would be lost. Instead request a full redraw -
+                // drawTextScreen() starts at the new register7_, regenerating
+                // the scrolled screen into the framebuffer (fast memory
+                // writes, no per-pixel draws).
+                reDraw_ = true;
                 return;
             }
             if ((register7_ == (old-40)) || ((register7_ == 920) && (old == 0)))
             {
-                dcScroll.Blit(0, linesPerCharacters_, videoWidth_, videoHeight_-linesPerCharacters_, &dcMemory, offsetX_, offsetY_);
-                dcScroll.Blit(0, 0, videoWidth_, linesPerCharacters_, &dcMemory, offsetX_, videoHeight_-linesPerCharacters_+offsetY_);
-                dcMemory.Blit(offsetX_, offsetY_, videoWidth_, videoHeight_, &dcScroll, 0, 0);
-                reBlit_ = true;
+                reDraw_ = true;
                 return;
             }
         }
@@ -572,9 +597,8 @@ void VIS1870::cycle1870()
         {
             changeScreenSize();
             if (!fullScreenSet_)
-                if (vis1870Configuration_.statusBarType != STATUSBAR_NONE)
+                if (statusBarType_ != STATUSBAR_NONE)
                     p_Main->v1870BarSizeEvent();
-            changeScreenSize_ = false;
         }
 
         copyScreen();
@@ -584,9 +608,11 @@ void VIS1870::cycle1870()
         ef1Value_ = efNonDisplay_;
         nonDisplay_ = true;
         videoSyncCount_++;
+        if (p_Main->getTraceSync())
+            p_Main->debugTrace("      Vertical Sync VIS1870");
         if (!displayOff_)
         {
-            if (vis1870Configuration_.interruptMode == INT_MODE2)
+                        if (vis1870Configuration_.interruptMode == INT_MODE2)
                 p_Computer->requestInterrupt(INTERRUPT_TYPE_VIS, true, vis1870Configuration_.picInterrupt);
             if (interruptEnabled_ && vis1870Configuration_.interruptMode == INT_MODE4)
                 p_Computer->requestInterrupt(INTERRUPT_TYPE_VIS, true, vis1870Configuration_.picInterrupt);
@@ -670,6 +696,7 @@ int VIS1870::writeCramText(Word address, Byte v)
     address &= CmaMask_;
     address += ((pageMemory_[ac]&pcbMask_) * maxLinesPerCharacters_);
 
+    
     if (charMemoryIsRom_ && address >= romAddress_)
         return -1;
     
@@ -902,99 +929,12 @@ void VIS1870::writeCramDirect(Word address, Byte value)
     reDraw_ = true;
 }
 
-void VIS1870::copyScreen()
-{
-    if (p_Main->isZoomEventOngoing())
-        return;
-
-    if (reColour_)
-    {
-        for (int i=0; i<numberOfColours_; i++)
-        {
-            colour_[i] = colourNew_[i];
-            brushColour_[i] = brushColourNew_[i];
-            penColour_[i] = penColourNew_[i];
-        }
-        for (int i=0; i<10; i++)
-        {
-            borderX_[i] = borderXNew_[i];
-            borderY_[i] = borderYNew_[i];
-        }
-        setScreenSize();
-        reDraw_ = true;
-        reBlit_ = true;
-        newBackGround_ = true;
-        reColour_ = false;
-    }
-
-    if (reCycle_)
-        setCycle();
-
-    if (reDraw_)
-        drawScreen();
-
-#if defined(__WXMAC__)
-    if (reBlit_ || reDraw_)
-    {
-        p_Main->eventRefreshVideo(false, videoNumber_);
-        reBlit_ = false;
-        reDraw_ = false;
-    }
-#else
-    if (extraBackGround_ && newBackGround_)
-        drawExtraBackground(colour_[colourIndex_+backGround_]);
-
-    CharacterList *temp;
-
-    if (reBlit_ || reDraw_)
-    {
-        videoScreenPointer->blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
-        reBlit_ = false;
-        reDraw_ = false;
-        if (updateCharacter_)
-        {
-            updateCharacter_ = false;
-            while(characterListPointer != NULL)
-            {
-                temp = characterListPointer;
-                characterListPointer = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-    if (updateCharacter_)
-    {
-        updateCharacter_ = false;
-        if (vis1870Configuration_.rotateScreen)
-        {
-            while(characterListPointer != NULL)
-            {
-                videoScreenPointer->blit(offsetX_+videoWidth_-linesPerCharacters_-characterListPointer->y, offsetY_+characterListPointer->x, linesPerCharacters_, 6, &dcMemory, offsetX_+videoWidth_-linesPerCharacters_-characterListPointer->y, offsetY_+characterListPointer->x);
-                temp = characterListPointer;
-                characterListPointer = temp->nextCharacter;
-                delete temp;
-            }
-        }
-        else
-        {
-            while(characterListPointer != NULL)
-            {
-                videoScreenPointer->blit(offsetX_+(characterListPointer->x*pixelWidth_), offsetY_+ (characterListPointer->y*pixelHeight_), 6*pixelWidth_, linesPerCharacters_*pixelHeight_, &dcMemory, offsetX_+characterListPointer->x*pixelWidth_, offsetY_+characterListPointer->y*pixelHeight_);
-                temp = characterListPointer;
-                characterListPointer = temp->nextCharacter;
-                delete temp;
-            }
-        }
-    }
-#endif
-}
-
 void VIS1870::drawScreen()
 {
     setColour(colourIndex_+backGround_);
     drawRectangle(0, 0, videoWidth_ + 2*offsetX_, videoHeight_ + 2*offsetY_);
 
-    if (displayOff_)
+    if (displayOff_ && !vis1870Configuration_.renderWhenDisplayOff)
     {
         return;
     }
@@ -1068,7 +1008,7 @@ void VIS1870::drawCharacter(wxCoord x, wxCoord y, Byte v, int address)
 void VIS1870::drawCharacterAndBackground(wxCoord x, wxCoord y, Byte v, int address)
 {
     Byte pcb = (v & 0x80) ? 1 : 0;
-    if (displayOff_)
+        if (displayOff_ && !vis1870Configuration_.renderWhenDisplayOff)
         return;
     v &= pcbMask_;
     int a = v * maxLinesPerCharacters_;
@@ -1087,22 +1027,9 @@ void VIS1870::drawCharacterAndBackground(wxCoord x, wxCoord y, Byte v, int addre
             drawLine(x*pixelWidth_, i*pixelHeight_, characterMemory_[a&charMemorySize_], pcb, address);
         a++;
     }
-#if defined(__WXMAC__) || defined(__linux__)
+    // Full-frame refresh on all platforms: the software framebuffer flushes
+    // the whole plane each frame.
     reBlit_ = true;
-#else
-    if (reBlit_)  return;
-    if (zoomFraction_)
-        reBlit_ = true;
-    else
-    {
-        updateCharacter_ = true;
-        CharacterList *temp = new CharacterList;
-        temp->x = x;
-        temp->y = y;
-        temp->nextCharacter = characterListPointer;
-        characterListPointer = temp;
-    }
-#endif
 }
 
 void VIS1870::drawLine(wxCoord x,wxCoord y,Byte v,Byte pcb, int address)
@@ -1215,22 +1142,22 @@ void VIS1870::drawBackgroundLine(wxCoord x, wxCoord y)
 
 void VIS1870::reDrawBar()
 {
-    if (vis1870Configuration_.statusBarType == STATUSBAR_NONE)
+    if (statusBarType_ == STATUSBAR_NONE)
         return;
     
     statusBarPointer->reDrawBar();
-    if (vis1870Configuration_.statusBarType == STATUSBAR_COMX)
+    if (statusBarType_ == STATUSBAR_COMX)
         updateComxExpansionLed(true);
 }
 
 void VIS1870::updateComxExpansionLed(bool status)
 {
-    p_Main->eventUpdateLedStatus(status, p_Computer->getSelectedSlot(), 0);
+    p_Main->guiUpdateLedStatus(status, p_Computer->getSelectedSlot(), 0);
 }
 
 void VIS1870::updateComxStatusLed(bool status)
 {
-    p_Main->eventUpdateLedStatus(status, p_Computer->getSelectedSlot(), 1);
+    p_Main->guiUpdateLedStatus(status, p_Computer->getSelectedSlot(), 1);
 }
 
 void VIS1870::updateStatusLed(bool status, int card, int i)
@@ -1349,7 +1276,7 @@ void VIS1870::setFullScreen(bool fullScreenSet)
 {
     fullScreenSet_ = fullScreenSet;
 #ifdef __WXMAC__
-    if (vis1870Configuration_.statusBarType != STATUSBAR_NONE)
+    if (statusBarType_ != STATUSBAR_NONE)
     {
         if (fullScreenSet)
             SetStatusBar(NULL);
@@ -1363,7 +1290,7 @@ void VIS1870::setFullScreen(bool fullScreenSet)
 void VIS1870::onF3()
 {
     fullScreenSet_ = !fullScreenSet_;
-    p_Main->eventVideoSetFullScreen(fullScreenSet_, videoNumber_);
+    p_Main->guiVideoSetFullScreen(fullScreenSet_, videoNumber_);
 }
 
 void VIS1870::reBlit(wxDC &dc)
@@ -1374,7 +1301,10 @@ void VIS1870::reBlit(wxDC &dc)
     if (!memoryDCvalid_)
         return;
 
-    dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    {
+        wxCriticalSectionLocker lock(dcMemoryCriticalSection_);
+        dc.Blit(0, 0, videoWidth_+2*offsetX_, videoHeight_+2*offsetY_, &dcMemory, 0, 0);
+    }
 
     if (extraBackGround_ && newBackGround_)
     {

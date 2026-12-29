@@ -583,7 +583,7 @@
                     <string name="proxy-Id name">"wxID_STATIC"</string>
                     <long name="proxy-Id value">5105</long>
                     <string name="proxy-Implementation filename">""</string>
-                    <string name="proxy-Label">"Emma 02 is emulating the CDP18S020 Evaluation Kit, COMX-35, COMiX-35, Cosmac Elf, Cosmac Elf 2000, Cosmac Microtutor I, Cosmac Microtutor II, Cosmac VIP, Cosmac VIP II, Cidelsa Arcade Game Console, Conic (Apollo, Mustang, MPT-02 and M1200), Cosmicos, Cybervision 2001, EFA-Datorn, ETI-660, FRED 1, FRED 1.5, HEC1802, HUG1802, Infinite UC1800, JVIP, Macbug, Membership Card, Netronics ELF II, Oscom Nano, PECOM 32, PECOM 64, Pico/Elf V2, Quest Super Elf, RCA COSMAC Computer Game System, RCA COSMAC Development System, RCA COSMAC Microboard Computer, RCA MicroDisk Development System MS2000, RCA Microboard Computer Development System, RCA Studio II, RCA Studio III, RCA Studio IV, RCA Video Coin Arcade Console, SBC1802, Studio 2020, Telmac 1800, Telmac 2000, Telmac TMC-600, VELF, VIP2K Membership Card, VIS1802, VP3000 Interactive Data Terminal, VT1802 and Visicom COM-100"</string>
+                    <string name="proxy-Label">"Emma 02 is emulating the CDP18S020 Evaluation Kit, COMX-35, COMiX-35, Cosmac Elf, Cosmac Elf 2000, Cosmac Microtutor I, Cosmac Microtutor II, Cosmac VIP, Cosmac VIP II, CT Payphone, Cidelsa Arcade Game Console, Conic (Apollo, Mustang, MPT-02 and M1200), Cosmicos - COSmac MIcro COmputer System, CyberVision 2001, EDUKIT, EFA-Datorn, ETI-660, FRED I, FRED II, FRED III, HEC1802, HUG1802, Infinite UC1800, JVIP, MSI/88e, Macbug, Membership Card, Mephisto, Netronics ELF II, Oscom Nano, PECOM 32, PECOM 64, PTC-701, Pico/Elf V2, Quest Super Elf, RCA APT VP4801, RCA COSMAC Computer Game System, RCA COSMAC Development System, RCA COSMAC Microboard Computer, RCA MicroDisk Development System MS2000, RCA Microboard Computer Development System, RCA Studio II, RCA Studio III, RCA Studio IV, RCA Video Coin Arcade Console, SBC1802, Studio 2020, System 00, Telmac 1800, Telmac 2000, Telmac TMC-600, VELF, VIP2K Membership Card, VIS1802, VP3000 Interactive Data Terminal, VT1802 and Visicom COM-100"</string>
                     <string name="proxy-Member variable name">""</string>
                     <string name="proxy-Name">""</string>
                     <string name="proxy-Platform">"&lt;Any platform&gt;"</string>
@@ -680,7 +680,7 @@
                     <string name="proxy-Id name">"wxID_STATIC"</string>
                     <long name="proxy-Id value">5105</long>
                     <string name="proxy-Implementation filename">""</string>
-                    <string name="proxy-Label">"Emma 02 Copyright (C) 2007-2025 Marcel van Tongeren, 
+                    <string name="proxy-Label">"Emma 02 Copyright (C) 2007-2026 Marcel van Tongeren, 
 core based on RCS Elf Emulator copyright (C) 2006 by Michael H Riley"</string>
                     <string name="proxy-Member variable name">""</string>
                     <string name="proxy-Name">""</string>
@@ -1293,7 +1293,7 @@ core based on RCS Elf Emulator copyright (C) 2006 by Michael H Riley"</string>
                   <string name="proxy-Id name">"wxID_STATIC"</string>
                   <long name="proxy-Id value">5105</long>
                   <string name="proxy-Implementation filename">""</string>
-                  <string name="proxy-Label">"Special Thanks to: Niamh Barrett, Mike Riley, Dennis Heijmans, Shay Green, Frank van Tongeren, Peter de Vroomen, Barend Scholtus, Stefan de Bruin, Han de Bruin, Richard Peters, Bob Armstrong, Curt Coder, Miodrag Milanovic, Bruce Czerniec, Ray Sills, Sly DC, Paul Messinger, Eric Tchong, Martijn Wenting, Lee Romanow, Matthew Mikolay, Lee Hart, David Winter, Brolly, William Donnelly, Ed Keefe, Paul Robson, Chuck Yakym, Bernie Murphy, David Schultz, Bill Rowe, FLiP, Herb Johnson, Mark Abene, Andy Modla, Florencia Pierri, Kevin Bunch, Fabrizio Caruso, Branko Trenkoski, Craig Ledbetter, Gaston Williams, David Madole, Wayne Hortensius, Glenn Jolly, Marc Bertrand, Nobuyoshi Takeshita and Todd Ferguson"</string>
+                  <string name="proxy-Label">"Special Thanks to: Niamh Barrett, Mike Riley, Dennis Heijmans, Shay Green, Frank van Tongeren, Peter de Vroomen, Barend Scholtus, Stefan de Bruin, Han de Bruin, Richard Peters, Bob Armstrong, Curt Coder, Costas Skordis, Miodrag Milanovic, Bruce Czerniec, Ray Sills, Sly DC, Paul Messinger, Eric Tchong, Martijn Wenting, Lee Romanow, Matthew Mikolay, Lee Hart, David Winter, Brolly, William Donnelly, Ed Keefe, Paul Robson, Chuck Yakym, Bernie Murphy, David Schultz, Bill Rowe, FLiP, Herb Johnson, Mark Abene, Andy Modla, Florencia Pierri, Kevin Bunch, Fabrizio Caruso, Branko Trenkoski, Craig Ledbetter, Gaston Williams, David Madole, Wayne Hortensius, Glenn Jolly, Marc Bertrand, Nobuyoshi Takeshita, Todd Ferguson and Marko Šolajić"</string>
                   <string name="proxy-Member variable name">""</string>
                   <string name="proxy-Name">""</string>
                   <string name="proxy-Platform">"&lt;Any platform&gt;"</string>
@@ -2388,7 +2388,7 @@ core based on RCS Elf Emulator copyright (C) 2006 by Michael H Riley"</string>
                     <string name="proxy-Id name">"wxID_STATIC"</string>
                     <long name="proxy-Id value">5105</long>
                     <string name="proxy-Implementation filename">""</string>
-                    <string name="proxy-Label">"Hagley Museum and Library: Sarnoff/RCA Collection - Joseph A. Weisbecker's archived manuscripts and materials - Accession 2464 -Box Number AVD B41: Chip 8, Coin Arcade, FRED 1, FRED 1.5, VIP and Studio II and III SW. See readme and/or txt files for details"</string>
+                    <string name="proxy-Label">"Hagley Museum and Library: Sarnoff/RCA Collection - Joseph A. Weisbecker’s archived manuscripts and materials - Accession 2464 -Box Number AVD B41: Chip 8, Coin Arcade, FRED 1, FRED 1.5, VIP and Studio II and III SW. See readme and/or txt files for details"</string>
                     <string name="proxy-Member variable name">""</string>
                     <string name="proxy-Name">""</string>
                     <string name="proxy-Platform">"&lt;Any platform&gt;"</string>
@@ -2541,7 +2541,7 @@ core based on RCS Elf Emulator copyright (C) 2006 by Michael H Riley"</string>
                     <string name="proxy-Id name">"wxID_STATIC"</string>
                     <long name="proxy-Id value">5105</long>
                     <string name="proxy-Implementation filename">""</string>
-                    <string name="proxy-Label">"The following libraries are licensed under the GNU Lesser General Public License (LGPL): wxWidgets, wxCurl, Blargg’s Blip Buffer library, libserialport, SDL (Simple DirectMedia Library) and SDL Audioin. Parts of EMULIB (by Bob Armstrong) are used for TU58 emulation and is licended under the GNU Affero General Public License. Curl and libcurl are licensed under a MIT/X derivate license."</string>
+                    <string name="proxy-Label">"The following libraries are licensed under the GNU Lesser General Public License (LGPL): wxWidgets, wxCurl, Blargg’s Blip Buffer library, libserialport, SDL (Simple DirectMedia Library) and SDL Audioin. Parts of EMULIB (by Bob Armstrong) are used for TU58 emulation and is licended under the GNU Affero General Public License. Curl and libcurl are licensed under a MIT/X derivate license. OpenSSL (used for the HTTPS downloads in the Windows XP and Windows 2000 builds) is licensed under the OpenSSL License and the original SSLeay License (see the OpenSSL LICENSE file)."</string>
                     <string name="proxy-Member variable name">""</string>
                     <string name="proxy-Name">""</string>
                     <string name="proxy-Platform">"&lt;Any platform&gt;"</string>

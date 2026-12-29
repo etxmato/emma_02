@@ -37,7 +37,7 @@ public:
 class Til313 : public Til
 {
 public:
-    Til313();
+    Til313(wxString image = "til313");
     ~Til313();
 
     void init(wxDC& dc, int x, int p);
@@ -59,6 +59,8 @@ public:
     
 private:    
     bool upsideDown_;
+    bool turnedOff_;
+    bool dpStatus_;
     
     wxBitmap *til313BitmapPointer_led_off;
     wxBitmap *til313BitmapPointer_led_on;

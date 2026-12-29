@@ -41,6 +41,13 @@
 // The cURL library header:
 #include <curl/curl.h>
 
+#if defined(__WXMSW__) && !wxCHECK_VERSION(2,9,0)
+    // curl.h pulls in <windows.h> before wx has undefined its GetClassInfo macro
+    // (wx/msw/winundef.h), so the wxCurl class declarations would become
+    // GetClassInfoA in this translation unit only. Re-apply wx cleanup (2.8 only).
+    #include "wx/msw/wrapwin.h"
+#endif
+
 
 
 // base.h: wxWidgets Declarations for Event Types.
@@ -361,11 +368,17 @@ public:
 
     //! Sets a transfer option for this libCURL session instance.
     //! See the curl_easy_setopt() function call for more info.
-    bool SetOpt(CURLoption option, ...);
+    // NOTE: the last named parameter is deliberately declared as the
+    //       promoted type (int), not as CURLoption/CURLINFO. Passing an enum
+    //       through "..." applies the default argument promotions, and
+    //       va_start() on a parameter that undergoes promotion is undefined
+    //       behavior (clang -Wvarargs). See the definitions for the casts back
+    //       to the libCURL enum types.
+    bool SetOpt(int option, ...);
 
     //! Gets an info from this libCURL session instance.
     //! See the curl_easy_getinfo() function call for more info.
-    bool GetInfo(CURLINFO info, ...) const;
+    bool GetInfo(int info, ...) const;
 
     //! Start the operation as described by the options set previously with #SetOpt.
     //! If you set CURLOPT_UPLOAD to zero and the CURLOPT_WRITEFUNCTION and CURLOPT_WRITEDATA
@@ -576,6 +589,7 @@ protected:
     wxCharBuffer            m_szUsername;
     wxCharBuffer            m_szPassword;
     wxCharBuffer            m_szUserPass;
+    wxCharBuffer            m_szCaFile;
 
     long                    m_iHostPort;
 

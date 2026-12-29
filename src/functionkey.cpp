@@ -22,6 +22,7 @@
 #include "functionkey.h"
 
 #include "wx/xrc/xmlres.h"             
+#include "xrc_compat.h"
 
 int keyUsed[] =
 {// 0  1  2  3  4  5  6  7  8  9
@@ -367,13 +368,9 @@ void FunctionKeyMapDialog::connectKeyDownEvent(wxWindow* pclComponent)
                           (wxObject*) NULL, 
                           this);
     
-    wxWindowListNode* pclNode = pclComponent->GetChildren().GetFirst(); 
-    while(pclNode) 
-    { 
-      wxWindow* pclChild = pclNode->GetData(); 
-      this->connectKeyDownEvent(pclChild); 
-      
-      pclNode = pclNode->GetNext(); 
+    for (wxWindowList::compatibility_iterator node = pclComponent->GetChildren().GetFirst(); node; node = node->GetNext())
+    {
+      this->connectKeyDownEvent((wxWindow*)node->GetData());
     } 
   } 
 } 

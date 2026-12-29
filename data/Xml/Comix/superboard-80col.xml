@@ -4,7 +4,7 @@
 <emmaconfig>
     
     <system>
-        <name>COMIX-35</name>
+        <name>COMiX-35</name>
         <config>SuperBoard &amp; 80 Column card</config>
         <clock>2.813</clock>
         <boot>0</boot>
@@ -246,6 +246,7 @@
         <ef>4</ef>
         <screen>80x24</screen>
         <char>8x8</char>
+        <border>6x6</border>
         <zoom>1.00</zoom>
         <pos>0,489</pos>
         <interlace />

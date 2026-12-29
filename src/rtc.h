@@ -69,4 +69,39 @@ private:
     double clockSpeed_;
 };
 
+class RtcMM58174
+{
+public:
+    RtcMM58174();
+    ~RtcMM58174() {};
+
+    void configureRtcMm58174(RtcMm58174Configuration rtcMm58174Configuration);
+    bool ioGroupMm58174(int ioGroup);
+    Byte readRtcMm58174(Word address, wxDateTime systemTime, wxDateTime xmlComputerTime);
+    wxDateTime writeRtcMm58174(Word address, Byte value, wxDateTime systemTime, wxDateTime xmlComputerTime);
+
+private:
+    RtcMm58174Configuration rtcMm58174Configuration_;
+
+    Byte registers_[16];
+    bool running_;
+};
+
+class RtcM48t58
+{
+public:
+    RtcM48t58();
+    ~RtcM48t58() {};
+
+    void configureRtcM48t58(RtcM48t58Configuration rtcM48t58Configuration, wxDateTime xmlComputerTime);
+    bool ioGroupRtcM48t58(int ioGroup);
+    Byte readRtcM48t58(Word address, Byte registerValue, wxDateTime systemTime, wxDateTime xmlComputerTime);
+    wxDateTime writeRtcM48t58(Word address, Byte value, wxDateTime systemTime, wxDateTime xmlComputerTime);
+
+private:
+    RtcM48t58Configuration rtcM48t58Configuration_;
+
+    int day_, month_, year_;
+};
+
 #endif  // RTC_H
