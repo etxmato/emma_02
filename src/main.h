@@ -151,6 +151,27 @@ public:
         for (size_t i = 0; i < dropped.size(); i++)
             delete dropped[i];
     }
+    // Discard only the calls queued by one Machine (or machine_ NULL for the
+    // primary), so killing a secondary does not drop the primary's pending
+    // GUI work and vice versa.
+    void DropPending(Machine *machine) {
+        std::deque<EmmaDeferredCall*> dropped;
+        {
+            wxCriticalSectionLocker lock(cs_);
+            for (std::deque<EmmaDeferredCall*>::iterator it = queue_.begin(); it != queue_.end(); )
+            {
+                if ((*it)->machine_ == machine)
+                {
+                    dropped.push_back(*it);
+                    it = queue_.erase(it);
+                }
+                else
+                    ++it;
+            }
+        }
+        for (size_t i = 0; i < dropped.size(); i++)
+            delete dropped[i];
+    }
 private:
     wxEventType type_;
     wxCriticalSection cs_;

@@ -149,7 +149,6 @@ GuiMain::GuiMain(const wxString& title, const wxPoint& pos, const wxSize& size, 
     tapeState_ = TAPE_STOP;
     turboOn_ = false;
     netTurboActive_ = false;
-    oldXmlFileName_ = "";
     batchConvertActive_ = false;
 }
 
@@ -1582,13 +1581,15 @@ void GuiMain::onBaudT(wxCommandEvent&event)
 
 void GuiMain::resetClearRamState()
 {
-    p_Main->guiSetCheckBox("XmlClearRam", false);
+    if (currentMachine()->isPrimary())
+        p_Main->guiSetCheckBox("XmlClearRam", false);
     computerConfiguration.clearRam = false;
 }
 
 void GuiMain::resetClearRtcState()
 {
-    p_Main->guiSetCheckBox("XmlClearRtc", false);
+    if (currentMachine()->isPrimary())
+        p_Main->guiSetCheckBox("XmlClearRtc", false);
     computerConfiguration.clearRtc = false;
 }
 

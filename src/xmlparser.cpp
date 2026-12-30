@@ -281,9 +281,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     wxFileName xmlFileName = wxFileName(xmlDir + xmlFile);
     wxDateTime newDate = xmlFileName.GetModificationTime();
     
-    if (oldXmlFileName_ == xmlDir + xmlFile)
+    if (currentMachine()->oldXmlFileName == xmlDir + xmlFile)
     {
-        if (newDate.IsEqualTo(oldXmlDate_))
+        if (newDate.IsEqualTo(currentMachine()->oldXmlDate))
         {
  //           p_Main->guiShowTextMessage("XML file not reloaded");
             return;
@@ -299,8 +299,11 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.fdcType_ = FDCTYPE_17XX;
 
     setCpuType("");
-    for (Byte instruction = 0xd0; instruction< 0xe0; instruction++)
-        p_Main->setNumberOfBytes(instruction, 1);
+    if (currentMachine()->isPrimary())
+    {
+        for (Byte instruction = 0xd0; instruction< 0xe0; instruction++)
+            p_Main->setNumberOfBytes(instruction, 1);
+    }
 
     computerInfo.ploadExtension = "";
     computerConfiguration.autoBootConfiguration.defined = false;
@@ -691,8 +694,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         return;
     }
 
-    oldXmlFileName_ = xmlDir + xmlFile;
-    oldXmlDate_ = newDate;
+    currentMachine()->oldXmlFileName = xmlDir + xmlFile;
+    currentMachine()->oldXmlDate = newDate;
 
     wxXmlNode *child = doc.GetRoot()->GetChildren();
     
@@ -10083,8 +10086,11 @@ void XmlParser::parseXml_Scrt(wxXmlNode &node)
                 addressInfo.address = (Word)parseXml_Number(*child);
                 addressInfo.initial = (child->GetAttribute("init", wxEmptyString) == "yes");
                 computerConfiguration.debuggerConfiguration.callAddresses.push_back(addressInfo);
-                p_Main->setJumpCorrection(0xd4, 2);
-                p_Main->setNumberOfBytes(0xd4, 3);
+                if (currentMachine()->isPrimary())
+                {
+                    p_Main->setJumpCorrection(0xd4, 2);
+                    p_Main->setNumberOfBytes(0xd4, 3);
+                }
             }
             break;
 

@@ -9,6 +9,7 @@
 using namespace std;
 
 #include "wx/thread.h"
+#include "wx/datetime.h"
 #include "definition.h"
 #include "computerconfig.h"
 #include "machinedebugger.h"
@@ -126,6 +127,23 @@ public:
     // Per-machine configuration (was GuiMain::computerConfiguration).
     ComputerConfiguration configuration;
 
+    // XML reload cache (was GuiMain::oldXmlFileName_/oldXmlDate_): per machine
+    // so two machines parsing the same XML file don't skip or share the cache.
+    wxString oldXmlFileName;
+    wxDateTime oldXmlDate;
+
+    // True for the primary machine (the one bound to the Main debugger/GUI).
+    bool isPrimary() const;
+
+    // Machine lifecycle (implemented in main.cpp). start() is the headless
+    // machine core used by secondary machines; the primary uses the same
+    // pieces interleaved with its Main GUI work in Main::onStart().
+    void prepareStart();
+    void createComputer(double percentageClock, int bass, int treble);
+    void startRun();
+    void start();
+    void kill();
+
     // Per-machine GUI selection/identity state (was GuiMain members).
     ComputerInfo computerInfo;
     ScreenInfo screenInfo;
@@ -214,10 +232,17 @@ public:
     size_t size() const { return machines_.size(); }
     Machine *at(size_t index) const { return machines_[index]; }
 
+    void requestStopAll()
+    {
+        for (size_t i=0; i<machines_.size(); i++)
+            machines_[i]->requestStop();
+    }
+
 private:
     vector<Machine *> machines_;
     Machine *primary_;
 };
+
 
 // Per-thread current machine. The emulation thread sets currentMachineTls in
 // RunComputer::Entry() to the Machine owning its Computer; the GUI thread
@@ -235,6 +260,11 @@ private:
 // Process-wide Suite, created in Emu1802::OnInit() and deleted in OnExit().
 extern Suite *p_Suite;
 extern EMMA_THREAD_LOCAL Machine *currentMachineTls;
+
+inline bool Machine::isPrimary() const
+{
+    return p_Suite != NULL && p_Suite->primary() == this;
+}
 
 inline Machine *currentMachine()
 {

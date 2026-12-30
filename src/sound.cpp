@@ -124,6 +124,7 @@ Sound::Sound()
     amplitudeTablesBuilt_ = false;
     audioLatchCoin_ = 0;        // until the first OUT 5 latch write; a tone-on before that is 25 kHz, not audible
     audioIn_ = false;
+    audioOut_ = false;
     stereo_ = 1;                // mono by default (as soundConfiguration.stereo); initSound() sets the real value
     toneChannels_ = 0;          // no channels until initSound(); loops over channels are no-ops before that
     noiseChannels_ = 0;
@@ -138,18 +139,21 @@ Sound::~Sound()
 
         ploadWavePointer->closeFile();
         delete ploadWavePointer;
-        p_Main->guiHwTapeStateChange(HW_TAPE_STATE_OFF);
+        if (currentMachine()->isPrimary())
+            p_Main->guiHwTapeStateChange(HW_TAPE_STATE_OFF);
     }
     if (ploadOn_ || ploadPaused_)
     {
         delete ploadWavePointer;
-        p_Main->guiSetTapeState(TAPE_STOP, tapeNumber_);
+        if (currentMachine()->isPrimary())
+            p_Main->guiSetTapeState(TAPE_STOP, tapeNumber_);
     }
     if (psaveOn_)
     {
         psaveWavePointer->closeFile();
         delete psaveWavePointer;
-        p_Main->guiSetTapeState(TAPE_STOP, tapeNumber_);
+        if (currentMachine()->isPrimary())
+            p_Main->guiSetTapeState(TAPE_STOP, tapeNumber_);
     }
     if (wavOn_)
         delete wavSoundPointer;
@@ -277,7 +281,7 @@ void Sound::setSoundType(int status)
         buildAmplitudeTables();
 }
 
-void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig)
+void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableOutput)
 {
     soundClock_ = computerConfig.clockSpeed_;
     percentageClock_ = percentageClock;
@@ -291,8 +295,8 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
     toneChannels_ = (stereo_ == 2) ? toneChannels : toneChannels * 2;
     noiseChannels_ = (stereo_ == 2) ? noiseChannels : noiseChannels * 2;
     realCassetteLoad_ = computerConfig.realCassetteLoad_;
-    audioIn_ = true;
-    audioOut_ = true;
+    audioIn_ = enableOutput;
+    audioOut_ = enableOutput;
     tapeNumber_ = "";
 
     setPsaveSettings();
@@ -350,21 +354,26 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
         inputSynthPointer[i]->output(i == 0 ? soundBufferPointerLeft : soundBufferPointerRight);
     }
 
-#if defined (__WXMAC__)
-    audioIn_ = false;
-#else
-    int result = SDL_Init(SDL_INIT_AUDIO);
-    if (result < 0)
-        p_Main->message("SDL audio initialization failed");
-    atexit(SDL_Quit);
-
-    result = SDL_InitAudioIn();
-    if(result < 0)
+    if (enableOutput)
     {
-        p_Main->message("SDL audio input initialization failed");
+#if defined (__WXMAC__)
         audioIn_ = false;
-    }
+#else
+        int result = SDL_Init(SDL_INIT_AUDIO);
+        if (result < 0)
+            p_Main->message("SDL audio initialization failed");
+        atexit(SDL_Quit);
+
+        result = SDL_InitAudioIn();
+        if(result < 0)
+        {
+            p_Main->message("SDL audio input initialization failed");
+            audioIn_ = false;
+        }
 #endif
+    }
+    else
+        audioIn_ = false;
 
     p_Computer->setSoundClockRate(computerConfig.clockSpeed_);
     if (soundBufferPointerLeft->set_sample_rate(SAMPLE_RATE))
@@ -436,30 +445,33 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
 
     // Output gain = slider, applied after the Blip synths (fixed volumes, see the headroom comment above).
     audioPointer->set_gain(gain_);
-    if (audioPointer->play_start(SAMPLE_RATE, 100) != 0)
+    if (enableOutput)
     {
-        if (p_Main->showSoundError())
+        if (audioPointer->play_start(SAMPLE_RATE, 100) != 0)
         {
-            int answer = wxMessageBox("SDL audio output could not be started\nCorrect audio configuration to run Emma 02 with correct speed\n\nShow this error next time?",
-                "Emma 02", wxICON_ERROR | wxYES_NO);
-
-            if (answer == wxNO)
+            if (p_Main->showSoundError())
             {
-                p_Main->hideSoundError();
-            }
-        }
-        else
-            p_Main->message("SDL audio output could not be started");
+                int answer = wxMessageBox("SDL audio output could not be started\nCorrect audio configuration to run Emma 02 with correct speed\n\nShow this error next time?",
+                    "Emma 02", wxICON_ERROR | wxYES_NO);
 
-        audioOut_ = false;
-    }
+                if (answer == wxNO)
+                {
+                    p_Main->hideSoundError();
+                }
+            }
+            else
+                p_Main->message("SDL audio output could not be started");
+
+            audioOut_ = false;
+        }
 #if defined (__WXMSW__) || defined(__linux__)
-    if (audioPointer->record_start(SAMPLE_RATE, gain_, inputChannel_) != 0)
-    {
-        p_Main->message("SDL audio input could not be started\n");
-        audioIn_ = false;
-    }
+        if (audioPointer->record_start(SAMPLE_RATE, gain_, inputChannel_) != 0)
+        {
+            p_Main->message("SDL audio input could not be started\n");
+            audioIn_ = false;
+        }
 #endif
+    }
     
     for (int i=0; i<toneChannels_; i++)
         toneSynthPointer[i]->update(soundTime_, 0);
@@ -471,7 +483,7 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
         record_pause(computerConfig.realCassetteLoad_);
     else
     {
-        if (realCassetteLoad_)
+        if (realCassetteLoad_ && currentMachine()->isPrimary())
             p_Main->setRealCasOff();
         realCassetteLoad_ = false;
     }

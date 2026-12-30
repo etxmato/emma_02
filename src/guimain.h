@@ -473,9 +473,6 @@ protected:
     
     wxString warningText_;
     
-    wxDateTime oldXmlDate_;
-    wxString oldXmlFileName_;
-    
     bool darkMode_;
     wxColour guiBackGround_;
     wxColour guiTextColour[GUI_COL_MAX];

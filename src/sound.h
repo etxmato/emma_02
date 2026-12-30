@@ -39,7 +39,7 @@ public:
     Sound();
     ~Sound();
 
-    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig);
+    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableOutput = true);
 
     void toneCoinOn();
     void toneCoinOff();

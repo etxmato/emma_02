@@ -565,8 +565,11 @@ Computer::~Computer()
         delete threadPointer;
         threadPointer = NULL;
     }
-    p_Main->turboOff();
-    p_Main->batchConvertStop();
+    if (currentMachine()->isPrimary())
+    {
+        p_Main->turboOff();
+        p_Main->batchConvertStop();
+    }
     saveRtc();
     if (nvramDetails.size() > 0)
         saveNvRam();
@@ -740,7 +743,8 @@ Computer::~Computer()
     if (currentComputerConfiguration.cdp1855Configuration.defined)
         delete cdp1855InstancePointer;
 
-    p_Main->writeXmlWindowConfig();
+    if (currentMachine()->isPrimary())
+        p_Main->writeXmlWindowConfig();
 }
 
 void Computer::onClose(wxCloseEvent&WXUNUSED(event) )
@@ -4559,7 +4563,18 @@ void Computer::onRun()
     }
 
     stopTape();
-    pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, chip8mainLoop_, &chip8mainLoopCount_, &chip8register12bit_, &pseudoProgramCounter_, &pseudoDataStack_, &pseudoLoaded_);
+    if (currentMachine()->isPrimary())
+        pseudoType_ = p_Main->getPseudoDefinition(&chip8baseVar_, chip8mainLoop_, &chip8mainLoopCount_, &chip8register12bit_, &pseudoProgramCounter_, &pseudoDataStack_, &pseudoLoaded_);
+    else
+    {
+        chip8baseVar_ = 0;
+        chip8mainLoopCount_ = 0;
+        chip8register12bit_ = false;
+        pseudoProgramCounter_ = 5;
+        pseudoDataStack_ = 0xD;
+        pseudoLoaded_ = false;
+        pseudoType_ = "";
+    }
 
     switch (currentComputerConfiguration.runPressType)
     {
@@ -5631,16 +5646,20 @@ void Computer::onWmSys00Button()
 
 void Computer::startComputer()
 {
-    for (std::vector<AssemblerConfiguration>::iterator assemblerInfo = currentComputerConfiguration.assemblerConfiguration.begin (); assemblerInfo != currentComputerConfiguration.assemblerConfiguration.end (); ++assemblerInfo)
+    if (currentMachine()->isPrimary())
     {
-        p_Main->assDefault(assemblerInfo->directoryName, assemblerInfo->fileName, assemblerInfo->code_start, assemblerInfo->code_end, assemblerInfo->end);
+        for (std::vector<AssemblerConfiguration>::iterator assemblerInfo = currentComputerConfiguration.assemblerConfiguration.begin (); assemblerInfo != currentComputerConfiguration.assemblerConfiguration.end (); ++assemblerInfo)
+        {
+            p_Main->assDefault(assemblerInfo->directoryName, assemblerInfo->fileName, assemblerInfo->code_start, assemblerInfo->code_end, assemblerInfo->end);
+        }
     }
 
     resetPressed_ = false;
     clearResetPressed_ = false;
     fAndMBasicRunning_ = false;
 
-    p_Main->enableDebugGuiMemory();
+    if (currentMachine()->isPrimary())
+        p_Main->enableDebugGuiMemory();
 
     configureTapeExtensions(); // tape extensions need to be defined first so tape EF can be overwritten by other EF functions
     configurePrinterExtensions(); // printer extensions need to be defined second so printer EF can be overwritten by other EF functions
@@ -5674,7 +5693,8 @@ void Computer::startComputer()
 
     cpuCycles_ = 0;
     instructionCounter_= 0;
-    p_Main->startTime();
+    if (currentMachine()->isPrimary())
+        p_Main->startTime();
 
     loadRtc();
     rtcCycle_ = 4;
@@ -5732,7 +5752,7 @@ void Computer::startComputer()
 
     if (currentComputerConfiguration.multicartEmsNumber_ != -1)
         setMultiCartGame();
-    else
+    else if (currentMachine()->isPrimary())
     {
         p_Main->setSwName("");
         p_Main->updateTitle();
@@ -5769,7 +5789,7 @@ void Computer::startComputer()
     switch (currentComputerConfiguration.bootstrapConfiguration.type)
     {
         case BOOTSTRAPRUN:
-            runPressedAtStartup_ = p_Main->runPressed();
+            runPressedAtStartup_ = currentMachine()->isPrimary() ? p_Main->runPressed() : false;
             if (runPressedAtStartup_)
             {
                 bootstrap_ = currentComputerConfiguration.bootstrapConfiguration.address;
@@ -5834,7 +5854,7 @@ void Computer::startComputer()
         p_Main->resetClearRtcState();
     }
 
-    if (currentComputerConfiguration.useSplashScreen_ && !p_Main->splashHidden())
+    if (currentMachine()->isPrimary() && currentComputerConfiguration.useSplashScreen_ && !p_Main->splashHidden())
     {
         if (p_Video[VIDEOMAIN] != NULL)
             p_Video[VIDEOMAIN]->splashScreen();
@@ -5854,7 +5874,7 @@ void Computer::startComputer()
         powerOff();
     }
 
-    if (currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
+    if (currentMachine()->isPrimary() && currentComputerConfiguration.hwTapeConfiguration.defined && currentComputerConfiguration.hwTapeConfiguration.startOnReset)
     {
         tapeActivated_ =  p_Main->startCassetteLoad(0);
         if (tapeActivated_)

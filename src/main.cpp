@@ -4129,7 +4129,7 @@ void Main::setDefaultSettings()
         configPointer->Write(aliasEmailStr, aliasEmail[i]);
     }
     configPointer->Write("/Comx/AliasNumberOf", EMMA_CONFIG_UINT(numberOfAlias_)); 
-    oldXmlFileName_ = "";
+    currentMachine()->oldXmlFileName = "";
 
     clearDebugMemory();
     readConfig();
@@ -4857,19 +4857,110 @@ void Main::onStart(wxCommandEvent&WXUNUSED(event))
     onStart();
 }
 
-void Main::onStart()
+void Machine::prepareStart()
 {
-    double zoom;
+    MachineScope scope(this);
+
+    resetStopRequest();
+    for (int video=0; video<VIDEOXMLMAX; video++)
+        p_Video[video] = NULL;
+    p_Vt100[UART1] = NULL;
+    p_Vt100[UART2] = NULL;
+    p_Serial = NULL;
+
+    bool primary = isPrimary();
+    if (primary)
+    {
+        // Primary keeps the historical order: clock/zoom come from the config
+        // already parsed by the XML selection in the GUI.
+        p_Main->setClock();
+        computerConfiguration.videoNumber_ = VIDEOMAIN;
+    }
+    p_Main->parseXmlFile(computerConfiguration.xmlFileConfiguration.directory, computerConfiguration.xmlFileConfiguration.fileName);
+    if (!primary)
+    {
+        // Secondary machines parse their XML fresh, so apply the clock after it.
+        p_Main->setClock();
+        computerConfiguration.videoNumber_ = VIDEOMAIN;
+    }
+}
+
+void Machine::createComputer(double percentageClock, int bass, int treble)
+{
+    MachineScope scope(this);
     int stereo = 1;
     int toneChannels = 1;
     int noiseChannels = 1;
-    int x, y;
 
+    p_Computer = new Computer (computerInfo.name, computerConfiguration.clockSpeed_, computerConfiguration.soundConfiguration.tempo, computerConfiguration);
+    stereo = computerConfiguration.soundConfiguration.stereo;
+    if (computerConfiguration.soundConfiguration.type == SOUND_SUPER_VP550)
+        toneChannels = 2;
+    if (computerConfiguration.soundConfiguration.type == SOUND_SUPER_VP551)
+        toneChannels = 4;
+    if (computerConfiguration.soundConfiguration.type == SOUND_AY_3_8912)
+    {
+        toneChannels = 6;
+        noiseChannels = 6;
+    }
+
+    computerConfiguration.ledTime_.ToLong(&computerConfiguration.ledTimeMs_);
+
+    computerRunning_ = true;
+    p_Computer->initCpu();
+    p_Computer->configureComputer();
+    // Secondary machines synthesize their Sound colouring but with output
+    // disabled until the shared audio mixer (1.5b); no SDL device is opened.
+    p_Computer->initSound(percentageClock, bass, treble, toneChannels, noiseChannels, stereo, computerConfiguration, isPrimary());
+    p_Computer->createFrontPanels();
+    p_Computer->initComputer();
+}
+
+void Machine::startRun()
+{
+    MachineScope scope(this);
+    p_Computer->startComputer();
+}
+
+void Machine::start()
+{
+    MachineScope scope(this);
+    prepareStart();
+    createComputer(1.0, 0, 0);
+    startRun();
+}
+
+void Machine::kill()
+{
+    MachineScope scope(this);
+    if (isPrimary())
+    {
+        p_Main->killComputer();
+        return;
+    }
+    // Drop only this machine's deferred GUI calls; the primary may still have
+    // work queued. Then delete the Computer (joins its run thread and destroys
+    // the machine-owned Video/Panel/Vt100 windows) and reset pointer state.
+    gEmmaCallDispatcher->DropPending(this);
+    {
+        wxCriticalSectionLocker lock(panelRefreshCriticalSection);
+        panelRefreshOngoing = false;
+    }
+    for (int video=0; video<VIDEOXMLMAX; video++)
+        videoRefreshOngoing[video] = false;
+    if (p_Computer != NULL)
+    {
+        delete p_Computer;
+        p_Computer = NULL;
+    }
+    clear();
+}
+
+void Main::onStart()
+{
     updateAssPage_ = true;
     updateMemoryPage_ = true;
     emuClosing_ = false;
-    if (currentMachine() != NULL)
-        currentMachine()->resetStopRequest();
     thermalEf_ = false;
     statusLedUpdate_ = false;
     slotLedUpdate_ = false;
@@ -4880,46 +4971,19 @@ void Main::onStart()
     additionalChip8Details_ = false;
     additionalChip8StackDetails_ = false;
     additionalChip8ForceDsDetails_ = false;
-   additionalChip8ForceRsDetails_ = false;
-
-    for (int video=0; video<VIDEOXMLMAX; video++)
-      p_Video[video] = NULL;
-    p_Vt100[UART1] = NULL;
-    p_Vt100[UART2] = NULL;
-    p_Serial = NULL;
+    additionalChip8ForceRsDetails_ = false;
 
     selectedTab_ = XML;
 #ifndef __WXMAC__
     wxSetWorkingDirectory(workingDir_);
 #endif
-    setClock();
-    computerConfiguration.videoNumber_ = VIDEOMAIN;
-    toDouble(computerConfiguration.zoom_[computerConfiguration.videoNumber_], &zoom);
-
-    if (!fullScreenFloat_)
-        zoom = (int) zoom;
-
-    wxDisplaySize(&x, &y);
-   
     if (mode_.gui)
-       XRCCTRL(*this, "Chip8Type", wxStaticText)->SetLabel("");
-   
-    parseXmlFile(computerConfiguration.xmlFileConfiguration.directory, computerConfiguration.xmlFileConfiguration.fileName);
-    setXmlGui();
-    
-     p_Computer = new Computer (computerInfo.name, computerConfiguration.clockSpeed_, computerConfiguration.soundConfiguration.tempo, computerConfiguration);
-     stereo = computerConfiguration.soundConfiguration.stereo;
-     if (computerConfiguration.soundConfiguration.type == SOUND_SUPER_VP550)
-         toneChannels = 2;
-     if (computerConfiguration.soundConfiguration.type == SOUND_SUPER_VP551)
-         toneChannels = 4;
-     if (computerConfiguration.soundConfiguration.type == SOUND_AY_3_8912)
-     {
-         toneChannels = 6;
-         noiseChannels = 6;
-      }
+        XRCCTRL(*this, "Chip8Type", wxStaticText)->SetLabel("");
 
-    computerConfiguration.ledTime_.ToLong(&computerConfiguration.ledTimeMs_);
+    Machine *primary = currentMachine();
+    MachineScope scope(primary);
+    primary->prepareStart();
+    setXmlGui();
 
     if (mode_.gui)
     {
@@ -4933,15 +4997,9 @@ void Main::onStart()
     }
 
     enableGui(false);
-    computerRunning_ = true;
-    p_Computer->initCpu();
-    p_Computer->configureComputer();
-    if (!debugMode_)  percentageClock_ = 1;
-
-   p_Computer->initSound(percentageClock_, bass_, treble_, toneChannels, noiseChannels, stereo, computerConfiguration);
-   
-    p_Computer->createFrontPanels();
-    p_Computer->initComputer();
+    if (!debugMode_)
+        percentageClock_ = 1;
+    primary->createComputer(percentageClock_, bass_, treble_);
     AssInitConfig();
 
     if (mode_.gui)
@@ -4956,13 +5014,13 @@ void Main::onStart()
 #endif
         assNew(0);
     }
-    p_Computer->startComputer();
+    primary->startRun();
     if (!mode_.gui)
     {
-      if (computerConfiguration.videoTerminalConfiguration.type == VTNONE)
-          p_Main->guiVideoSetFullScreen(mode_.full_screen, 0);
-      else
-          p_Main->guiVtSetFullScreen(mode_.full_screen, UART1);
+        if (computerConfiguration.videoTerminalConfiguration.type == VTNONE)
+            p_Main->guiVideoSetFullScreen(mode_.full_screen, 0);
+        else
+            p_Main->guiVtSetFullScreen(mode_.full_screen, UART1);
     }
 }
 
@@ -4977,8 +5035,8 @@ void Main::stopComputer()
 
     if (emuClosing_)  return;
     emuClosing_ = true;
-    if (currentMachine() != NULL)
-        currentMachine()->requestStop();
+    if (p_Suite != NULL)
+        p_Suite->requestStopAll();
     if (popupDialog_ != NULL)
         delete popupDialog_;
     popupDialog_ = NULL;
@@ -5032,7 +5090,7 @@ void Main::killComputer()
     beepTimerPointer->Stop();
     keyDebounceTimeoutPointer->Stop();
     guiRedrawBarTimeOutPointer->Stop();
-    gEmmaCallDispatcher->DropPending();
+    gEmmaCallDispatcher->DropPending(currentMachine());
     // A queued guiRefreshPanelHelper dropped above would never clear panelRefreshOngoing_,
     // and every later guiRefreshPanel() would then return early. Nothing is queued now.
     {
@@ -5055,10 +5113,12 @@ void Main::killComputer()
 
 void Main::killMachine(Machine *machine)
 {
-    // The primary machine keeps the existing killComputer() teardown path.
-    // Secondary machines are torn down by their own owner (Phase 1 step 1.3).
+    // The primary machine keeps the existing killComputer() teardown path;
+    // secondary machines use their own headless teardown.
     if (machine == NULL || machine == p_Suite->primary())
         killComputer();
+    else
+        machine->kill();
 }
 
 void Main::onComputer(wxNotebookEvent&event)
