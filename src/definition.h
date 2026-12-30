@@ -1953,6 +1953,8 @@ private:
     wxCoord buttonStartY_;
 };
 
+class Machine;
+
 class HexButton : public wxEvtHandler
 {
 public:
@@ -1970,6 +1972,7 @@ public:
 protected:
     bool state_;
     int buttonType_;
+    Machine *machine_;      // Machine owning this button (OnTimer runs in its scope)
 
 private:
     void drawLabel(wxDC& dc, const wxString& label, const wxString& label2, const wxString& icon);

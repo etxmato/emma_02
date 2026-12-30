@@ -8,6 +8,7 @@
 #include <bitset>
 using namespace std;
 
+#include "wx/thread.h"
 #include "definition.h"
 #include "computerconfig.h"
 #include "machinedebugger.h"
@@ -117,6 +118,9 @@ public:
         pecomNet = NULL;
         running = false;
         stopRequested = false;
+        panelRefreshOngoing = false;
+        for (int i=0; i<VIDEOXMLMAX; i++)
+            videoRefreshOngoing[i] = false;
     }
 
     // Per-machine configuration (was GuiMain::computerConfiguration).
@@ -138,6 +142,13 @@ public:
     volatile bool stopRequested;
     void requestStop() { stopRequested = true; }
     void resetStopRequest() { stopRequested = false; }
+
+    // GUI refresh bookkeeping (was in GuiUpdate): one pending refresh per
+    // video/UART slot and one per panel, per machine, so two machines with a
+    // screen at the same index don't starve each other.
+    wxCriticalSection panelRefreshCriticalSection;
+    bool panelRefreshOngoing;
+    bool videoRefreshOngoing[VIDEOXMLMAX];
 
     // Debugger used by the emulation core (CPU/memory/devices). Points at the
     // Main/DebugWindow GUI for the primary machine, the no-op NullDebugger for
@@ -229,5 +240,25 @@ inline Machine *currentMachine()
 {
     return (currentMachineTls != NULL) ? currentMachineTls : p_Suite->primary();
 }
+
+// Sets the thread-local current machine for the duration of a block and
+// restores the previous value on exit (nested scopes are fine). Used on the
+// GUI thread by machine-owned windows' event handlers and by deferred GUI
+// calls, which run on the GUI thread but must resolve p_Computer / p_Video /
+// p_Vt100 / computerConfiguration etc. to the machine that owns them.
+class MachineScope
+{
+public:
+    explicit MachineScope(Machine *machine) : saved_(currentMachineTls)
+    {
+        currentMachineTls = machine;
+    }
+    ~MachineScope()
+    {
+        currentMachineTls = saved_;
+    }
+private:
+    Machine *saved_;
+};
 
 #endif // MACHINE_H

@@ -14,6 +14,8 @@
 extern bool videoPaintFromPaintHandler_;
 void videoInitPaintDelivery();
 
+class Machine;
+
 class VideoScreen : public wxWindow
 {
 public:
@@ -43,6 +45,7 @@ public:
     void setScale(double scaleX) {xZoomFactor_ = scaleX;};
 
 private:
+    Machine *machine_;      // Machine owning this screen (event handlers run in its scope)
     bool vipiiRcaMode_;
     double zoom_;
     double xZoomFactor_;
@@ -146,6 +149,7 @@ public:
 
     void refreshVideo();
     void setClientSize(wxSize size);
+    Machine *getMachine() const {return machine_;};
 
     virtual void reBlit(wxDC &dc);
     virtual bool isMc6845running() {return false;};
@@ -154,6 +158,8 @@ public:
     virtual void pixieBarSize() {};
 
 protected:
+    Machine *machine_;      // Machine owning this window (was currentMachine() at construction)
+
     Sn76430NConfiguration sn76430NConfiguration_;
 
     // Shared pieces of Video::copyScreen(). updateReColour() applies any

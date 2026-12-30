@@ -57,9 +57,6 @@ public:
 
 protected:
     bool thermalEf_;
-    wxCriticalSection panelRefreshCriticalSection_;
-    bool panelRefreshOngoing_;
-    bool videoRefreshOngoing_[VIDEOXMLMAX];
 
 private:
     // Every helper takes the values it needs as parameters: the call is queued

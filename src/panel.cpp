@@ -146,6 +146,7 @@ HexButton::HexButton(wxDC& dc, int type, wxCoord x, wxCoord y, wxString label, w
     wxBitmap *disabledBitmap;
     wxSize buttonSize(30, 30);
     
+    machine_ = currentMachine();
     buttonType_ = type;
     labelFont_ = labelFont;
     keypadSize_ = keypadSize;
@@ -490,6 +491,7 @@ bool HexButton::onMouseRelease(wxDC& WXUNUSED(dc), wxCoord x, wxCoord y)
 
 void HexButton::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
+    MachineScope scope(machine_);
     state_ = BUTTON_UP;
     if (p_Computer == NULL)
         return;
@@ -540,6 +542,7 @@ HexButtonCdp1851::HexButtonCdp1851(wxDC& dc, int type, wxCoord x, wxCoord y, wxS
 
 void HexButtonCdp1851::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
+    MachineScope scope(machine_);
     state_ = BUTTON_UP;
     if (p_Computer == NULL)
         return;
@@ -558,6 +561,7 @@ HexButtonCdp1852::HexButtonCdp1852(wxDC& dc, int type, wxCoord x, wxCoord y, wxS
 
 void HexButtonCdp1852::OnTimer(wxTimerEvent& WXUNUSED(event))
 {
+    MachineScope scope(machine_);
     state_ = BUTTON_UP;
     if (p_Computer == NULL)
         return;
@@ -1044,6 +1048,7 @@ END_EVENT_TABLE()
 Panel::Panel(wxWindow *parent, const wxSize& size)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    machine_ = currentMachine();
     backgroundColorCode_ = -1;
     updateQLed_ = false;
     updateReadyLed_ = false;
@@ -1818,6 +1823,7 @@ void Panel::connectKeyEvent(wxWindow* pclComponent)
  
 void Panel::onPaint(wxPaintEvent&WXUNUSED(event))
 {
+    MachineScope scope(machine_);
     wxPaintDC dc(this);
 
 #if defined(__WXMAC__)
@@ -2138,6 +2144,7 @@ void Panel::refreshPanel()
 
 void Panel::onChar(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     if (p_Vt100[UART1] != NULL)
     {
         int key = event.GetKeyCode();
@@ -2169,6 +2176,7 @@ void Panel::vtOut(int value)
 
 void Panel::onKeyDown(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     int keycode;
     keycode = event.GetKeyCode();
 
@@ -2202,6 +2210,7 @@ void Panel::onKeyDown(wxKeyEvent& event)
 
 void Panel::onKeyUp(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     if (!functionKeyReleaseTwo_)
         p_Main->onKeyUp(event);
     functionKeyReleaseTwo_ = !functionKeyReleaseTwo_;
@@ -2229,6 +2238,7 @@ Byte Panel::getKey(Byte vtOut)
 
 void Panel::onMousePress(wxMouseEvent&event)
 {
+    MachineScope scope(machine_);
     int x, y;
     event.GetPosition(&x, &y);
     
@@ -2283,6 +2293,7 @@ void Panel::onMousePress(wxMouseEvent&event)
 
 void Panel::onMouseRelease(wxMouseEvent&event)
 {
+    MachineScope scope(machine_);
     int x, y;
     event.GetPosition(&x, &y);
     
@@ -2350,6 +2361,7 @@ void Panel::onMouseRelease(wxMouseEvent&event)
 
 void Panel::onMouseRightRelease(wxMouseEvent&event)
 {
+    MachineScope scope(machine_);
     int x, y;
     event.GetPosition(&x, &y);
     
@@ -3479,6 +3491,7 @@ int Panel::getAdi(int i)
 
 void Panel::onClockChange(wxScrollEvent&event)
 {
+    MachineScope scope(machine_);
     double percentage = (double)event.GetPosition()/100;
 
     if (sliderValue_ != percentage)
@@ -3524,6 +3537,7 @@ END_EVENT_TABLE()
 PanelFrame::PanelFrame(const wxString& title, const wxPoint& pos, const wxSize& size)
 : wxFrame((wxFrame *)NULL, -1, title, pos, size)
 {
+    machine_ = currentMachine();
     panelPointer = new Panel(this, size);
     
     this->SetClientSize(size);
@@ -3540,6 +3554,7 @@ PanelFrame::~PanelFrame()
 
 void PanelFrame::onClose(wxCloseEvent&event)
 {
+    MachineScope scope(machine_);
     p_Computer->onClose(event);
 }
 

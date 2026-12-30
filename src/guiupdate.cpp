@@ -39,9 +39,6 @@ GuiUpdate::GuiUpdate(const wxString& title, const wxPoint& pos, const wxSize& si
 : GuiMain(title, pos, size, mode, dataDir, iniDir)
 {
     thermalEf_ = false;
-    panelRefreshOngoing_ = false;
-    for (int i = 0; i < VIDEOXMLMAX; i++)
-        videoRefreshOngoing_[i] = false;
 }
 
 void GuiUpdate::guiSetButtonLabel(wxString info, wxString value)
@@ -541,10 +538,11 @@ void GuiUpdate::guiPauseStateHelper()
 
 void GuiUpdate::guiRefreshVideo(bool isVt, int uart_video_Number)
 {
-    if (videoRefreshOngoing_[uart_video_Number])
+    Machine *machine = currentMachine();
+    if (machine->videoRefreshOngoing[uart_video_Number])
         return;
 
-    videoRefreshOngoing_[uart_video_Number] = true;
+    machine->videoRefreshOngoing[uart_video_Number] = true;
     EmmaCallAfter(this, &GuiUpdate::guiRefreshVideoHelper, isVt, uart_video_Number);
 }
 
@@ -560,17 +558,18 @@ void GuiUpdate::guiRefreshVideoHelper(bool isVt, int uart_video_Number)
         if (p_Video[uart_video_Number] != NULL)
             p_Video[uart_video_Number]->refreshVideo();
     }
-    videoRefreshOngoing_[uart_video_Number] = false;
+    currentMachine()->videoRefreshOngoing[uart_video_Number] = false;
 }
 
 void GuiUpdate::guiRefreshPanel()
 {
+    Machine *machine = currentMachine();
     {
-        wxCriticalSectionLocker lock(panelRefreshCriticalSection_);
-        if (panelRefreshOngoing_)
+        wxCriticalSectionLocker lock(machine->panelRefreshCriticalSection);
+        if (machine->panelRefreshOngoing)
             return;
 
-        panelRefreshOngoing_ = true;
+        machine->panelRefreshOngoing = true;
     }
 
     EmmaCallAfter(this, &GuiUpdate::guiRefreshPanelHelper);
@@ -582,8 +581,9 @@ void GuiUpdate::guiRefreshPanelHelper()
     // the panel is painted then queues another refresh instead of being skipped, and any item
     // it marked dirty is painted by this refresh or the next one.
     {
-        wxCriticalSectionLocker lock(panelRefreshCriticalSection_);
-        panelRefreshOngoing_ = false;
+        Machine *machine = currentMachine();
+        wxCriticalSectionLocker lock(machine->panelRefreshCriticalSection);
+        machine->panelRefreshOngoing = false;
     }
     if (p_Computer != NULL)
         p_Computer->refreshPanel();

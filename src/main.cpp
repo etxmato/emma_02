@@ -52,6 +52,46 @@ EmmaCallDispatcher* gEmmaCallDispatcher = new EmmaCallDispatcher();
 Suite *p_Suite = NULL;
 EMMA_THREAD_LOCAL Machine *currentMachineTls = NULL;
 
+void EmmaCallDispatcher::Enqueue(EmmaDeferredCall* call)
+{
+    // Remember the machine that queued the call (emulation thread: its TLS;
+    // GUI thread: primary or whatever MachineScope is active) so the deferred
+    // helper runs with the same currentMachine().
+    if (p_Suite != NULL)
+        call->machine_ = currentMachine();
+    {
+        wxCriticalSectionLocker lock(cs_);
+        queue_.push_back(call);
+    }
+#if wxCHECK_VERSION(2, 9, 0)
+    // QueueEvent() is the thread-safe variant (AddPendingEvent() only is on 2.8).
+    QueueEvent(new wxCommandEvent(type_));
+#else
+    wxCommandEvent ev(type_);
+    AddPendingEvent(ev);
+#endif
+}
+
+void EmmaCallDispatcher::OnCall(wxEvent&)
+{
+    EmmaDeferredCall* call = NULL;
+    {
+        wxCriticalSectionLocker lock(cs_);
+        if (!queue_.empty()) {
+            call = queue_.front();
+            queue_.pop_front();
+        }
+    }
+    if (call) {
+        Machine *saved = currentMachineTls;
+        if (call->machine_ != NULL)
+            currentMachineTls = call->machine_;
+        call->Run();
+        currentMachineTls = saved;
+        delete call;
+    }
+}
+
 #include "wx/html/winpars.h"
 
 #if defined(__WXMSW__)
@@ -4996,8 +5036,9 @@ void Main::killComputer()
     // A queued guiRefreshPanelHelper dropped above would never clear panelRefreshOngoing_,
     // and every later guiRefreshPanel() would then return early. Nothing is queued now.
     {
-        wxCriticalSectionLocker lock(panelRefreshCriticalSection_);
-        panelRefreshOngoing_ = false;
+        Machine *machine = currentMachine();
+        wxCriticalSectionLocker lock(machine->panelRefreshCriticalSection);
+        machine->panelRefreshOngoing = false;
     }
 
     delete p_Computer;

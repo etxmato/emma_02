@@ -56,6 +56,7 @@ private:
 };
 
 class Computer;
+class Machine;
 
 class RunComputer : public wxThread
 {
@@ -172,8 +173,10 @@ public:
     
     void onClockChange(wxScrollEvent&event);
     void clockChange();
+    Machine *getMachine() const {return machine_;};
 
 protected:
+    Machine *machine_;      // Machine owning this panel (event handlers run in its scope)
     wxBitmap *mainBitmapPointer;
     std::vector<GuiItemConfiguration>::iterator runButton;
     bool runButtonDefined;
@@ -396,6 +399,7 @@ public:
     int getAds(int i) {return panelPointer->getAds(i);};
 
 private:
+    Machine *machine_;      // Machine owning this panel frame
     Panel *panelPointer;
 
     DECLARE_EVENT_TABLE()

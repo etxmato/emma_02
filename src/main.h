@@ -57,10 +57,15 @@ typedef unsigned short Word;
 // call must see the values it was posted with.
 #include "wx/thread.h"
 #include <deque>
+class Machine;
 class EmmaDeferredCall {
 public:
+    EmmaDeferredCall() : machine_(NULL) {}
     virtual ~EmmaDeferredCall() {}
     virtual void Run() = 0;
+    // Machine that was current on the queueing thread; OnCall() makes it the
+    // thread-local current machine while Run() executes (set in Enqueue()).
+    Machine *machine_;
 };
 template<class C> class EmmaDeferredMember0 : public EmmaDeferredCall {
 public:
@@ -130,33 +135,8 @@ public:
     EmmaCallDispatcher() : type_(wxNewEventType()) {
         Connect(wxID_ANY, wxID_ANY, type_, wxEventHandler(EmmaCallDispatcher::OnCall));
     }
-    void Enqueue(EmmaDeferredCall* call) {
-        {
-            wxCriticalSectionLocker lock(cs_);
-            queue_.push_back(call);
-        }
-#if wxCHECK_VERSION(2, 9, 0)
-        // QueueEvent() is the thread-safe variant (AddPendingEvent() only is on 2.8).
-        QueueEvent(new wxCommandEvent(type_));
-#else
-        wxCommandEvent ev(type_);
-        AddPendingEvent(ev);
-#endif
-    }
-    void OnCall(wxEvent&) {
-        EmmaDeferredCall* call = NULL;
-        {
-            wxCriticalSectionLocker lock(cs_);
-            if (!queue_.empty()) {
-                call = queue_.front();
-                queue_.pop_front();
-            }
-        }
-        if (call) {
-            call->Run();
-            delete call;
-        }
-    }
+    void Enqueue(EmmaDeferredCall* call);
+    void OnCall(wxEvent&);
     // Discard every queued call without running it. Used by killComputer():
     // calls queued by the emulation thread before it exited must not run against
     // the deleted computer (todo 7.8). Safe to call from inside OnCall: the

@@ -63,6 +63,7 @@ END_EVENT_TABLE()
 VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int videoNumber)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    machine_ = currentMachine();
     vipiiRcaMode_ = false;
     zoom_ = zoom;
     xZoomFactor_ = 1;
@@ -73,6 +74,7 @@ VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int 
 VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int videoNumber, double xZoomFactor)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    machine_ = currentMachine();
     vipiiRcaMode_ = false;
     zoom_ = zoom;
     xZoomFactor_ = xZoomFactor;
@@ -83,6 +85,7 @@ VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int 
 VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int videoNumber, double xZoomFactor, bool vipiiRcaMode)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    machine_ = currentMachine();
     vipiiRcaMode_ = vipiiRcaMode;
     zoom_ = zoom;
     xZoomFactor_ = xZoomFactor;
@@ -93,6 +96,7 @@ VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, int 
 VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, bool vt100, int uartNumber)
 : wxWindow(parent, wxID_ANY, wxDefaultPosition, size)
 {
+    machine_ = currentMachine();
     vipiiRcaMode_ = false;
     zoom_ = zoom;
     xZoomFactor_ = 1;
@@ -108,6 +112,7 @@ VideoScreen::VideoScreen(wxWindow *parent, const wxSize& size, double zoom, bool
 
 void VideoScreen::onPaint(wxPaintEvent&WXUNUSED(event))
 {
+    MachineScope scope(machine_);
     if (p_Main->emuClosing())
         return;
     
@@ -145,6 +150,7 @@ void VideoScreen::onPaint(wxPaintEvent&WXUNUSED(event))
 
 void VideoScreen::onChar(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     int key = event.GetKeyCode();
     if (vt100_)
     {
@@ -199,6 +205,7 @@ void VideoScreen::vtOut(int value)
 
 void VideoScreen::onKeyDown(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     int keycode;
     keycode = event.GetKeyCode();
     
@@ -241,6 +248,7 @@ void VideoScreen::onKeyDown(wxKeyEvent& event)
 
 void VideoScreen::onKeyUp(wxKeyEvent& event)
 {
+    MachineScope scope(machine_);
     p_Main->onKeyUp(event);
     if (vt100_)
     {
@@ -336,6 +344,7 @@ END_EVENT_TABLE()
 Video::Video(const wxString& title, const wxPoint& pos, const wxSize& size)
 : wxFrame((wxFrame *)NULL, -1, title, pos, size) 
 {
+    machine_ = currentMachine();
     xZoomFactor_ = 1;
     zoomChanged_ = 0;
     videoType_ = 0;
@@ -387,6 +396,7 @@ Video::~Video()
 
 void Video::onClose(wxCloseEvent&event )
 {
+    MachineScope scope(machine_);
     // This frame is owned by the emulated computer: ~Computer() calls
     // Destroy() on it (after saving the window position). If we let wx destroy
     // the frame here as well, it is destroyed twice - the second destruction
@@ -402,6 +412,7 @@ void Video::onClose(wxCloseEvent&event )
 
 void Video::onSize(wxSizeEvent&event)
 {
+    MachineScope scope(machine_);
     event.Skip();
     if (p_Main->isZoomEventOngoing())
         return;
