@@ -325,6 +325,11 @@ public:
     bool checkKeyInputAddress();
 
     void startComputerRun(bool load);
+
+    // Machine (Suite instance) that owns this Computer. Set in the ctor from
+    // currentMachine(); the run thread uses it to set the thread-local current
+    // machine and, later, to find the per-machine stop flag.
+    Machine *machine;
     
     void ctrlvText(wxString text);
     void ctrlvTextXml(wxString text);

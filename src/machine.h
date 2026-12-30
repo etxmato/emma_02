@@ -165,11 +165,61 @@ public:
     PecomNet *pecomNet;
 };
 
-// The active machine context. Phase 0: one instance, created in
-// Emu1802::OnInit() and deleted in Emu1802::OnExit(). Later phases replace this
-// with a Suite-owned list plus a thread-local current machine.
-extern Machine *p_Machine;
+// Suite: owns every Machine instance of one process. Phase 0 creates a single
+// primary machine in Emu1802::OnInit(); Phase 1 adds secondary machines (and
+// the suite-level XML that creates/links them).
+class Suite
+{
+public:
+    Suite() { primary_ = NULL; }
 
-inline Machine *currentMachine() { return p_Machine; }
+    ~Suite()
+    {
+        for (size_t i=0; i<machines_.size(); i++)
+            delete machines_[i];
+        machines_.clear();
+    }
+
+    // Create a new Machine owned by the Suite; the first one becomes primary.
+    Machine *createMachine()
+    {
+        Machine *machine = new Machine();
+        machines_.push_back(machine);
+        if (primary_ == NULL)
+            primary_ = machine;
+        return machine;
+    }
+
+    Machine *primary() const { return primary_; }
+    void setPrimary(Machine *machine) { primary_ = machine; }
+    size_t size() const { return machines_.size(); }
+    Machine *at(size_t index) const { return machines_[index]; }
+
+private:
+    vector<Machine *> machines_;
+    Machine *primary_;
+};
+
+// Per-thread current machine. The emulation thread sets currentMachineTls in
+// RunComputer::Entry() to the Machine owning its Computer; the GUI thread
+// leaves it NULL and falls back to the primary machine. C++11 thread_local on
+// Xcode/gcc, __declspec(thread) on MSVC (VC9 has no thread_local), plain global
+// on any older compiler (single machine only).
+#if defined(_MSC_VER)
+#define EMMA_THREAD_LOCAL __declspec(thread)
+#elif (__cplusplus >= 201103L) || (defined(__clang__) && defined(__has_feature) && __has_feature(cxx_thread_local))
+#define EMMA_THREAD_LOCAL thread_local
+#else
+#define EMMA_THREAD_LOCAL
+#endif
+
+// Process-wide Suite, created in Emu1802::OnInit() and deleted in OnExit().
+extern Suite *p_Suite;
+extern EMMA_THREAD_LOCAL Machine *currentMachineTls;
+
+inline Machine *currentMachine()
+{
+    return (currentMachineTls != NULL) ? currentMachineTls : p_Suite->primary();
+}
 
 #endif // MACHINE_H

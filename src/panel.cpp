@@ -995,10 +995,22 @@ void RotButton::setState(wxDC& dc, int state)
 
 void *RunComputer::Entry()
 {
+    // Make currentMachine() resolve to this computer's Machine for everything
+    // the emulation thread calls (devices, config, debugger).
+    Machine *machine = (computer_ != NULL) ? computer_->machine : NULL;
+    Machine *savedMachine = currentMachineTls;
+    if (machine != NULL)
+        currentMachineTls = machine;
+
     while(!p_Main->emuClosing())
     {
-        p_Computer->cpuInstruction();
+        if (computer_ != NULL)
+            computer_->cpuInstruction();
+        else
+            p_Computer->cpuInstruction();
     }
+    if (machine != NULL)
+        currentMachineTls = savedMachine;
     p_Main->guiKillComputer();
     return NULL;
 }

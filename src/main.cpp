@@ -49,7 +49,8 @@
 
 #include "main.h"
 EmmaCallDispatcher* gEmmaCallDispatcher = new EmmaCallDispatcher();
-Machine *p_Machine = NULL;
+Suite *p_Suite = NULL;
+EMMA_THREAD_LOCAL Machine *currentMachineTls = NULL;
 
 #include "wx/html/winpars.h"
 
@@ -936,9 +937,10 @@ bool Emu1802::OnInit()
     if (!wxApp::OnInit())
         return false;
 
-    // Process-wide machine context (Phase 0: a single instance holding the
-    // per-machine device pointers; see machine.h).
-    p_Machine = new Machine();
+    // Process-wide suite with the primary machine (Phase 0: the only one).
+    // Holds the per-machine device pointers, config and debugger (machine.h).
+    p_Suite = new Suite();
+    p_Suite->createMachine();
     
     // Opt in to native wxMSW dark mode before any window is created. Without
     // this wxSystemSettings::GetAppearance().IsDark() stays false and the
@@ -1012,8 +1014,8 @@ int Emu1802::OnExit()
     delete wxConfigBase::Set((wxConfigBase *) NULL);
     delete PrintDataPointer;
     delete p_PageSetupData;
-    delete p_Machine;
-    p_Machine = NULL;
+    delete p_Suite;
+    p_Suite = NULL;
     return 0;
 }
 
@@ -1870,7 +1872,7 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
 {
     // Main (via GuiDebugger/DebugWindow) is the debugger for the primary
     // machine; secondary machines keep the no-op NullDebugger.
-    p_Machine->debugger = this;
+    currentMachine()->debugger = this;
 
     zoomEventOngoing_ = false;
     fullScreenEventOngoing_ = false;

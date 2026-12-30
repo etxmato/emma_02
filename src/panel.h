@@ -55,11 +55,16 @@ private:
     DECLARE_EVENT_TABLE()
 };
 
+class Computer;
+
 class RunComputer : public wxThread
 {
 public:
-    RunComputer() {};
+    RunComputer(Computer *computer = NULL) : computer_(computer) {};
     virtual void *Entry();
+
+private:
+    Computer *computer_;
 };
 
 class Panel : public wxWindow

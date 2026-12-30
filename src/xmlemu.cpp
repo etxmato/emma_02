@@ -543,7 +543,8 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
     inKey1_ = -1;
     inKey2_ = -1;
 
-    threadPointer = new RunComputer();
+    machine = currentMachine();
+    threadPointer = new RunComputer(this);
     if ( threadPointer->Create() != wxTHREAD_NO_ERROR )
     {
         p_Main->message("Can't create thread");
