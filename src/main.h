@@ -851,6 +851,7 @@ public:
     int borderY[VIDEOXMLMAX];
 };
 
+#include "machine.h"
 #include "xmlemu.h"
 #include "guicomx.h"
 #include "debug.h"
@@ -1625,8 +1626,6 @@ private:
     DECLARE_EVENT_TABLE()
 };
 
-#include "machine.h"
-
 #endif // MAIN_H
 
 #undef EXT
@@ -1670,3 +1669,4 @@ EXT wxPageSetupDialogData *p_PageSetupData;
 #define p_PrinterThermal      (currentMachine()->printerThermal)
 #define p_Printer             (currentMachine()->printer)
 #define p_PecomNet            (currentMachine()->pecomNet)
+#define computerConfiguration (currentMachine()->configuration)

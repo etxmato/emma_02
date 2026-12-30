@@ -1,19 +1,51 @@
 #ifndef MACHINE_H
 #define MACHINE_H
 
+// Same convention as cdp1802.h / lcd: the project headers use unqualified
+// vector/bitset. machine.h is included before xmlemu.h (where these used to
+// come from via cdp1802.h), so bring them in here before computerconfig.h.
+#include <vector>
+#include <bitset>
+using namespace std;
+
+#include "definition.h"
+#include "computerconfig.h"
+
+// Forward declarations: Machine only stores pointers to these (defined by the
+// includes that follow in main.h), so it can be included before xmlemu.h and
+// the GUI class headers.
+class Computer;
+class Video;
+class Serial;
+class Printer;
+class PecomNet;
+class VIS1870;
+class Tms9918;
+class i8275;
+class MC6845;
+class HD44780;
+class Scn2672;
+class mc6847;
+class Pixie;
+class PixieFred;
+class PixieVip2K;
+class PixieStudioIV;
+class Ct2425;
+
 // Machine context: per-instance emulated computer and its devices.
 //
-// Included at the end of main.h (after xmlemu.h, video.h, serial.h and the
-// UART/VIDEOXMLMAX constants), because it uses those types directly.
-//
+// Included early in main.h (before the GUI class headers), because the GUI
+// class inline accessors (guimain.h) read currentMachine()->configuration.
 // In the single-machine Phase 0 state the globals that used to live in main.h
-// (p_Computer, p_Video, p_Vt100, p_Serial, pixiePointer, ...) are members of
-// the one Machine and are reached through the compatibility macros at the end
-// of main.h. Later phases give the Suite one Machine per emulated instance.
+// (p_Computer, p_Video, p_Vt100, p_Serial, pixiePointer, ...) as well as the
+// GUI's computerConfiguration are members of the one Machine and are reached
+// through the compatibility macros at the end of main.h. Later phases give the
+// Suite one Machine per emulated instance.
 //
 // Do NOT declare local or member variables named p_Computer, p_Video,
-// p_Vt100, p_Serial, p_Printer, p_PecomNet or <device>Pointer: those names are
-// macros that expand to currentMachine()->member.
+// p_Vt100, p_Serial, p_Printer, p_PecomNet, <device>Pointer or
+// computerConfiguration: those names are macros that expand to
+// currentMachine()->member.
 
 class Machine
 {
@@ -25,13 +57,15 @@ public:
 
     // Reset all per-machine pointers/counters without deleting anything.
     // Does not touch the process-wide GUI objects (p_Main, print/page setup).
+    // The configuration is kept: it persists across runs like the old
+    // GuiMain::computerConfiguration member did.
     void clear()
     {
         computer = NULL;
         for (int i=0; i<VIDEOXMLMAX; i++)
             video[i] = NULL;
-        vt100[UART1] = NULL;
-        vt100[UART2] = NULL;
+        vt100[0] = NULL;    // UART1
+        vt100[1] = NULL;    // UART2
         serial = NULL;
 
         vis1870 = NULL;
@@ -57,6 +91,9 @@ public:
 
         pecomNet = NULL;
     }
+
+    // Per-machine configuration (was GuiMain::computerConfiguration).
+    ComputerConfiguration configuration;
 
     Computer *computer;
     Video *video[VIDEOXMLMAX];

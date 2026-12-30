@@ -52,7 +52,7 @@ public:
     int getSbCaseFile() {return sbCaseFile_;}; 
     int getSbCaseDir() {return sbCaseDir_;}; 
     int getSbFwVersion() {return sbFwVersion_;};
-    bool isDiagActive() { return computerConfiguration.diagnosticBoardConfiguration.defined; };
+    bool isDiagActive() { return currentMachine()->configuration.diagnosticBoardConfiguration.defined; };
   
     void setSbEmail(wxString sbEmail) { sbEmail_ = sbEmail; };
     void setSbPlayer(wxString sbPlayer) { sbPlayer_ = sbPlayer; };

@@ -536,7 +536,7 @@ public:
     void onPercentageClock(wxScrollEvent&event);
     void onChip8PercentageClock(wxScrollEvent&event);
 
-    bool getDebugScrtMode() {return computerConfiguration.debuggerConfiguration.mode;};
+    bool getDebugScrtMode() {return currentMachine()->configuration.debuggerConfiguration.mode;};
     
     void setJumpCorrection(Byte instruction, int value);
     void setNumberOfBytes(Byte instruction, int value);

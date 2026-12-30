@@ -277,20 +277,20 @@ void Sound::setSoundType(int status)
         buildAmplitudeTables();
 }
 
-void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfiguration)
+void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig)
 {
-    soundClock_ = computerConfiguration.clockSpeed_;
+    soundClock_ = computerConfig.clockSpeed_;
     percentageClock_ = percentageClock;
-    computerConfiguration_ = computerConfiguration;
+    computerConfiguration_ = computerConfig;
     // Configured type: startComputer() -> configureSoundExtensions() sets this later, after initSound,
     // so set it here too, otherwise the tables at init would use the constructor default.
-    activeSoundType_ = computerConfiguration.soundConfiguration.type;
+    activeSoundType_ = computerConfig.soundConfiguration.type;
     if ((percentageClock_*soundClock_) < 0.000045)  percentageClock_ = (double) 0.000045/soundClock_;
-    gain_ = (float) computerConfiguration.soundConfiguration.volume / 100;
+    gain_ = (float) computerConfig.soundConfiguration.volume / 100;
     stereo_ = stereo;
     toneChannels_ = (stereo_ == 2) ? toneChannels : toneChannels * 2;
     noiseChannels_ = (stereo_ == 2) ? noiseChannels : noiseChannels * 2;
-    realCassetteLoad_ = computerConfiguration.realCassetteLoad_;
+    realCassetteLoad_ = computerConfig.realCassetteLoad_;
     audioIn_ = true;
     audioOut_ = true;
     tapeNumber_ = "";
@@ -366,7 +366,7 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
     }
 #endif
 
-    p_Computer->setSoundClockRate(computerConfiguration.clockSpeed_);
+    p_Computer->setSoundClockRate(computerConfig.clockSpeed_);
     if (soundBufferPointerLeft->set_sample_rate(SAMPLE_RATE))
         p_Main->message("Sound error: out of memory");
     if (soundBufferPointerRight->set_sample_rate(SAMPLE_RATE))
@@ -468,7 +468,7 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
     for (int i=0; i<2; i++)
         psaveSynthPointer[i]->update(soundTime_, 0);
     if (audioIn_)
-        record_pause(computerConfiguration.realCassetteLoad_);
+        record_pause(computerConfig.realCassetteLoad_);
     else
     {
         if (realCassetteLoad_)

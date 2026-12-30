@@ -99,16 +99,16 @@ public:
     void onXmlBaudT(wxCommandEvent&event);
     void onTempo(wxScrollEvent&event);
 
-    void setNvRamDisable(bool status){computerConfiguration.nvRamConfiguration.disable = status;};
-    bool getNvRamDisable(){return computerConfiguration.nvRamConfiguration.disable;};
+    void setNvRamDisable(bool status){currentMachine()->configuration.nvRamConfiguration.disable = status;};
+    bool getNvRamDisable(){return currentMachine()->configuration.nvRamConfiguration.disable;};
     
     int getRomRamButton0() {return romRamButton0_;};
     int getRomRamButton1() {return romRamButton1_;};
     wxString getComputerString() {return dirNameList_[xmlDirComboSelection];};
 
-    bool getUpperCase() {return computerConfiguration.forceUpperCase;};
-    int getPacketSize() {return computerConfiguration.videoTerminalConfiguration.packetSize;};
-    bool showFrontPanel() {return computerConfiguration.frontPanelConfiguration[PANEL_MAIN].show;};
+    bool getUpperCase() {return currentMachine()->configuration.forceUpperCase;};
+    int getPacketSize() {return currentMachine()->configuration.videoTerminalConfiguration.packetSize;};
+    bool showFrontPanel() {return currentMachine()->configuration.frontPanelConfiguration[PANEL_MAIN].show;};
 
 protected:
     int romRamButton0_;

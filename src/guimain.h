@@ -145,8 +145,8 @@ public:
     void onClearRtc(wxCommandEvent& event);
     void onChoiceCpu(wxCommandEvent&event);
 
-    bool getClearRamState() {return computerConfiguration.clearRam;};
-    bool getClearRtcState() {return computerConfiguration.clearRtc;};
+    bool getClearRamState() {return currentMachine()->configuration.clearRam;};
+    bool getClearRtcState() {return currentMachine()->configuration.clearRtc;};
     void resetClearRamState();
     void resetClearRtcState();
     int getHwTapeState() {return hwTapeState_;};
@@ -157,27 +157,27 @@ public:
     wxString convertLocale(wxString input);
 
     bool toDouble(wxString stringName, double* result);
-    wxString getMainDir() {return computerConfiguration.mainDir_;};
+    wxString getMainDir() {return currentMachine()->configuration.mainDir_;};
     bool getGuiMode() {return mode_.gui;};
 
-    wxString getCharRomDir() {return computerConfiguration.characterRomConfiguration.directory;};
-    wxString getVtCharRomDir() {return computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomDirectory;};
-    void setWaveDir(wxString fileDir) {computerConfiguration.wavConfiguration[0].directory = fileDir;};
-    wxString getTerminalPath(int filenumber) {return computerConfiguration.videoTerminalConfiguration.terminalPaths[filenumber];}
-    wxArrayString getTerminalFiles() {return computerConfiguration.videoTerminalConfiguration.terminalFiles;}
-    size_t getNumberOfTerminalFiles() {return computerConfiguration.videoTerminalConfiguration.numberOfTerminalFiles;}
+    wxString getCharRomDir() {return currentMachine()->configuration.characterRomConfiguration.directory;};
+    wxString getVtCharRomDir() {return currentMachine()->configuration.videoTerminalConfiguration.terminalInterfaceSetting[currentMachine()->configuration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomDirectory;};
+    void setWaveDir(wxString fileDir) {currentMachine()->configuration.wavConfiguration[0].directory = fileDir;};
+    wxString getTerminalPath(int filenumber) {return currentMachine()->configuration.videoTerminalConfiguration.terminalPaths[filenumber];}
+    wxArrayString getTerminalFiles() {return currentMachine()->configuration.videoTerminalConfiguration.terminalFiles;}
+    size_t getNumberOfTerminalFiles() {return currentMachine()->configuration.videoTerminalConfiguration.numberOfTerminalFiles;}
 
-    wxString getSplashText() {return computerConfiguration.splashConfiguration.text;};
+    wxString getSplashText() {return currentMachine()->configuration.splashConfiguration.text;};
 
     wxString getSelectedComputerText() {return computerInfo.name;};
     wxString getRunningComputerText() {return computerInfo.name;};
     wxString getRunningComputerPloadExtension() {return computerInfo.ploadExtension;};
-    int getVolume() {return computerConfiguration.soundConfiguration.volume;};
-    bool getInterlace() {return computerConfiguration.interlace_;};
-    bool getUseLoadLocation() {return computerConfiguration.memAccessConfiguration.useLocation;};
-    wxString getSaveStartString() {return computerConfiguration.memAccessConfiguration.saveStartString;}; 
-    wxString getSaveEndString() {return computerConfiguration.memAccessConfiguration.saveEndString;}; 
-    wxString getSaveExecString() {return computerConfiguration.memAccessConfiguration.saveExecString;}; 
+    int getVolume() {return currentMachine()->configuration.soundConfiguration.volume;};
+    bool getInterlace() {return currentMachine()->configuration.interlace_;};
+    bool getUseLoadLocation() {return currentMachine()->configuration.memAccessConfiguration.useLocation;};
+    wxString getSaveStartString() {return currentMachine()->configuration.memAccessConfiguration.saveStartString;}; 
+    wxString getSaveEndString() {return currentMachine()->configuration.memAccessConfiguration.saveEndString;}; 
+    wxString getSaveExecString() {return currentMachine()->configuration.memAccessConfiguration.saveExecString;}; 
     int getBarLedPosComxX1() {return windowInfo.ledPosComxX1;};
     int getBarLedPosComxX2() {return windowInfo.ledPosComxX2;};
     double getBarLedSpacingComx() {return windowInfo.ledSpacingComx;};
@@ -195,19 +195,19 @@ public:
     wxString getBarLeaderVIP2() {return windowInfo.statusBarLeaderVIP2;};
     int getPrintX() {return printX_;};
 
-    wxString getCharRomFile() {return computerConfiguration.characterRomConfiguration.fileName;};
-    wxString getVtCharRomFile() {return computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomFileName;};
-    wxString getXmodemFile() {return computerConfiguration.videoTerminalConfiguration.xmodemFileName;};
-    wxString getXmodemFileFullStr() {return computerConfiguration.videoTerminalConfiguration.xmodemFullFileName;};
-    void setWaveFile(wxString fileName) {computerConfiguration.wavConfiguration[0].fileName = fileName;};
-    wxString getWaveFile(int number) {return computerConfiguration.wavConfiguration[number].fileName;};
+    wxString getCharRomFile() {return currentMachine()->configuration.characterRomConfiguration.fileName;};
+    wxString getVtCharRomFile() {return currentMachine()->configuration.videoTerminalConfiguration.terminalInterfaceSetting[currentMachine()->configuration.videoTerminalConfiguration.selectedTerminalSetting].vtCharRomFileName;};
+    wxString getXmodemFile() {return currentMachine()->configuration.videoTerminalConfiguration.xmodemFileName;};
+    wxString getXmodemFileFullStr() {return currentMachine()->configuration.videoTerminalConfiguration.xmodemFullFileName;};
+    void setWaveFile(wxString fileName) {currentMachine()->configuration.wavConfiguration[0].fileName = fileName;};
+    wxString getWaveFile(int number) {return currentMachine()->configuration.wavConfiguration[number].fileName;};
     wxString getKeyFile();
     wxString getKeyFileDir();
     wxString getScreenDumpFile();
     wxString getPrintFile();
 
-    void setConfiguration(const ComputerConfiguration& computerConfig) { computerConfiguration = computerConfig;};
-    ComputerConfiguration getConfiguration(){ return computerConfiguration;};
+    void setConfiguration(const ComputerConfiguration& computerConfig) { currentMachine()->configuration = computerConfig;};
+    ComputerConfiguration getConfiguration(){ return currentMachine()->configuration;};
 
     long getBitValue(wxString reference);
     long get4BitValue(wxString reference);
@@ -217,8 +217,8 @@ public:
 
     void setClock();
     void setClockRate();
-    void setPloadFileName(wxString fileName) {computerConfiguration.memAccessConfiguration.fileName = fileName;};
-    void setPloadFullFileName(wxString fileName) {computerConfiguration.memAccessConfiguration.fullFileName = fileName;};
+    void setPloadFileName(wxString fileName) {currentMachine()->configuration.memAccessConfiguration.fileName = fileName;};
+    void setPloadFullFileName(wxString fileName) {currentMachine()->configuration.memAccessConfiguration.fullFileName = fileName;};
 
     int getConfigItem(wxString Item, long DefaultValue);
     void setConfigItem(wxString Item, int Value);
@@ -361,8 +361,8 @@ public:
     bool isBatchConvertActive() {return batchConvertActive_;};
     bool isTurboOn() {return turboOn_;};
 
-    bool isTapeHwFred() {return (computerConfiguration.hwTapeConfiguration.format != TAPE_FORMAT_CV && computerConfiguration.hwTapeConfiguration.defined);}
-    bool isTapeHwCybervision() {return (computerConfiguration.hwTapeConfiguration.format == TAPE_FORMAT_CV && computerConfiguration.hwTapeConfiguration.defined);}
+    bool isTapeHwFred() {return (currentMachine()->configuration.hwTapeConfiguration.format != TAPE_FORMAT_CV && currentMachine()->configuration.hwTapeConfiguration.defined);}
+    bool isTapeHwCybervision() {return (currentMachine()->configuration.hwTapeConfiguration.format == TAPE_FORMAT_CV && currentMachine()->configuration.hwTapeConfiguration.defined);}
 
     void checkWavFileDownload(bool downloadIfMissing = false);
 
@@ -380,7 +380,8 @@ protected:
     wxConfigBase *configPointer;
     Byte portExtender_;
 
-    ComputerConfiguration computerConfiguration;
+    // The per-machine configuration moved to Machine::configuration (machine.h);
+    // currentMachine()->configuration is used throughout the GUI classes.
     ComputerInfo computerInfo;
     ScreenInfo screenInfo;
 
