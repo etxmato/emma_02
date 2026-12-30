@@ -1625,6 +1625,8 @@ private:
     DECLARE_EVENT_TABLE()
 };
 
+#include "machine.h"
+
 #endif // MAIN_H
 
 #undef EXT
@@ -1636,31 +1638,35 @@ private:
 #endif
 
 EXT Main *p_Main;
-EXT Video *p_Video[VIDEOXMLMAX];
-EXT VIS1870 *vis1870Pointer;
-EXT Tms9918 *tmsPointer;
-EXT i8275 *i8275Pointer;
-EXT MC6845 *mc6845Pointer;
-EXT HD44780 *hd44780Pointer;
-EXT Scn2672 *scn2672Pointer;
-EXT mc6847 *mc6847Pointer;
-EXT Pixie *pixiePointer;
-EXT Pixie *coinPointer;
-EXT Pixie *cdp1864Pointer;
-EXT PixieFred *fredVideoPointer;
-EXT PixieVip2K *vip2KVideoPointer;
-EXT PixieStudioIV *st4VideoPointer;
-EXT Video *p_Vt100[2];
-EXT Serial *p_Serial;
-EXT Computer *p_Computer;
-
-EXT vector<Ct2425 *> ct2425Pointer;
-EXT int numberOfCt2425_;
-
-EXT Printer *p_PrinterParallel;
-EXT Printer *p_PrinterSerial;
-EXT Printer *p_PrinterThermal;
-EXT Printer *p_Printer;
-EXT PecomNet *p_PecomNet;
 EXT wxPrintData *PrintDataPointer;
 EXT wxPageSetupDialogData *p_PageSetupData;
+
+// Per-machine state lives in Machine (machine.h). Phase 0 has a single
+// instance; the old global names below are compatibility macros so the
+// existing device code keeps working unchanged. New code should use
+// currentMachine()-><member> directly.
+
+#define p_Computer            (currentMachine()->computer)
+#define p_Video               (currentMachine()->video)
+#define p_Vt100               (currentMachine()->vt100)
+#define p_Serial              (currentMachine()->serial)
+#define vis1870Pointer        (currentMachine()->vis1870)
+#define tmsPointer            (currentMachine()->tms9918)
+#define i8275Pointer          (currentMachine()->i8275)
+#define mc6845Pointer         (currentMachine()->mc6845)
+#define hd44780Pointer        (currentMachine()->hd44780)
+#define scn2672Pointer        (currentMachine()->scn2672)
+#define mc6847Pointer         (currentMachine()->mc6847)
+#define pixiePointer          (currentMachine()->pixie)
+#define coinPointer           (currentMachine()->coin)
+#define cdp1864Pointer        (currentMachine()->cdp1864)
+#define fredVideoPointer      (currentMachine()->fredVideo)
+#define vip2KVideoPointer     (currentMachine()->vip2KVideo)
+#define st4VideoPointer       (currentMachine()->st4Video)
+#define ct2425Pointer         (currentMachine()->ct2425)
+#define numberOfCt2425_       (currentMachine()->numberOfCt2425)
+#define p_PrinterParallel     (currentMachine()->printerParallel)
+#define p_PrinterSerial       (currentMachine()->printerSerial)
+#define p_PrinterThermal      (currentMachine()->printerThermal)
+#define p_Printer             (currentMachine()->printer)
+#define p_PecomNet            (currentMachine()->pecomNet)

@@ -49,6 +49,7 @@
 
 #include "main.h"
 EmmaCallDispatcher* gEmmaCallDispatcher = new EmmaCallDispatcher();
+Machine *p_Machine = NULL;
 
 #include "wx/html/winpars.h"
 
@@ -934,6 +935,10 @@ bool Emu1802::OnInit()
 {
     if (!wxApp::OnInit())
         return false;
+
+    // Process-wide machine context (Phase 0: a single instance holding the
+    // per-machine device pointers; see machine.h).
+    p_Machine = new Machine();
     
     // Opt in to native wxMSW dark mode before any window is created. Without
     // this wxSystemSettings::GetAppearance().IsDark() stays false and the
@@ -1007,6 +1012,8 @@ int Emu1802::OnExit()
     delete wxConfigBase::Set((wxConfigBase *) NULL);
     delete PrintDataPointer;
     delete p_PageSetupData;
+    delete p_Machine;
+    p_Machine = NULL;
     return 0;
 }
 
