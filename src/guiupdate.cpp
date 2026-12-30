@@ -642,13 +642,13 @@ void GuiUpdate::guiErrorMessageHelper(wxString messageText)
     (void)wxMessageBox(messageText, "Emma 02", wxICON_ERROR | wxOK);
 }
 
-void GuiUpdate::guiKillComputer()
+void GuiUpdate::guiKillMachine(Machine *machine)
 {
-    EmmaCallAfter(this, &GuiUpdate::guiKillComputerHelper);
+    EmmaCallAfter(this, &GuiUpdate::guiKillMachineHelper, machine);
 }
 
-void GuiUpdate::guiKillComputerHelper()
+void GuiUpdate::guiKillMachineHelper(Machine *machine)
 {
-    p_Main->killComputer();
+    p_Main->killMachine(machine);
 }
 

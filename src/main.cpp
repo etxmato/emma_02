@@ -4828,6 +4828,8 @@ void Main::onStart()
     updateAssPage_ = true;
     updateMemoryPage_ = true;
     emuClosing_ = false;
+    if (currentMachine() != NULL)
+        currentMachine()->resetStopRequest();
     thermalEf_ = false;
     statusLedUpdate_ = false;
     slotLedUpdate_ = false;
@@ -4935,6 +4937,8 @@ void Main::stopComputer()
 
     if (emuClosing_)  return;
     emuClosing_ = true;
+    if (currentMachine() != NULL)
+        currentMachine()->requestStop();
     if (popupDialog_ != NULL)
         delete popupDialog_;
     popupDialog_ = NULL;
@@ -5006,6 +5010,14 @@ void Main::killComputer()
     enableGui(true);
     if (emmaClosing_ || !mode_.gui)
         Destroy();
+}
+
+void Main::killMachine(Machine *machine)
+{
+    // The primary machine keeps the existing killComputer() teardown path.
+    // Secondary machines are torn down by their own owner (Phase 1 step 1.3).
+    if (machine == NULL || machine == p_Suite->primary())
+        killComputer();
 }
 
 void Main::onComputer(wxNotebookEvent&event)

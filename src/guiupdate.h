@@ -3,6 +3,7 @@
 
 #include "guimain.h"
 #include "computerconfig.h"
+#include "machine.h"
 #include "wx/thread.h"
 
 class GuiUpdate: public GuiMain
@@ -50,7 +51,7 @@ public:
     void guiDebounceTimer();
     void guiBeepTimer(int frequency, int ms);
     void guiErrorMessage(wxString messageText);
-    void guiKillComputer();
+    void guiKillMachine(Machine *machine);
 
     bool getThermalEf() { return thermalEf_; };
 
@@ -101,7 +102,7 @@ private:
     void guiDebounceTimerHelper();
     void guiBeepTimerHelper(int ms);
     void guiErrorMessageHelper(wxString messageText);
-    void guiKillComputerHelper();
+    void guiKillMachineHelper(Machine *machine);
 
     DECLARE_EVENT_TABLE()
 };

@@ -1002,7 +1002,7 @@ void *RunComputer::Entry()
     if (machine != NULL)
         currentMachineTls = machine;
 
-    while(!p_Main->emuClosing())
+    while(!p_Main->emuClosing() && (machine == NULL || !machine->stopRequested))
     {
         if (computer_ != NULL)
             computer_->cpuInstruction();
@@ -1011,7 +1011,9 @@ void *RunComputer::Entry()
     }
     if (machine != NULL)
         currentMachineTls = savedMachine;
-    p_Main->guiKillComputer();
+    // The run thread is done with the Computer; its owner deletes the
+    // Computer on the GUI thread (Main::killComputer for the primary).
+    p_Main->guiKillMachine(machine);
     return NULL;
 }
 

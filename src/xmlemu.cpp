@@ -544,6 +544,7 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
     inKey2_ = -1;
 
     machine = currentMachine();
+    threadStarted_ = false;
     threadPointer = new RunComputer(this);
     if ( threadPointer->Create() != wxTHREAD_NO_ERROR )
     {
@@ -554,6 +555,16 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
 
 Computer::~Computer()
 {
+    // The run thread has exited its loop before the kill is posted to the GUI
+    // thread, so Wait() only reaps it (joinable since Phase 1 step 1.1) and
+    // guarantees it can no longer touch this Computer while it is destroyed.
+    if (threadPointer != NULL)
+    {
+        if (threadStarted_)
+            threadPointer->Wait();
+        delete threadPointer;
+        threadPointer = NULL;
+    }
     p_Main->turboOff();
     p_Main->batchConvertStop();
     saveRtc();
@@ -5833,7 +5844,8 @@ void Computer::startComputer()
                 p_Vt100[UART1]->splashScreen();
         }
     }
-    threadPointer->Run();
+    if (threadPointer->Run() == wxTHREAD_NO_ERROR)
+        threadStarted_ = true;
     
     if (!powerButtonState_)
     {

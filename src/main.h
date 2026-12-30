@@ -1451,6 +1451,7 @@ public:
 
     void stopComputer();
     void killComputer();
+    void killMachine(Machine *machine);
     void enableGui(bool status);
     void configureMessage(int ioGroup, wxString text);
     wxString getGroupMessage(int ioGroup);

@@ -60,7 +60,8 @@ class Computer;
 class RunComputer : public wxThread
 {
 public:
-    RunComputer(Computer *computer = NULL) : computer_(computer) {};
+    // Joinable: Computer::~Computer() waits for it and deletes it.
+    RunComputer(Computer *computer = NULL) : wxThread(wxTHREAD_JOINABLE), computer_(computer) {};
     virtual void *Entry();
 
 private:

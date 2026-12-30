@@ -116,6 +116,7 @@ public:
 
         pecomNet = NULL;
         running = false;
+        stopRequested = false;
     }
 
     // Per-machine configuration (was GuiMain::computerConfiguration).
@@ -130,6 +131,13 @@ public:
     int cpuStartupVideoRam;
     wxString keyboardType;
     bool running;
+
+    // Per-machine stop request. Set on the GUI thread to ask this machine's
+    // run thread to exit its loop; reset before a (re)start. RunComputer
+    // checks it in addition to the process-wide Main::emuClosing() flag.
+    volatile bool stopRequested;
+    void requestStop() { stopRequested = true; }
+    void resetStopRequest() { stopRequested = false; }
 
     // Debugger used by the emulation core (CPU/memory/devices). Points at the
     // Main/DebugWindow GUI for the primary machine, the no-op NullDebugger for

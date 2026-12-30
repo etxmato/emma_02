@@ -457,6 +457,7 @@ public:
 
 private:
     RunComputer *threadPointer;
+    bool threadStarted_;
     wxString title_;
     
     vector<PanelFrame *> panelPointer;
