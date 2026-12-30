@@ -1124,6 +1124,14 @@
 				>
 			</File>
 			<File
+				RelativePath=".\src\machine.h"
+				>
+			</File>
+			<File
+				RelativePath=".\src\machinedebugger.h"
+				>
+			</File>
+			<File
 				RelativePath=".\src\main.h"
 				>
 			</File>

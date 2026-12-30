@@ -1868,6 +1868,10 @@ int Emu1802::getMarkup(wxString line)
 Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir)
 : DebugWindow(title, pos, size, mode, dataDir, iniDir)
 {
+    // Main (via GuiDebugger/DebugWindow) is the debugger for the primary
+    // machine; secondary machines keep the no-op NullDebugger.
+    p_Machine->debugger = this;
+
     zoomEventOngoing_ = false;
     fullScreenEventOngoing_ = false;
     selectedTab_ = XML;

@@ -621,6 +621,8 @@
     <ClInclude Include="src\keypad.h" />
     <ClInclude Include="src\led.h" />
     <ClInclude Include="src\mac.h" />
+    <ClInclude Include="src\machine.h" />
+    <ClInclude Include="src\machinedebugger.h" />
     <ClInclude Include="src\main.h" />
     <ClInclude Include="src\mc6845.h" />
     <ClInclude Include="src\mc6845_config.h" />

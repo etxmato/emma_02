@@ -521,6 +521,8 @@
 		997646F41A61D5D400FB9B33 /* usb.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = usb.cpp; path = src/usb.cpp; sourceTree = "<group>"; };
 		997646F61A61D5EE00FB9B33 /* mac.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = mac.cpp; path = src/mac.cpp; sourceTree = "<group>"; };
 		997646F71A61D5EE00FB9B33 /* mac.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = mac.h; path = src/mac.h; sourceTree = "<group>"; };
+		99A1B2C42F40000100000001 /* machine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = machine.h; path = src/machine.h; sourceTree = "<group>"; };
+		99A1B2C42F40000100000002 /* machinedebugger.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = machinedebugger.h; path = src/machinedebugger.h; sourceTree = "<group>"; };
 		997647001A61D5EE00FB9B33 /* cdp1802.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = cdp1802.cpp; path = src/cdp1802.cpp; sourceTree = "<group>"; };
 		997647031A61D5EE00FB9B33 /* guicomx.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = guicomx.cpp; path = src/guicomx.cpp; sourceTree = "<group>"; };
 		997647041A61D5EE00FB9B33 /* guimain.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = guimain.cpp; path = src/guimain.cpp; sourceTree = "<group>"; };
@@ -1039,6 +1041,8 @@
 				99321272285FB74F00A7793E /* mac_OS12.cpp */,
 				997646F61A61D5EE00FB9B33 /* mac.cpp */,
 				997646F71A61D5EE00FB9B33 /* mac.h */,
+				99A1B2C42F40000100000001 /* machine.h */,
+				99A1B2C42F40000100000002 /* machinedebugger.h */,
 				997647061A61D5EE00FB9B33 /* main.cpp */,
 				997647191A61D5EE00FB9B33 /* main.h */,
 				9976473C1A61D5EE00FB9B33 /* mc6845.cpp */,

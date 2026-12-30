@@ -293,7 +293,7 @@ Cdp1802::Cdp1802()
 void Cdp1802::initCpu()
 {
     scrtLearnReset();
-    scrtLearnOn_ = p_Main->getDebugScrtMode();
+    scrtLearnOn_ = currentMachine()->debugger->getDebugScrtMode();
     cpuType_ = p_Main->getCpuType();
 
     if (p_Main->getCpuStartupRegisters() == STARTUP_ZEROED)
@@ -504,7 +504,7 @@ Byte Cdp1802::dmaIn(Byte value)
     {
         wxString traceText;
         traceText.Printf("      DMA in    R0=%04X", scratchpadRegister_[0]);
-        p_Main->debugTrace(traceText);
+        currentMachine()->debugger->debugTrace(traceText);
     }
     
     if (cpuMode_ != RUN && cpuMode_ != LOAD && !currentComputerConfiguration.dmaInReset_defined)
@@ -537,7 +537,7 @@ Byte Cdp1802::dmaOut()
     {
         wxString traceText;
         traceText.Printf("      DMA out   R0=%04X", scratchpadRegister_[0]);
-        p_Main->debugTrace(traceText);
+        currentMachine()->debugger->debugTrace(traceText);
     }
     ret=readMem(scratchpadRegister_[0], DMA_READ_WRITE);
     address_ = scratchpadRegister_[0]++;
@@ -567,7 +567,7 @@ Byte Cdp1802::pixieDmaOut(int *color, int colourType)
     {
         wxString traceText;
         traceText.Printf("      DMA out   R0=%04X", scratchpadRegister_[0]);
-        p_Main->debugTrace(traceText);
+        currentMachine()->debugger->debugTrace(traceText);
     }
     ret=readMem(scratchpadRegister_[0], DMA_READ_WRITE);
 
@@ -650,7 +650,7 @@ void Cdp1802::visicomDmaOut(Byte *vram1, Byte *vram2)
     {
         wxString traceText;
         traceText.Printf("      DMA out   R0=%04X", scratchpadRegister_[0]);
-        p_Main->debugTrace(traceText);
+        currentMachine()->debugger->debugTrace(traceText);
     }
     *vram1 = readMem(scratchpadRegister_[0], DMA_READ_WRITE);
     *vram2 = readMem(scratchpadRegister_[0]+0x200, DMA_READ_WRITE);
@@ -673,7 +673,7 @@ Byte Cdp1802::pixieDmaOut()
     {
         wxString traceText;
         traceText.Printf("      DMA out   R0=%04X", scratchpadRegister_[0]);
-        p_Main->debugTrace(traceText);
+        currentMachine()->debugger->debugTrace(traceText);
     }
     ret=readMem(scratchpadRegister_[0], DMA_READ_WRITE);
     address_ = scratchpadRegister_[0]++;
@@ -796,11 +796,11 @@ bool Cdp1802::interrupt()
     {
         if (traceInt_)
         {
-            p_Main->debugTrace("      Interrupt");
+            currentMachine()->debugger->debugTrace("      Interrupt");
         }
         if (traceChip8Int_)
         {
-            p_Main->chip8DebugTrace("      1802 Interrupt");
+            currentMachine()->debugger->chip8DebugTrace("      1802 Interrupt");
         }
         setRegisterT((dataPointer_<<4) | programCounter_, NO_TREG_TRACE);
         setDataPointer(2, NO_TREG_TRACE);
@@ -814,8 +814,8 @@ bool Cdp1802::interrupt()
         
         if (debugMode_)
         {
-            p_Main->showInstructionTrace();
-            p_Main->cycleDebug();
+            currentMachine()->debugger->showInstructionTrace();
+            currentMachine()->debugger->cycleDebug();
         }
         
         if (singleStateStep_)
@@ -840,9 +840,9 @@ void Cdp1802::requestInterrupt(int type, bool state, int picNumber)
         if (type != INTERRUPT_TYPE_I8275_1 && type != INTERRUPT_TYPE_I8275_4 && type != INTERRUPT_TYPE_SCN2672)
         {
             if (state && !interruptStatus[type].requested)
-                p_Main->debugTrace("      Int. request: " + interruptTypeList_[type]);
+                currentMachine()->debugger->debugTrace("      Int. request: " + interruptTypeList_[type]);
             if (!state && interruptStatus[type].requested)
-                p_Main->debugTrace("      Int. cleared: " + interruptTypeList_[type]);
+                currentMachine()->debugger->debugTrace("      Int. cleared: " + interruptTypeList_[type]);
         }
     }
     interruptStatus[type].requested = state;
@@ -862,12 +862,12 @@ void Cdp1802::pixieInterrupt()
     {
         if (traceInt_)
         {
-            p_Main->debugTrace("      Interrupt");
+            currentMachine()->debugger->debugTrace("      Interrupt");
  //           p_Main->eventMessageHex(scratchpadRegister_[programCounter_]);
         }
         if (traceChip8Int_)
         {
-            p_Main->chip8DebugTrace("      1802 Interrupt");
+            currentMachine()->debugger->chip8DebugTrace("      1802 Interrupt");
         }
         setRegisterT((dataPointer_<<4) | programCounter_, NO_TREG_TRACE);
         setDataPointer(2, NO_TREG_TRACE);
@@ -1891,12 +1891,12 @@ void Cdp1802::cpuCycleStep()
         
         if (debugMode_)
         {
-            p_Main->showInstructionTrace();
-            p_Main->cycleDebug();
+            currentMachine()->debugger->showInstructionTrace();
+            currentMachine()->debugger->cycleDebug();
         }
         
         if (pseudoLoaded_)
-            p_Main->cyclePseudoDebug();
+            currentMachine()->debugger->cyclePseudoDebug();
 
         if (steps_ != 0)
             playSaveLoad();
@@ -3151,7 +3151,7 @@ void Cdp1802::cpuCycleExecute1()
                 }
                 scrtLearnAtSep(p_Main, n, instructionAddress_, scratchpadRegister_[n], operandTarget, instructionCounter_);
             }
-            p_Main->writeSepDatatype(scratchpadRegister_[programCounter_], instructionCode_);
+            currentMachine()->debugger->writeSepDatatype(scratchpadRegister_[programCounter_], instructionCode_);
             if (trace_ || traceBack_)
             {
                 tempAddress = scratchpadRegister_[programCounter_];
@@ -3822,9 +3822,9 @@ void Cdp1802::cpuCycleFinalize()
     if (!idle_)
     {
         if (trace_ && !skipTrace_ && !skipTraceHb_)
-            p_Main->debugTrace(traceBuffer_);
+            currentMachine()->debugger->debugTrace(traceBuffer_);
         else if (traceBack_ && !skipTrace_ && !skipTraceHb_ && !traceBuffer_.IsEmpty())
-            p_Main->traceBackPush(traceBuffer_);
+            currentMachine()->debugger->traceBackPush(traceBuffer_);
 
         // System 00 RPT switch: hold the execute machine cycle so the current
         // instruction repeats without re-fetching (I preserved, R(P) frozen).
@@ -3846,9 +3846,9 @@ void Cdp1802::cpuCycleFinalize()
     else
     {
         if (trace_ && !skipTrace_ && !skipTraceHb_ && traceBuffer_ != ".")
-            p_Main->debugTrace(traceBuffer_);
+            currentMachine()->debugger->debugTrace(traceBuffer_);
         else if (traceBack_ && !skipTrace_ && !skipTraceHb_ && traceBuffer_ != "." && !traceBuffer_.IsEmpty())
-            p_Main->traceBackPush(traceBuffer_);
+            currentMachine()->debugger->traceBackPush(traceBuffer_);
 
         // System 00 RPT walk from the CL idle state (manual p.15 III.B.3): the
         // fetch is inhibited and the walked instruction (e.g. WIN-latched LDA
@@ -4753,67 +4753,67 @@ bool Cdp1802::readFile(wxString fileName, int memoryType, Word address, long end
 void Cdp1802::setAccumulator(Byte value, bool noTrace)
 {
     accumulator_ = value;
-    p_Main->checkRegisterTrap(TREG_D, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_D, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setDataFlag(Byte value, bool noTrace)
 {
     dataFlag_ = value;
-    p_Main->checkRegisterTrap(TREG_DF, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_DF, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setRegisterB(Byte value, bool noTrace)
 {
     registerB_ = value;
-    p_Main->checkRegisterTrap(TREG_B, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_B, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setRegisterT(Byte value, bool noTrace)
 {
     registerT_ = value;
-    p_Main->checkRegisterTrap(TREG_T, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_T, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setRegisterN(Byte value, bool noTrace)
 {
     registerN_ = value & 0x0f;
-    p_Main->checkRegisterTrap(TREG_N, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_N, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setProgramCounter(Byte value, bool noTrace)
 {
     programCounter_ = value;
-    p_Main->checkRegisterTrap(TREG_P, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_P, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setDataPointer(Byte value, bool noTrace)
 {
     dataPointer_ = value;
-    p_Main->checkRegisterTrap(TREG_X, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_X, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setCounterJamValue(Byte value, bool noTrace)
 {
     ch_ = value;
-    p_Main->checkRegisterTrap(TREG_CH, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_CH, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setCounterTimer(Byte value, bool noTrace)
 {
     counter_ = value;
-    p_Main->checkRegisterTrap(TREG_CNTR, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_CNTR, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setFlipFlopQ(Byte value, bool noTrace)
 {
     flipFlopQ_ = value;
-    p_Main->checkRegisterTrap(TREG_Q, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_Q, instructionAddress_, value, noTrace);
 }
 
 void Cdp1802::setScratchpadRegister(int number, Word value, bool noTrace)
 {
     scratchpadRegister_[number] = value;
-    p_Main->checkRegisterTrap(TREG_R0 + number, instructionAddress_, value, noTrace);
+    currentMachine()->debugger->checkRegisterTrap(TREG_R0 + number, instructionAddress_, value, noTrace);
 };
 
 Word Cdp1802::getAndIncRegister0()
@@ -4860,7 +4860,7 @@ void Cdp1802::setDebugMode (bool debugModeNew, bool debugChip8ModeNew, bool trac
 void Cdp1802::debugTrace (wxString text)
 {
     if (trace_ && !singleStateStep_)
-        p_Main->debugTrace(text);
+        currentMachine()->debugger->debugTrace(text);
 }
 
 void Cdp1802::writeMemLabelType(Word address, Byte type)
@@ -4877,7 +4877,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
                     
             if (type > mainMemoryLabelType_[address] || type == 0)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryLabelType_[address] = type;
             }
         break;
@@ -4887,7 +4887,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
 
             if (type > mainMemoryLabelType_[address] || type == 0)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryLabelType_[address] = type;
             }
         break;
@@ -4895,7 +4895,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
         case CPURAM:
             if (type > cpuRamLabelType_[address&0xff] || type == 0)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 cpuRamLabelType_[address&0xff] = type;
             }
         break;
@@ -4905,7 +4905,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
 
             if (type > mainMemoryLabelType_[address] || type == 0)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryLabelType_[address] = type;
             }
         break;
@@ -4916,7 +4916,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
                 {
                     if (type > mainMemoryLabelType_[address] || type == 0)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         mainMemoryLabelType_[address] = type;
                     }
                 }
@@ -4931,7 +4931,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
                 case RAM:
                     if (type > emsMemory_[emsNumber].labelType_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[emsNumber].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[emsNumber].page << currentComputerConfiguration.emsMemoryConfiguration[emsNumber].maskBits))] || type == 0)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         emsMemory_[emsNumber].dataType_[(long) ((address - currentComputerConfiguration.emsMemoryConfiguration[emsNumber].startAddress) |(currentComputerConfiguration.emsMemoryConfiguration[emsNumber].page << currentComputerConfiguration.emsMemoryConfiguration[emsNumber].maskBits))] = type;
                     }
                 break;
@@ -4945,7 +4945,7 @@ void Cdp1802::writeMemLabelType(Word address, Byte type)
                 case RAM:
                     if (type > pagerMemoryLabelType_[(getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask)] || type == 0)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         pagerMemoryDataType_[(getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask)] = type;
                     }
                 break;
@@ -5029,7 +5029,7 @@ void Cdp1802::increaseExecutedMainMemory(long address, Byte type)
     {
         if (mainMemoryExecuted_[address] < UINT64_MAX)
             mainMemoryExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5039,7 +5039,7 @@ void Cdp1802::increaseExecutedExpansionRom(long address, Byte type)
     {
         if (expansionRomExecuted_[address] < UINT64_MAX)
             expansionRomExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5049,7 +5049,7 @@ void Cdp1802::increaseExecutedSlotMemory(int slot, long address, Byte type)
     {
         if (slotMemoryExecuted_[slot][address] < UINT64_MAX)
             slotMemoryExecuted_[slot][address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5059,7 +5059,7 @@ void Cdp1802::increaseExecutedMcrMemory(int map, long address, Byte type)
     {
         if (mcrMemoryExecuted_[map][address] < UINT64_MAX)
             mcrMemoryExecuted_[map][address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5069,7 +5069,7 @@ void Cdp1802::increaseExecutedExpansionRam(Word address, Byte type)
     {
         if (expansionRamExecuted_[address] < UINT64_MAX)
             expansionRamExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5079,7 +5079,7 @@ void Cdp1802::increaseExecutedExpansionEprom(Word address, Byte type)
     {
         if (expansionEpromExecuted_[address] < UINT64_MAX)
             expansionEpromExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5089,7 +5089,7 @@ void Cdp1802::increaseExecutedExpansionSuper(Word address, Byte type)
     {
         if (expansionSuperExecuted_[address] < UINT64_MAX)
             expansionSuperExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5099,7 +5099,7 @@ void Cdp1802::increaseExecutedCpuRam(Word address, Byte type)
     {
         if (cpuRamExecuted_[address] < UINT64_MAX)
             cpuRamExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5109,7 +5109,7 @@ void Cdp1802::increaseExecutedMultiCartRom(Word address, Byte type)
     {
         if (multiCartRomExecuted_[address] < UINT64_MAX)
             multiCartRomExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5119,7 +5119,7 @@ void Cdp1802::increaseExecutedTestCartRom(Word address, Byte type)
     {
         if (testCartRomExecuted_[address] < UINT64_MAX)
             testCartRomExecuted_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 
@@ -5129,7 +5129,7 @@ void Cdp1802::increaseExecutedEms(size_t emsNumber, long address, Byte type)
     {
         if (emsMemory_[emsNumber].executed_[address] < UINT64_MAX)
             emsMemory_[emsNumber].executed_[address]++;
-        p_Main->updateAssTabCheck(address);
+        currentMachine()->debugger->updateAssTabCheck(address);
     }
 }
 

@@ -10,6 +10,7 @@ using namespace std;
 
 #include "definition.h"
 #include "computerconfig.h"
+#include "machinedebugger.h"
 
 // Forward declarations: Machine only stores pointers to these (defined by the
 // includes that follow in main.h), so it can be included before xmlemu.h and
@@ -72,6 +73,10 @@ public:
         cpuStartupVideoRam = STARTUP_ZEROED;
         keyboardType = "us";
 
+        // Default to no debug support; the primary machine binds Main in its
+        // constructor (Main implements MachineDebugger via GuiDebugger).
+        debugger = nullDebugger();
+
         clear();
     }
 
@@ -125,6 +130,11 @@ public:
     int cpuStartupVideoRam;
     wxString keyboardType;
     bool running;
+
+    // Debugger used by the emulation core (CPU/memory/devices). Points at the
+    // Main/DebugWindow GUI for the primary machine, the no-op NullDebugger for
+    // machines running without debug info. Not cleared by clear().
+    MachineDebugger *debugger;
 
     Computer *computer;
     Video *video[VIDEOXMLMAX];

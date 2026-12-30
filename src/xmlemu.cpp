@@ -5891,7 +5891,7 @@ void Computer::writeMemDataType(Word address, Byte type)
         {
             if (mainMemoryDataType_[address] != type)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryDataType_[address] = type;
             }
             increaseExecutedMainMemory(address, type);
@@ -5919,7 +5919,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                 case RAM:
                     if (emsMemory_[number].dataType_[physical] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         emsMemory_[number].dataType_[physical] = type;
                     }
                     increaseExecutedEms(number, physical, type);
@@ -5934,7 +5934,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                 case RAM:
                     if (slotMemoryDataType_[selectedSlot_][(selectedBank_&currentComputerConfiguration.slotConfiguration.slotInfo[selectedSlot_].bankOutputMaskInSlot)*slotSize_[selectedSlot_] + address-currentComputerConfiguration.slotConfiguration.start] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         slotMemoryDataType_[selectedSlot_][(selectedBank_&currentComputerConfiguration.slotConfiguration.slotInfo[selectedSlot_].bankOutputMaskInSlot)*slotSize_[selectedSlot_] + address-currentComputerConfiguration.slotConfiguration.start] = type;
                     }
                     increaseExecutedSlotMemory(selectedSlot_, (selectedBank_&currentComputerConfiguration.slotConfiguration.slotInfo[selectedSlot_].bankOutputMaskInSlot)*slotSize_[selectedSlot_] + address-currentComputerConfiguration.slotConfiguration.start, type);
@@ -5956,7 +5956,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                     memNumber = mcrMemoryType_[selectedMap_][address/256]-ROM;
                     if (mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)]  = type;
                     }
                     increaseExecutedMcrMemory(memNumber, address &(mcrSize_[memNumber]-1), type);
@@ -5973,7 +5973,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                     memNumber = mcrMemoryType_[selectedMap_][address/256]-RAM;
                     if (mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)]  = type;
                     }
                     increaseExecutedMcrMemory(memNumber, address &(mcrSize_[memNumber]-1), type);
@@ -5990,7 +5990,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                     memNumber = mcrMemoryType_[selectedMap_][address/256]-NVRAM;
                     if (mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         mcrMemoryDataType_[memNumber][address &(mcrSize_[memNumber]-1)]  = type;
                     }
                     increaseExecutedMcrMemory(memNumber, address &(mcrSize_[memNumber]-1), type);
@@ -6014,7 +6014,7 @@ void Computer::writeMemDataType(Word address, Byte type)
             
             if (mainMemoryDataType_[address] != type)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryDataType_[address] = type;
             }
             increaseExecutedMainMemory(address, type);
@@ -6023,7 +6023,7 @@ void Computer::writeMemDataType(Word address, Byte type)
         case TESTCARTRIDGEROM:
             if (testCartRomDataType_[address] != type)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 testCartRomDataType_[address] = type;
             }
             increaseExecutedTestCartRom(address, type);
@@ -6041,7 +6041,7 @@ void Computer::writeMemDataType(Word address, Byte type)
             
             if (mainMemoryDataType_[address] != type)
             {
-                p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                 mainMemoryDataType_[address] = type;
             }
             increaseExecutedMainMemory(address, type);
@@ -6054,7 +6054,7 @@ void Computer::writeMemDataType(Word address, Byte type)
                 case RAM:
                     if (pagerMemoryDataType_[(getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask)] != type)
                     {
-                        p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                        currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                         pagerMemoryDataType_[(getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask)] = type;
                     }
                     increaseExecutedMainMemory((getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask), type);
@@ -6067,7 +6067,7 @@ void Computer::writeMemDataType(Word address, Byte type)
             {
                 if (mainMemoryDataType_[address] != type)
                 {
-                    p_Main->updateAssTabCheck(scratchpadRegister_[programCounter_]);
+                    currentMachine()->debugger->updateAssTabCheck(scratchpadRegister_[programCounter_]);
                     mainMemoryDataType_[address] = type;
                 }
             }
@@ -6252,7 +6252,7 @@ Byte Computer::readMem(Word address, bool dmaReadWrite)
     Byte value = readMemDebug(address, READ_FUNCTION_NOT_DEBUG);
     
     if (debugMode_)
-        p_Main->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_READ, dmaReadWrite);
+        currentMachine()->debugger->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_READ, dmaReadWrite);
 
     return value;
 }
@@ -6845,7 +6845,7 @@ void Computer::writeMem(Word address, Byte value, bool writeRom, bool dmaReadWri
     writeMemDebug(address, value, writeRom);
 
     if (debugMode_)
-        p_Main->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_WRITE, dmaReadWrite);
+        currentMachine()->debugger->checkMemoryTrap(scratchpadRegister_[programCounter_]-1, address, value, MEM_TRAP_WRITE, dmaReadWrite);
 }
 
 static int hd44780DataCount = 0;
@@ -6934,7 +6934,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                         emsMemory_[number].mainMem[physical] = value;
                         if (address >= memoryStart_ && address<(memoryStart_ + 256))
                             p_Main->updateDebugMemory(address);
-                        p_Main->updateAssTabCheck(address);
+                        currentMachine()->debugger->updateAssTabCheck(address);
                     }
                 break;
             }
@@ -7021,7 +7021,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                 p_Main->updateDebugMemory(address&colourMask1862_);
             if (address >= memoryStart_ && address<(memoryStart_ + 256))
                 p_Main->updateDebugMemory(address);
-            p_Main->updateAssTabCheck(address);
+            currentMachine()->debugger->updateAssTabCheck(address);
             useColour(colourMask1862_);
         break;
 
@@ -7033,7 +7033,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                     p_Main->updateDebugMemory(address & currentComputerConfiguration.cdp1864Configuration.ramMask);
                 if (address >= memoryStart_ && address < (memoryStart_ + 256))
                     p_Main->updateDebugMemory(address);
-                p_Main->updateAssTabCheck(address);
+                currentMachine()->debugger->updateAssTabCheck(address);
                 useColour(7);
             }
         break;
@@ -7045,7 +7045,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                 p_Main->updateDebugMemory(address);
             if (address >= memoryStart_ && address < (memoryStart_ + 256))
                 p_Main->updateDebugMemory(address);
-            p_Main->updateAssTabCheck(address);
+            currentMachine()->debugger->updateAssTabCheck(address);
             useColour(7);
         break;
 
@@ -7147,7 +7147,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                 if (address >= memoryStart_ && address<(memoryStart_ + 256))
                     p_Main->updateDebugMemory(address);
             }
-            p_Main->updateAssTabCheck(address);
+            currentMachine()->debugger->updateAssTabCheck(address);
         break;
 
         case MAPPEDRAM:
@@ -7175,7 +7175,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                     if (address >= memoryStart_ && address<(memoryStart_ + 256))
                         p_Main->updateDebugMemory(address);
                 }
-                p_Main->updateAssTabCheck(address);
+                currentMachine()->debugger->updateAssTabCheck(address);
             }
             
  /*           for (std::vector<WriteAddress>::iterator i = currentComputerConfiguration.addressLocationConfiguration.writeAddress.begin (); i != currentComputerConfiguration.addressLocationConfiguration.writeAddress.end (); ++i)
@@ -7242,7 +7242,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                         pagerMemory_[(getPager(address>>currentComputerConfiguration.memoryMapperConfiguration.maskBits) << currentComputerConfiguration.memoryMapperConfiguration.maskBits) |(address &currentComputerConfiguration.memoryMapperConfiguration.mask)] = value;
                     if (address >= memoryStart_ && address<(memoryStart_ + 256))
                         p_Main->updateDebugMemory(address);
-                    p_Main->updateAssTabCheck(address);
+                    currentMachine()->debugger->updateAssTabCheck(address);
                 break;
             }
         break;
@@ -7268,7 +7268,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                         mainMemory_[address]=value;
                         if (address>= memoryStart_ && address<(memoryStart_+256))
                             p_Main->updateDebugMemory(address);
-                        p_Main->updateAssTabCheck(address);
+                        currentMachine()->debugger->updateAssTabCheck(address);
                     }
                 }
             }
@@ -7288,7 +7288,7 @@ void Computer::writeMemDebug(Word address, Byte value, bool writeRom)
                     mainMemory_[address]=value;
                     if (address>= memoryStart_ && address<(memoryStart_+256))
                         p_Main->updateDebugMemory(address);
-                    p_Main->updateAssTabCheck(address);
+                    currentMachine()->debugger->updateAssTabCheck(address);
                 }
             }
         break;
@@ -7397,7 +7397,7 @@ void Computer::writeMemIo(Word address, Byte value, bool writeRom)
                     p_Main->updateDebugMemory(address&currentComputerConfiguration.cdp1864Configuration.ramMask);
                 if (address >= memoryStart_ && address<(memoryStart_ + 256))
                     p_Main->updateDebugMemory(address);
-                p_Main->updateAssTabCheck(address);
+                currentMachine()->debugger->updateAssTabCheck(address);
                 return;
             }
         }

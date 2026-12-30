@@ -1183,8 +1183,8 @@ void Scn2672::blinkScn2672()
     {
         cursorBlinkValueScn2672_ = cursorBlinkSizeScn2672_;
         videoSyncCount_++;
-        if (p_Main->getTraceSync())
-            p_Main->debugTrace("      Vertical Sync SCN2672");
+        if (currentMachine()->debugger->getTraceSync())
+            currentMachine()->debugger->debugTrace("      Vertical Sync SCN2672");
         if (changeScreenSize_)
             changeScreenSize();
         copyScreen();

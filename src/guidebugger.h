@@ -2,6 +2,7 @@
 #define GUIDEBUGGER_H
 
 #include "guicomx.h"
+#include "machinedebugger.h"
 
 class BreakPointAndTrap
 {
@@ -26,7 +27,7 @@ public:
     bool selected;
 };
 
-class GuiDebugger: public GuiComx
+class GuiDebugger: public GuiComx, public MachineDebugger
 {
 public:
     GuiDebugger(const wxString& title, const wxPoint& pos, const wxSize& size, Mode mode, wxString dataDir, wxString iniDir);

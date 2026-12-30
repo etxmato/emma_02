@@ -418,7 +418,7 @@ void Ct2425::setControl(Byte value, int showTrace)
         p_Main->traceBackDump(true);
         wxString printBuffer;
         printBuffer.Printf("      Power break at %04X", p_Computer->getScratchpadRegister(p_Computer->getProgramCounter()));
-        p_Main->debugTrace(printBuffer, true);
+        currentMachine()->debugger->debugTrace(printBuffer, true);
         p_Computer->setCt2425ResetOnRun(true);
         p_Main->ct2425AutoRun();
     }
