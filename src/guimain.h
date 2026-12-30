@@ -72,16 +72,6 @@
 
 DECLARE_EVENT_TYPE(OPEN_PRINTER_WINDOW, 800) 
 
-class ComputerInfo
-{
-public:
-    wxString gui;
-    wxString name;
-    wxString configuration;
-//    wxString extension;
-    wxString ploadExtension;
-};
-
 class GuiMain : public wxFrame
 {
 public:
@@ -169,9 +159,9 @@ public:
 
     wxString getSplashText() {return currentMachine()->configuration.splashConfiguration.text;};
 
-    wxString getSelectedComputerText() {return computerInfo.name;};
-    wxString getRunningComputerText() {return computerInfo.name;};
-    wxString getRunningComputerPloadExtension() {return computerInfo.ploadExtension;};
+    wxString getSelectedComputerText() {return currentMachine()->computerInfo.name;};
+    wxString getRunningComputerText() {return currentMachine()->computerInfo.name;};
+    wxString getRunningComputerPloadExtension() {return currentMachine()->computerInfo.ploadExtension;};
     int getVolume() {return currentMachine()->configuration.soundConfiguration.volume;};
     bool getInterlace() {return currentMachine()->configuration.interlace_;};
     bool getUseLoadLocation() {return currentMachine()->configuration.memAccessConfiguration.useLocation;};
@@ -324,10 +314,10 @@ public:
     int getCpuType();
     void setCpuType(wxString type);
     bool isXmlRomRamOptionGui() {return XmlRomRamOptionGui_;};
-    int getCpuStartupRegisters() {return cpuStartupRegisters_;};
-    int getCpuStartupRam() {return cpuStartupRam_;};
-    int getCpuStartupVideoRam() {return cpuStartupVideoRam_;};
-    bool isComputerRunning() {return computerRunning_;};
+    int getCpuStartupRegisters() {return currentMachine()->cpuStartupRegisters;};
+    int getCpuStartupRam() {return currentMachine()->cpuStartupRam;};
+    int getCpuStartupVideoRam() {return currentMachine()->cpuStartupVideoRam;};
+    bool isComputerRunning() {return currentMachine()->running;};
     void setStatusLedUpdate(bool status) {statusLedUpdate_ = status;};
     void setSlotLedUpdate(bool status) {slotLedUpdate_ = status;};
     bool useNumPad() {return useNumPad_;};
@@ -382,8 +372,9 @@ protected:
 
     // The per-machine configuration moved to Machine::configuration (machine.h);
     // currentMachine()->configuration is used throughout the GUI classes.
-    ComputerInfo computerInfo;
-    ScreenInfo screenInfo;
+    // Machine identity/screen/CPU-selection state (computerInfo, screenInfo,
+    // cpuTypeXml_, cpuStartup*, keyboardType_, computerRunning_) also lives in
+    // Machine now.
 
     // Set while controls are populated from config. wxTextCtrl::SetValue() and
     // wxComboBox::SetValue() emit wxEVT_TEXT, so without this the "text changed"

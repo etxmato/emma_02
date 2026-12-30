@@ -32,6 +32,17 @@ class PixieVip2K;
 class PixieStudioIV;
 class Ct2425;
 
+// Machine identity shown in the GUI (was defined in guimain.h).
+class ComputerInfo
+{
+public:
+    wxString gui;
+    wxString name;
+    wxString configuration;
+//    wxString extension;
+    wxString ploadExtension;
+};
+
 // Machine context: per-instance emulated computer and its devices.
 //
 // Included early in main.h (before the GUI class headers), because the GUI
@@ -52,6 +63,15 @@ class Machine
 public:
     Machine()
     {
+        // Per-machine GUI selection/identity state (was in GuiMain).
+        // The defaults match Main::readConfig().
+        running = false;
+        cpuTypeXml = -1;
+        cpuStartupRegisters = STARTUP_RANDOM;
+        cpuStartupRam = STARTUP_ZEROED;
+        cpuStartupVideoRam = STARTUP_ZEROED;
+        keyboardType = "us";
+
         clear();
     }
 
@@ -90,10 +110,21 @@ public:
         printer = NULL;
 
         pecomNet = NULL;
+        running = false;
     }
 
     // Per-machine configuration (was GuiMain::computerConfiguration).
     ComputerConfiguration configuration;
+
+    // Per-machine GUI selection/identity state (was GuiMain members).
+    ComputerInfo computerInfo;
+    ScreenInfo screenInfo;
+    int cpuTypeXml;
+    int cpuStartupRegisters;
+    int cpuStartupRam;
+    int cpuStartupVideoRam;
+    wxString keyboardType;
+    bool running;
 
     Computer *computer;
     Video *video[VIDEOXMLMAX];

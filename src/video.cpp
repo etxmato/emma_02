@@ -524,14 +524,16 @@ void Video::defineColours()
 {
     wxString colour, button;
 
-    ScreenInfo screenInfo = p_Main->getScreenInfo();
-    numberOfColours_ = screenInfo.number;
+    // Local name must not be "screenInfo": that is now a macro onto
+    // currentMachine()->screenInfo (see main.h).
+    ScreenInfo screen = p_Main->getScreenInfo();
+    numberOfColours_ = screen.number;
     reColour_ = false;
-    for (int i=screenInfo.start; i<screenInfo.number; i++)
+    for (int i=screen.start; i<screen.number; i++)
     {
         colour.Printf("%d", i);
         colour.Trim(false);
-        colour_[i] = wxColour(p_Main->getConfigItem("Xml/Colour"+colour, screenInfo.defaultColour[i]));
+        colour_[i] = wxColour(p_Main->getConfigItem("Xml/Colour"+colour, screen.defaultColour[i]));
         brushColour_[i] = wxBrush(colour_[i]);
         penColour_[i] = wxPen(colour_[i], 1);
     }
@@ -539,8 +541,8 @@ void Video::defineColours()
     {
         button.Printf("%d", i);
         button.Trim(false);
-        borderX_[i] = p_Main->getConfigItem("Xml/BorderX"+button, screenInfo.borderX[i]);
-        borderY_[i] = p_Main->getConfigItem("Xml/BorderY"+button, screenInfo.borderY[i]);
+        borderX_[i] = p_Main->getConfigItem("Xml/BorderX"+button, screen.borderX[i]);
+        borderY_[i] = p_Main->getConfigItem("Xml/BorderY"+button, screen.borderY[i]);
     }
 }
 

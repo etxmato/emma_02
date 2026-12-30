@@ -13,6 +13,12 @@ inline int minSize(int value) { return value < 1 ? 1 : value; }
 #define MAXROM 6
 #define VIDEOXMLMAX 15
 
+// CPU/RAM startup fill modes (moved here from main.h so machine.h can use
+// the defaults in its constructor).
+#define STARTUP_ZEROED 0
+#define STARTUP_RANDOM 1
+#define STARTUP_DYNAMIC 2
+
 #define STATUSBAR_NONE 0
 #define STATUSBAR_COMX 1
 #define STATUSBAR_DIAG 2

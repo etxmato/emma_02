@@ -1227,10 +1227,6 @@ public:
 #define PROFILER_OFF 0
 #define PROFILER_ON 1
 
-#define STARTUP_ZEROED 0
-#define STARTUP_RANDOM 1
-#define STARTUP_DYNAMIC 2
-
 #define MEM_TYPE_DATA 0
 #define MEM_TYPE_JUMP 1
 #define MEM_TYPE_OPCODE 2
@@ -1670,3 +1666,11 @@ EXT wxPageSetupDialogData *p_PageSetupData;
 #define p_Printer             (currentMachine()->printer)
 #define p_PecomNet            (currentMachine()->pecomNet)
 #define computerConfiguration (currentMachine()->configuration)
+#define computerRunning_      (currentMachine()->running)
+#define computerInfo          (currentMachine()->computerInfo)
+#define screenInfo            (currentMachine()->screenInfo)
+#define cpuTypeXml_           (currentMachine()->cpuTypeXml)
+#define cpuStartupRegisters_  (currentMachine()->cpuStartupRegisters)
+#define cpuStartupRam_        (currentMachine()->cpuStartupRam)
+#define cpuStartupVideoRam_   (currentMachine()->cpuStartupVideoRam)
+#define keyboardType_         (currentMachine()->keyboardType)
