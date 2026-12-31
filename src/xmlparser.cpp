@@ -523,6 +523,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.ay_3_8912Configuration.defined = false;
 
     computerConfiguration.videoTerminalConfiguration.type = VTNONE;
+    computerConfiguration.videoTerminalConfiguration.linkEndpoint = "";
     computerConfiguration.videoTerminalConfiguration.show = true;
     computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[XML_SETTING].reverseQ = -1;
     computerConfiguration.videoTerminalConfiguration.efInterrupt = init_EfFlag();
@@ -1218,6 +1219,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             break;
 
             case TAG_VT:
+                computerConfiguration.videoTerminalConfiguration.linkEndpoint = child->GetAttribute("link", wxEmptyString);
                 if (child->GetAttribute("type", wxEmptyString) == "vt100")
                     computerConfiguration.videoTerminalConfiguration.type = VT100;
                 if (child->GetAttribute("type", wxEmptyString) == "vt52")

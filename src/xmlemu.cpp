@@ -8357,7 +8357,9 @@ void Computer::configureExtensions()
             vtPointer = new Vt100(p_Main->getRunningComputerText() + " - VT 100", p_Main->getVtPos(), wxSize(800*zoom, 500*zoom), zoom, computerClockSpeed_, currentComputerConfiguration, UART1);
         p_Vt100[UART1] = vtPointer;
         vtPointer->configure(currentComputerConfiguration.videoTerminalConfiguration,  currentComputerConfiguration.addressLocationConfiguration, currentComputerConfiguration.saveCommand_);
-        vtPointer->Show(currentComputerConfiguration.videoTerminalConfiguration.show);
+        // A machine-link endpoint (step 1.5a) replaces the Vt100 window; keep the Vt100 as
+        // the serial codec until MachineLink routes its bytes in step 1.5.
+        vtPointer->Show(currentComputerConfiguration.videoTerminalConfiguration.show && currentComputerConfiguration.videoTerminalConfiguration.linkEndpoint == "");
         vtPointer->drawScreen();
     }
 

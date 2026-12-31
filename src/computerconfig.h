@@ -654,6 +654,10 @@ public:
     Byte qOutputBitMask;
     
     wxString zoom;
+    // Suite link endpoint name (Suite <link from="id:endpoint">). Empty = normal
+    // terminal window; non-empty routes the serial byte stream to the link and
+    // suppresses the Vt100 window (step 1.5).
+    wxString linkEndpoint;
     int type;
     bool external;
     bool loop_back;
