@@ -436,7 +436,6 @@ protected:
     bool computerRunning_;
 
     wxTimer *traceTimeoutPointer;
-    wxTimer *beepTimerPointer;
     wxTimer *keyDebounceTimeoutPointer;
     wxTimer *vuPointer;
     wxTimer *directAssPointer;

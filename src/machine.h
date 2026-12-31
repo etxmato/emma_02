@@ -14,6 +14,7 @@ using namespace std;
 #include "wx/thread.h"
 #include "wx/datetime.h"
 #include "wx/gdicmn.h"
+#include "wx/timer.h"
 
 #ifndef FDCTYPE_MAX
 #define FDCTYPE_MAX 3
@@ -42,6 +43,7 @@ class PixieFred;
 class PixieVip2K;
 class PixieStudioIV;
 class Ct2425;
+class AudioMixer;
 
 // MachineLink: bounded thread-safe byte pipe between two machines' link
 // endpoints (step 1.5). Each direction is an independent FIFO; the sending
@@ -123,6 +125,7 @@ public:
     {
         // Per-machine GUI selection/identity state (was in GuiMain).
         // The defaults match Main::readConfig().
+        beepTimerPointer = NULL;
         running = false;
         cpuTypeXml = -1;
         cpuStartupRegisters = STARTUP_RANDOM;
@@ -202,6 +205,11 @@ public:
     // True for the primary machine (the one bound to the Main debugger/GUI).
     bool isPrimary() const;
 
+    ~Machine();
+    void startBeepTimer(int ms);
+    void stopBeepTimer();
+    void beepTimeout();
+
     // Machine lifecycle (implemented in main.cpp). start() is the headless
     // machine core used by secondary machines; the primary uses the same
     // pieces interleaved with its Main GUI work in Main::onStart().
@@ -266,6 +274,10 @@ public:
     // Main/DebugWindow GUI for the primary machine, the no-op NullDebugger for
     // machines running without debug info. Not cleared by clear().
     MachineDebugger *debugger;
+
+    // One-shot beep-off timer owned by this machine (GUI thread). Created on
+    // first use, stopped/deleted with the Machine; does not touch Machine::clear().
+    wxTimer *beepTimerPointer;
 
     Computer *computer;
     Video *video[VIDEOXMLMAX];
@@ -353,14 +365,8 @@ bool parseSuiteXmlFile(const wxString &suiteFullPath, const wxString &xmlMainDir
 class Suite
 {
 public:
-    Suite() { primary_ = NULL; }
-
-    ~Suite()
-    {
-        for (size_t i=0; i<machines_.size(); i++)
-            delete machines_[i];
-        machines_.clear();
-    }
+    Suite();
+    ~Suite();
 
     // Suite definition of the currently selected configuration (active only
     // while a <suite> file is selected).
@@ -405,6 +411,9 @@ public:
         for (size_t i=0; i<machines_.size(); i++)
             machines_[i]->requestStop();
     }
+
+    // Shared SDL output mixer for all machines' Sound objects (step 1.5b).
+    AudioMixer *audioMixer;
 
 private:
     vector<Machine *> machines_;

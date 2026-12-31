@@ -2,6 +2,7 @@
 #define VIDEO_H
 
 #include "wx/thread.h"
+#include "wx/bitmap.h"
 #include "splash.h"
 #include "definition.h"
 
@@ -13,6 +14,10 @@
 // the emulated screen black. Set once at startup by videoInitPaintDelivery().
 extern bool videoPaintFromPaintHandler_;
 void videoInitPaintDelivery();
+// Create a video backing bitmap. Runtime resizing happens on the emulation
+// thread; on macOS the wxBitmap default depth would call wxDisplayDepth()/
+// wxDisplay there, so use an explicit depth (ignored by the macOS backend).
+wxBitmap *createVideoBitmap(int width, int height);
 
 class Machine;
 

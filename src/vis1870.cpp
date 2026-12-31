@@ -153,7 +153,7 @@ VIS1870::VIS1870(const wxString& title, const wxPoint& pos, const wxSize& size, 
 
     videoScreenPointer = new VideoScreen(this, wxSize(videoWidth_, videoHeight_), zoom, videoNumber_);
     
-    screenCopyPointer = new wxBitmap(minSize(videoWidth_), minSize(videoHeight_));
+    screenCopyPointer = createVideoBitmap(minSize(videoWidth_), minSize(videoHeight_));
     dcMemory.SelectObject(*screenCopyPointer);
 
     // The software framebuffer is enabled on ALL platforms (see video.h/
@@ -501,7 +501,7 @@ void VIS1870::out5_1870(Word address)
                 dcMemory.SelectObject(wxNullBitmap);
                 delete screenCopyPointer;
                 
-                screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+                screenCopyPointer = createVideoBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
                 dcMemory.SelectObject(*screenCopyPointer);
             }
 

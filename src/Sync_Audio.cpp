@@ -55,6 +55,140 @@ static const char* sdl_error( const char* str )
     return str;
 }
 
+// One shared SDL output device for all machines. Each Sync_Audio source
+// keeps its own ring buffer/semaphore (play_write blocks on it for pacing);
+// this callback consumes at most one ready buffer per source per period.
+AudioMixer::AudioMixer()
+{
+    sdlInitialized_ = false;
+    open_ = false;
+    masterGain_ = 1.0;
+}
+
+AudioMixer::~AudioMixer()
+{
+    stop();
+}
+
+void AudioMixer::stop()
+{
+    if ( open_ )
+    {
+        SDL_PauseAudio( 1 );
+        SDL_CloseAudio();
+        open_ = false;
+    }
+    sources_.clear();
+}
+
+const char* AudioMixer::addSource( Sync_Audio* source, int sample_rate, int latency_msec )
+{
+    (void) latency_msec;
+    if ( !open_ )
+    {
+        if ( !sdlInitialized_ )
+        {
+            if ( SDL_Init( SDL_INIT_AUDIO ) < 0 )
+                return sdl_error( "Couldn't initialize SDL audio" );
+            atexit( SDL_Quit );
+            sdlInitialized_ = true;
+        }
+
+        SDL_AudioSpec as;
+        as.freq = sample_rate;
+        as.format = AUDIO_S16SYS;
+        as.channels = AUDIO_CHANNELS;
+        as.silence = 0;
+        as.samples = (Uint16) (buf_size / AUDIO_CHANNELS);
+        as.size = 0;
+        as.callback = output_callback_;
+        as.userdata = this;
+        if ( SDL_OpenAudio( &as, 0 ) < 0 )
+            return sdl_error( "Couldn't open SDL audio" );
+        sources_.clear();
+        sources_.push_back( source );
+        open_ = true;
+        SDL_PauseAudio( 0 );
+        return 0;
+    }
+
+    SDL_LockAudio();
+    sources_.push_back( source );
+    SDL_UnlockAudio();
+    return 0;
+}
+
+void AudioMixer::removeSource( Sync_Audio* source )
+{
+    if ( !open_ )
+        return;
+
+    bool last = false;
+    SDL_LockAudio();
+    for ( std::vector<Sync_Audio*>::iterator it = sources_.begin(); it != sources_.end(); ++it )
+    {
+        if ( *it == source )
+        {
+            sources_.erase( it );
+            break;
+        }
+    }
+    last = sources_.empty();
+    SDL_UnlockAudio();
+
+    if ( last )
+    {
+        SDL_PauseAudio( 1 );
+        SDL_CloseAudio();
+        open_ = false;
+    }
+}
+
+void AudioMixer::output_callback_( void* user_data, Uint8* out, int byte_count )
+{
+    ((AudioMixer*) user_data)->output_callback( out, byte_count );
+}
+
+void AudioMixer::output_callback( Uint8* stream, int byte_count )
+{
+    short* out = (short*) stream;
+    int short_count = byte_count / (int) sizeof( short );
+    memset( stream, 0, byte_count );
+
+    int offset = 0;
+    while ( offset < short_count )
+    {
+        int chunk = short_count - offset;
+        if ( chunk > (int) buf_size )
+            chunk = (int) buf_size;
+
+        int mix[buf_size];
+        for ( int i=0; i<chunk; i++ )
+            mix[i] = 0;
+
+        int active = 0;
+        for ( size_t s=0; s<sources_.size(); s++ )
+        {
+            if ( sources_[s]->mixInto( mix, chunk ) )
+                active++;
+        }
+        if ( active > 0 )
+        {
+            double gain = masterGain_ / active;
+            for ( int i=0; i<chunk; i++ )
+            {
+                long value = (long) (mix[i] * gain);
+                if ( value > 32767 )
+                    value = 32767;
+                else if ( value < -32768 )
+                    value = -32768;
+                out[offset + i] = (short) value;
+            }
+        }
+        offset += chunk;
+    }
+}
+
 Sync_Audio::Sync_Audio()
 {
     buf_count = 2;
@@ -95,20 +229,29 @@ const char* Sync_Audio::play_start( int sample_rate, int latency )
     
     free_sem = SDL_CreateSemaphore( buf_count - 1 );
     if ( !free_sem )
+    {
+        free( play_bufs );
+        play_bufs = 0;
         return sdl_error( "Couldn't create semaphore" );
+    }
     
-    SDL_AudioSpec as;
-    as.freq = sample_rate;
-    as.format = AUDIO_S16SYS;
-    as.channels = AUDIO_CHANNELS;
-    as.silence = 0;
-    as.samples = (Uint16) (buf_size / AUDIO_CHANNELS);
-    as.size = 0;
-    as.callback = play_fill_buffer_;
-    as.userdata = this;
-    if ( SDL_OpenAudio( &as, 0 ) < 0 )
-        return sdl_error( "Couldn't open SDL audio" );
-    SDL_PauseAudio( 0 ); 
+    if ( p_Suite == NULL || p_Suite->audioMixer == NULL )
+    {
+        SDL_DestroySemaphore( free_sem );
+        free_sem = 0;
+        free( play_bufs );
+        play_bufs = 0;
+        return "Audio mixer not available";
+    }
+    const char* result = p_Suite->audioMixer->addSource( this, sample_rate, latency );
+    if ( result != 0 )
+    {
+        SDL_DestroySemaphore( free_sem );
+        free_sem = 0;
+        free( play_bufs );
+        play_bufs = 0;
+        return result;
+    }
     play_open = 1;
     
     return 0; // success
@@ -118,8 +261,6 @@ void Sync_Audio::stop()
 {
     record_on = false;
 
-    if ( play_open )
-        SDL_PauseAudio( 1 );
 #if defined (__WXMSW__)
     if ( record_open )
         SDL_PauseAudioIn( 1 );
@@ -128,7 +269,8 @@ void Sync_Audio::stop()
     if ( play_open )
     {
         play_open = 0;
-        SDL_CloseAudio();
+        if ( p_Suite != NULL && p_Suite->audioMixer != NULL )
+            p_Suite->audioMixer->removeSource( this );
     }
     
 #if defined (__WXMSW__)
@@ -177,6 +319,27 @@ inline Sync_Audio::record_sample_t* Sync_Audio::record_buf( int index )
 {
     assert((unsigned) (index < buf_count) );
     return record_bufs +(long) index * record_buf_size;
+}
+
+bool Sync_Audio::mixInto( int* out, int short_count )
+{
+    if ( short_count <= 0 || free_sem == 0 || play_bufs == 0 )
+        return false;
+    if ( SDL_SemValue( free_sem ) >= (Uint32) (buf_count - 1) )
+        return false;
+
+    const play_sample_t* in = play_buf( play_read_buf );
+    bool nonZero = false;
+    for ( int i=0; i<short_count; i++ )
+    {
+        int value = in[i];
+        out[i] += value;
+        if ( value != 0 )
+            nonZero = true;
+    }
+    play_read_buf = (play_read_buf + 1) % buf_count;
+    SDL_SemPost( free_sem );
+    return nonZero;
 }
 
 void Sync_Audio::play_write( const play_sample_t* in, int remain )

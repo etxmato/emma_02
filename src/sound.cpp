@@ -284,7 +284,7 @@ void Sound::setSoundType(int status)
         buildAmplitudeTables();
 }
 
-void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableOutput)
+void Sound::initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableAudioInput)
 {
     soundClock_ = computerConfig.clockSpeed_;
     percentageClock_ = percentageClock;
@@ -300,8 +300,8 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
     toneChannels_ = (stereo_ == 2) ? toneChannels : toneChannels * 2;
     noiseChannels_ = (stereo_ == 2) ? noiseChannels : noiseChannels * 2;
     realCassetteLoad_ = computerConfig.realCassetteLoad_;
-    audioIn_ = enableOutput;
-    audioOut_ = enableOutput;
+    audioIn_ = enableAudioInput;
+    audioOut_ = true;
     tapeNumber_ = "";
 
     setPsaveSettings();
@@ -358,27 +358,6 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
         inputSynthPointer[i]->volume(blipVolume(BLIP_SYNTH_FACTOR));
         inputSynthPointer[i]->output(i == 0 ? soundBufferPointerLeft : soundBufferPointerRight);
     }
-
-    if (enableOutput)
-    {
-#if defined (__WXMAC__)
-        audioIn_ = false;
-#else
-        int result = SDL_Init(SDL_INIT_AUDIO);
-        if (result < 0)
-            p_Main->message("SDL audio initialization failed");
-        atexit(SDL_Quit);
-
-        result = SDL_InitAudioIn();
-        if(result < 0)
-        {
-            p_Main->message("SDL audio input initialization failed");
-            audioIn_ = false;
-        }
-#endif
-    }
-    else
-        audioIn_ = false;
 
     p_Computer->setSoundClockRate(computerConfig.clockSpeed_);
     if (soundBufferPointerLeft->set_sample_rate(SAMPLE_RATE))
@@ -450,9 +429,9 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
 
     // Output gain = slider, applied after the Blip synths (fixed volumes, see the headroom comment above).
     audioPointer->set_gain(gain_);
-    if (enableOutput)
+    if (audioPointer->play_start(SAMPLE_RATE, 100) != 0)
     {
-        if (audioPointer->play_start(SAMPLE_RATE, 100) != 0)
+        if (enableAudioInput)
         {
             if (p_Main->showSoundError())
             {
@@ -466,11 +445,23 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
             }
             else
                 p_Main->message("SDL audio output could not be started");
-
-            audioOut_ = false;
         }
+        audioOut_ = false;
+    }
+    if (enableAudioInput)
+    {
+#if defined (__WXMAC__)
+        audioIn_ = false;
+#else
+        int result = SDL_InitAudioIn();
+        if (result < 0)
+        {
+            p_Main->message("SDL audio input initialization failed");
+            audioIn_ = false;
+        }
+#endif
 #if defined (__WXMSW__) || defined(__linux__)
-        if (audioPointer->record_start(SAMPLE_RATE, gain_, inputChannel_) != 0)
+        if (audioIn_ && audioPointer->record_start(SAMPLE_RATE, gain_, inputChannel_) != 0)
         {
             p_Main->message("SDL audio input could not be started\n");
             audioIn_ = false;
@@ -1014,11 +1005,11 @@ void Sound::playSoundBuffer()
     }
     if (!audioOut_ && idlePaceSamples_ > 0)
     {
-        // No SDL output device: normally Sync_Audio::play_write() blocks on the
-        // SDL callback's free-buffer semaphore and paces the emulation thread to
-        // real time. Without that device (secondary machines until the shared
-        // audio mixer, step 1.5b) pace on the produced sample count. The watch
-        // is anchored at the first sample so sleep overshoot does not drift.
+        // No shared SDL output device: normally Sync_Audio::play_write() blocks
+        // on the mixer callback's free-buffer semaphore and paces the emulation
+        // thread to real time. If the device could not be opened, pace on the
+        // produced sample count. The watch is anchored at the first sample so
+        // sleep overshoot does not drift.
         if (!idlePaceStarted_)
         {
             idlePaceWatch_.Start();

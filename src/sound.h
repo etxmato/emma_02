@@ -40,7 +40,7 @@ public:
     Sound();
     ~Sound();
 
-    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableOutput = true);
+    void initSound(double percentageClock, int bass, int treble, int toneChannels, int noiseChannels, int stereo, const ComputerConfiguration& computerConfig, bool enableAudioInput = true);
 
     void toneCoinOn();
     void toneCoinOff();
@@ -179,9 +179,9 @@ private:
     
     int soundTime_;
     float gain_;
-    // Pace the emulation thread when there is no SDL output device (secondary
-    // machines until the shared mixer, step 1.5b): normally Sync_Audio::
-    // play_write() blocks on the SDL callback's free-buffer semaphore.
+    // Pace the emulation thread when the shared mixer could not open an SDL
+    // output device: normally Sync_Audio::play_write() blocks on the mixer
+    // callback's free-buffer semaphore.
     wxStopWatch idlePaceWatch_;
     uint64_t idlePaceSamples_;
     bool idlePaceStarted_;

@@ -6,9 +6,42 @@
 
 #include "SDL.h"
 #include "waveWriter.h"
+#include <vector>
+
+class Sync_Audio;
+
+// One SDL audio output device shared by all machines in the process. Each
+// machine's Sync_Audio keeps its own ring buffer and semaphore; the mixer
+// callback consumes one ready buffer per source and sums them with per-source
+// gain (applied in Sync_Audio::play_write) and master gain. Sources that are
+// not ready contribute silence independently.
+class AudioMixer {
+public:
+    AudioMixer();
+    ~AudioMixer();
+
+    // Register a source; the first source opens the SDL output device.
+    // Returns NULL on success, otherwise an error string.
+    const char* addSource( Sync_Audio* source, int sample_rate, int latency_msec );
+    // Unregister a source; the last one closes the SDL output device.
+    void removeSource( Sync_Audio* source );
+
+    void set_master_gain( double g ) { masterGain_ = g; }
+    void stop();
+
+private:
+    static void output_callback_( void*, Uint8*, int );
+    void output_callback( Uint8*, int );
+
+    std::vector<Sync_Audio*> sources_;
+    bool sdlInitialized_;
+    bool open_;
+    double masterGain_;
+};
 
 // Simple SDL sound wrapper that has a synchronous interface
 class Sync_Audio {
+    friend class AudioMixer;
     enum { gain_bits = 16 };
 public:
     // Initialize with specified sample rate, channel count, and latency.
@@ -58,6 +91,7 @@ private:
     int record_write_pos;
     int record_open;
 
+    bool mixInto( int* out, int shortCount );
     play_sample_t* play_buf( int index );
     void Play_fill_buffer( Uint8*, int );
     static void play_fill_buffer_( void*, Uint8*, int );

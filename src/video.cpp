@@ -53,6 +53,19 @@ void videoInitPaintDelivery()
 #endif
 }
 
+wxBitmap *createVideoBitmap(int width, int height)
+{
+#if defined(__WXMAC__)
+    // wxBitmap with the default depth calls wxDisplayDepth() -> wxDisplay,
+    // whose factory belongs to the GUI thread. Video::changeScreenSize() and
+    // several video chip handlers run on the emulation thread; the macOS
+    // bitmap backend ignores depth, so pass one explicitly to skip that call.
+    return new wxBitmap(width, height, 32);
+#else
+    return new wxBitmap(width, height);
+#endif
+}
+
 BEGIN_EVENT_TABLE(VideoScreen, wxWindow)
     EVT_PAINT(VideoScreen::onPaint)
     EVT_CHAR(VideoScreen::onChar)
@@ -708,7 +721,7 @@ void Video::changeScreenSize()
 
         dcMemory.SelectObject(wxNullBitmap);
         delete screenCopyPointer;
-        screenCopyPointer = new wxBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
+        screenCopyPointer = createVideoBitmap(minSize(2*offsetX_+videoWidth_), minSize(2*offsetY_+videoHeight_));
         
         dcMemory.SelectObject(*screenCopyPointer);
 
@@ -766,7 +779,7 @@ void Video::onF5()
 
     wxMemoryDC dcFile;
 
-    screenFilePointer = new wxBitmap((2*offsetX_+videoWidth_)*xZoomFactor_, 2*offsetY_+videoHeight_);
+    screenFilePointer = createVideoBitmap((2*offsetX_+videoWidth_)*xZoomFactor_, 2*offsetY_+videoHeight_);
     dcFile.SelectObject(*screenFilePointer);
     dcFile.SetUserScale(xZoomFactor_, 1);
     dcFile.Blit(0, 0, (2*offsetX_+videoWidth_)*xZoomFactor_, 2*offsetY_+videoHeight_, &dcMemory, 0, 0);

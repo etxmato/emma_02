@@ -629,7 +629,7 @@ void GuiUpdate::guiBeepTimer(int frequency, int ms)
 
 void GuiUpdate::guiBeepTimerHelper(int ms)
 {
-    beepTimerPointer->Start(ms, wxTIMER_ONE_SHOT);
+    currentMachine()->startBeepTimer(ms);
 }
 
 void GuiUpdate::guiErrorMessage(wxString messageText)

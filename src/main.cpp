@@ -48,6 +48,7 @@
 #endif
 
 #include "main.h"
+#include "Sync_Audio.h"
 EmmaCallDispatcher* gEmmaCallDispatcher = new EmmaCallDispatcher();
 Suite *p_Suite = NULL;
 EMMA_THREAD_LOCAL Machine *currentMachineTls = NULL;
@@ -883,7 +884,6 @@ BEGIN_EVENT_TABLE(Main, DebugWindow)
     EVT_NOTEBOOK_PAGE_CHANGED(XRCID("IoChoiceBook"), Main::onMessageChoiceBook)
 
     EVT_TIMER(902, Main::vuTimeout)
-    EVT_TIMER(903, Main::beepTimeout)
     EVT_TIMER(905, Main::updateCheckTimeout)
     EVT_TIMER(906, Main::traceTimeout)
     EVT_TIMER(907, Main::debounceTimeout)
@@ -2173,7 +2173,6 @@ Main::Main(const wxString& title, const wxPoint& pos, const wxSize& size, Mode m
     
     oldGauge_ = 1;
     vuPointer = new wxTimer(this, 902);
-    beepTimerPointer = new wxTimer(this, 903);
     updateCheckPointer = new wxTimer(this, 905);
     traceTimeoutPointer = new wxTimer(this, 906);
     keyDebounceTimeoutPointer = new wxTimer(this, 907);
@@ -2213,7 +2212,6 @@ Main::~Main()
 //    delete cpuPointer;
     delete updateCheckPointer;
     delete traceTimeoutPointer;
-    delete beepTimerPointer;
     delete keyDebounceTimeoutPointer;
     delete guiSizeTimeoutPointer;
     delete guiRedrawBarTimeOutPointer;
@@ -4953,6 +4951,64 @@ static void applySecondaryConfigurationDefaults(ComputerConfiguration &config)
     }
 }
 
+class MachineBeepTimer : public wxTimer
+{
+public:
+    explicit MachineBeepTimer(Machine *machine) : wxTimer(), machine_(machine) {}
+    virtual void Notify() { machine_->beepTimeout(); }
+private:
+    Machine *machine_;
+};
+
+Suite::Suite()
+{
+    primary_ = NULL;
+    audioMixer = new AudioMixer();
+}
+
+Suite::~Suite()
+{
+    for (size_t i=0; i<machines_.size(); i++)
+        delete machines_[i];
+    machines_.clear();
+    delete audioMixer;
+    audioMixer = NULL;
+}
+
+Machine::~Machine()
+{
+    stopBeepTimer();
+    delete beepTimerPointer;
+    beepTimerPointer = NULL;
+}
+
+void Machine::startBeepTimer(int ms)
+{
+    if (beepTimerPointer == NULL)
+        beepTimerPointer = new MachineBeepTimer(this);
+    beepTimerPointer->Start(ms, wxTIMER_ONE_SHOT);
+}
+
+void Machine::stopBeepTimer()
+{
+    if (beepTimerPointer != NULL)
+        beepTimerPointer->Stop();
+}
+
+void Machine::beepTimeout()
+{
+    MachineScope scope(this);
+    if (computer == NULL)
+        return;
+    // The tone-off must run on the emulation thread: from the GUI thread the
+    // emulation thread could advance the Blip buffers between the channel
+    // updates, putting the left and right tone-off at different positions.
+    if (!stopRequested)
+        computer->requestToneBeepOff();
+    else
+        computer->toneBeep(-1, false);
+}
+
 void Machine::prepareStart()
 {
     MachineScope scope(this);
@@ -5013,8 +5069,8 @@ void Machine::createComputer(double percentageClock, int bass, int treble)
     computerRunning_ = true;
     p_Computer->initCpu();
     p_Computer->configureComputer();
-    // Secondary machines synthesize their Sound colouring but with output
-    // disabled until the shared audio mixer (1.5b); no SDL device is opened.
+    // All machines route their Sound output through the Suite's shared mixer;
+    // only the primary machine opens the SDL audio input device.
     p_Computer->initSound(percentageClock, bass, treble, toneChannels, noiseChannels, stereo, computerConfiguration, isPrimary());
     p_Computer->createFrontPanels();
     p_Computer->initComputer();
@@ -5045,6 +5101,7 @@ void Machine::kill()
     // Drop only this machine's deferred GUI calls; the primary may still have
     // work queued. Then delete the Computer (joins its run thread and destroys
     // the machine-owned Video/Panel/Vt100 windows) and reset pointer state.
+    stopBeepTimer();
     gEmmaCallDispatcher->DropPending(this);
     {
         wxCriticalSectionLocker lock(panelRefreshCriticalSection);
@@ -5261,7 +5318,11 @@ void Main::stopComputer()
         directAssPointer->Stop();
         vuPointer->Stop();
         traceTimeoutPointer->Stop();
-        beepTimerPointer->Stop();
+        if (p_Suite != NULL)
+        {
+            for (size_t i=0; i<p_Suite->size(); i++)
+                p_Suite->at(i)->stopBeepTimer();
+        }
         keyDebounceTimeoutPointer->Stop();
         guiSizeTimeoutPointer->Stop();
         guiSizeReapplyPointer->Stop();
@@ -5303,7 +5364,7 @@ void Main::killComputer()
     // (todo 7.8). Stop() is idempotent, and ct2425AutoRunPointer is not
     // stopped by stopComputer() at all.
     ct2425AutoRunPointer->Stop();
-    beepTimerPointer->Stop();
+    currentMachine()->stopBeepTimer();
     keyDebounceTimeoutPointer->Stop();
     guiRedrawBarTimeOutPointer->Stop();
     gEmmaCallDispatcher->DropPending(currentMachine());
@@ -6847,19 +6908,6 @@ void Main::ct2425AutoRunTimeout(wxTimerEvent&WXUNUSED(event))
     p_Computer->resetComputer();
     p_Computer->setSteps(-1);
     setPauseState();
-}
-
-void Main::beepTimeout(wxTimerEvent& WXUNUSED(event))
-{
-    if (!computerAlive())
-        return;
-    // The tone-off must run on the emulation thread: from the GUI thread the emulation thread could
-    // advance the Blip buffers between the channel updates, which put the left and the right tone-off
-    // at different positions (audible L/R difference after the tone-off).
-    if (computerRunning_)
-        p_Computer->requestToneBeepOff();
-    else
-        p_Computer->toneBeep(-1, false);
 }
 
 void Main::guiSizeTimeout(wxTimerEvent&WXUNUSED(event))

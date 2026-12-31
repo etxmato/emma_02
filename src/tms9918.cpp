@@ -65,13 +65,13 @@ Tms9918::Tms9918(const wxString& title, const wxPoint& pos, const wxSize& size, 
     SetIcon(wxICON(app_icon));
 #endif
 
-    screenCopyPointer = new wxBitmap(320, 240);
+    screenCopyPointer = createVideoBitmap(320, 240);
     dcMemory.SelectObject(*screenCopyPointer);
 
-    mainAndSpritePlanePointer = new wxBitmap(320, 240);
+    mainAndSpritePlanePointer = createVideoBitmap(320, 240);
     dcMemoryMainAndSpritePlane.SelectObject(*mainAndSpritePlanePointer);
 
-    mainPlanePointer = new wxBitmap(320, 240);
+    mainPlanePointer = createVideoBitmap(320, 240);
     dcMemoryMainPlane.SelectObject(*mainPlanePointer);
 
     spritePlanePointer = new wxBitmap(320, 240, 32);
@@ -209,8 +209,8 @@ void Tms9918::onScreenSizeChanged()
         delete mainPlanePointer;
         delete spritePlanePointer;
 
-        mainAndSpritePlanePointer = new wxBitmap(bitmapWidth, bitmapHeight);
-        mainPlanePointer = new wxBitmap(bitmapWidth, bitmapHeight);
+        mainAndSpritePlanePointer = createVideoBitmap(bitmapWidth, bitmapHeight);
+        mainPlanePointer = createVideoBitmap(bitmapWidth, bitmapHeight);
         spritePlanePointer = new wxBitmap(bitmapWidth, bitmapHeight, 32);
 
         dcMemoryMainAndSpritePlane.SelectObject(*mainAndSpritePlanePointer);

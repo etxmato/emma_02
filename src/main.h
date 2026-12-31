@@ -1549,7 +1549,6 @@ public:
 
     void debounceTimeout(wxTimerEvent& event);
 
-    void beepTimeout(wxTimerEvent& event);
 
     void guiSizeTimeout(wxTimerEvent& event);
     void guiSizeReapplyTimeout(wxTimerEvent& event);
