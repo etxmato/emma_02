@@ -5060,6 +5060,43 @@ void Machine::kill()
     clear();
 }
 
+void Suite::buildLinks()
+{
+    linkEndpoints_.clear();
+    if (!suiteConfiguration.active)
+        return;
+
+    for (size_t i=0; i<suiteConfiguration.links.size(); i++)
+    {
+        const SuiteLinkConfiguration &link = suiteConfiguration.links[i];
+        int fromColon = link.from.Find(':');
+        int toColon = link.to.Find(':');
+        if (fromColon <= 0 || fromColon == (int)link.from.Len()-1 || toColon <= 0 || toColon == (int)link.to.Len()-1)
+            continue;
+        wxString fromKey = link.from;
+        wxString toKey = link.to;
+        if (fromKey == toKey)
+            continue;
+        if (linkEndpoints_.find(fromKey) != linkEndpoints_.end() || linkEndpoints_.find(toKey) != linkEndpoints_.end())
+            continue;
+
+        std::shared_ptr<MachineLinkQueue> fromTo = std::make_shared<MachineLinkQueue>();
+        std::shared_ptr<MachineLinkQueue> toFrom = std::make_shared<MachineLinkQueue>();
+        linkEndpoints_[fromKey] = std::make_shared<MachineLinkEndpoint>(fromTo, toFrom);
+        linkEndpoints_[toKey] = std::make_shared<MachineLinkEndpoint>(toFrom, fromTo);
+    }
+}
+
+std::shared_ptr<MachineLinkEndpoint> Suite::endpointFor(const wxString &machineId, const wxString &endpointName)
+{
+    if (machineId.IsEmpty() || endpointName.IsEmpty())
+        return std::shared_ptr<MachineLinkEndpoint>();
+    std::map<wxString, std::shared_ptr<MachineLinkEndpoint> >::iterator it = linkEndpoints_.find(machineId + ":" + endpointName);
+    if (it == linkEndpoints_.end())
+        return std::shared_ptr<MachineLinkEndpoint>();
+    return it->second;
+}
+
 Machine *Suite::machineForEntry(int entryIndex) const
 {
     if (!suiteConfiguration.active || entryIndex < 0 || entryIndex >= (int)suiteConfiguration.machines.size())
@@ -5173,6 +5210,8 @@ void Main::onStart()
     enableGui(false);
     if (!debugMode_)
         percentageClock_ = 1;
+    if (p_Suite != NULL)
+        p_Suite->buildLinks();
     primary->createComputer(percentageClock_, bass_, treble_);
     AssInitConfig();
 

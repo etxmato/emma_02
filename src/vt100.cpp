@@ -269,6 +269,8 @@ Vt100::Vt100(const wxString& title, const wxPoint& pos, const wxSize& size, doub
     uart_fe_bit_ = 3;
     uart_tsre_bit_ = 6;
     uart_thre_bit_ = 7;
+    linkEndpoint_.reset();
+    linkPollCount_ = 0;
 }
 
 Vt100::~Vt100()
@@ -288,7 +290,17 @@ void Vt100::configure(VideoTerminalConfiguration videoTerminalConfiguration, Add
 {
     addressLocations_ = addressLocationConfiguration;
     saveCommand_ = saveCommand;
-    
+
+    linkEndpoint_.reset();
+    linkPollCount_ = 0;
+    if (!videoTerminalConfiguration.linkEndpoint.IsEmpty())
+    {
+        if (p_Suite != NULL)
+            linkEndpoint_ = p_Suite->endpointFor(currentMachine()->suiteId, videoTerminalConfiguration.linkEndpoint);
+        if (linkEndpoint_ == NULL)
+            p_Main->message("Warning: machine link endpoint not found: " + currentMachine()->suiteId + ":" + videoTerminalConfiguration.linkEndpoint);
+    }
+
     wxString printBuffer;
     
     selectedBaudT_ = videoTerminalConfiguration.baudT;
@@ -428,6 +440,16 @@ void Vt100::cycleVt()
         p_Computer->setToneFrequency(0, 800, true);
         p_Computer->setToneFrequency(1, 800, true);
         cycleClick_ = cycleSizeClick_;
+    }
+    if (linkEndpoint_ != NULL && !setUpMode_)
+    {
+        if (linkPollCount_ <= 0)
+        {
+            linkPollCount_ = 32;
+            pollLinkInput();
+        }
+        else
+            linkPollCount_--;
     }
     cycleValue_--;
     if (cycleValue_ <= 0)
@@ -588,7 +610,12 @@ void Vt100::cycleVt()
 
 void Vt100::serialDataOutput(Byte transmitterHoldingRegister)
 {
-    if (terminalSave_ || terminalLoad_)
+    if (linkEndpoint_ != NULL && !terminalSave_ && !terminalLoad_)
+    {
+        if (transmitterHoldingRegister != 0)
+            linkTransmit(transmitterHoldingRegister & 0x7f);
+    }
+    else if (terminalSave_ || terminalLoad_)
         Display(transmitterHoldingRegister, false);
     else
     {
@@ -677,7 +704,12 @@ void Vt100::uartVtIn()
         else
         {
             if (rs232_ != 0)
-                Display(rs232_ & 0x7f, false);
+            {
+                if (linkEndpoint_ != NULL)
+                    linkTransmit(rs232_ & 0x7f);
+                else
+                    Display(rs232_ & 0x7f, false);
+            }
         }
         
         rs232_ = 0;
@@ -784,7 +816,9 @@ void Vt100::serialVtIn()
             if (--vtBits_ == 0)
             {
                 vtCount_ = -1;
-                if (terminalSave_ || terminalLoad_)
+                if (linkEndpoint_ != NULL)
+                    linkTransmit(rs232_ & 0x7f);
+                else if (terminalSave_ || terminalLoad_)
                     Display(rs232_, false);
                 else
                     Display(rs232_ & 0x7f, false);
@@ -3331,11 +3365,44 @@ void Vt100::clearUartInterrupt()
         vt100EfInterrupt_ = 1;
 }
 
+void Vt100::linkTransmit(Byte value)
+{
+    if (linkEndpoint_ != NULL)
+        linkEndpoint_->transmit(value);
+}
+
+void Vt100::pollLinkInput()
+{
+    if (linkEndpoint_ == NULL || terminalSave_ || terminalLoad_ || ctrlvText_ != 0)
+        return;
+    if (uart1854_ || uart16450_)
+    {
+        // UART-attached terminals: inject received bytes as synthetic key
+        // presses into the VideoScreen key buffer, which also asserts DA.
+        if (!videoScreenPointer->hasKeySpace())
+            return;
+        Byte value;
+        if (linkEndpoint_->receive(value))
+            videoScreenPointer->vtOut(value);
+    }
+    else if (vtOut_ == 0 && vtOutCount_ == -1)
+    {
+        // Bit-banged serial: queue the next byte for the EF/Q serial codec.
+        Byte value;
+        if (linkEndpoint_->receive(value))
+            vtOut_ = value;
+    }
+}
+
 void Vt100::getKey()
 {
     if ((terminalLoad_ || terminalSave_) && !terminalFileCdp18s020_)
         return;
-    
+
+    // Linked terminals receive through pollLinkInput() (cycleVt), not keyboard.
+    if (linkEndpoint_ != NULL)
+        return;
+
     if (!currentComputerConfiguration.videoTerminalConfiguration.show)
         return;
     

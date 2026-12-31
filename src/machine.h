@@ -6,6 +6,9 @@
 // come from via cdp1802.h), so bring them in here before computerconfig.h.
 #include <vector>
 #include <bitset>
+#include <deque>
+#include <map>
+#include <memory>
 using namespace std;
 
 #include "wx/thread.h"
@@ -39,6 +42,53 @@ class PixieFred;
 class PixieVip2K;
 class PixieStudioIV;
 class Ct2425;
+
+// MachineLink: bounded thread-safe byte pipe between two machines' link
+// endpoints (step 1.5). Each direction is an independent FIFO; the sending
+// machine's emulation thread writes and the receiving machine's emulation
+// thread polls non-blockingly, so neither thread ever blocks on the peer.
+class MachineLinkQueue
+{
+public:
+    MachineLinkQueue() : maxBytes_((size_t)65536) {}
+
+    void write(Byte value)
+    {
+        wxCriticalSectionLocker lock(criticalSection_);
+        if (bytes_.size() >= maxBytes_)
+            bytes_.pop_front();
+        bytes_.push_back(value);
+    }
+
+    bool read(Byte &value)
+    {
+        wxCriticalSectionLocker lock(criticalSection_);
+        if (bytes_.empty())
+            return false;
+        value = bytes_.front();
+        bytes_.pop_front();
+        return true;
+    }
+
+private:
+    wxCriticalSection criticalSection_;
+    std::deque<Byte> bytes_;
+    size_t maxBytes_;
+};
+
+class MachineLinkEndpoint
+{
+public:
+    MachineLinkEndpoint(std::shared_ptr<MachineLinkQueue> transmitQueue, std::shared_ptr<MachineLinkQueue> receiveQueue)
+        : transmitQueue_(transmitQueue), receiveQueue_(receiveQueue) {}
+
+    void transmit(Byte value) { transmitQueue_->write(value); }
+    bool receive(Byte &value) { return receiveQueue_->read(value); }
+
+private:
+    std::shared_ptr<MachineLinkQueue> transmitQueue_;
+    std::shared_ptr<MachineLinkQueue> receiveQueue_;
+};
 
 // Machine identity shown in the GUI (was defined in guimain.h).
 class ComputerInfo
@@ -341,6 +391,15 @@ public:
     // Returns NULL when the entry has no Machine yet.
     Machine *machineForEntry(int entryIndex) const;
 
+    // Build the MachineLink endpoint pairs from suiteConfiguration.links.
+    // Called by Main::onStart() before any Computer (and its Vt100) is created.
+    // Endpoints are keyed "<machine id>:<endpoint name>" as written in the XML.
+    void buildLinks();
+
+    // Look up an endpoint for a machine's <vt link="..."> attribute. Returns
+    // NULL when the suite is inactive or no matching <link> is defined.
+    std::shared_ptr<MachineLinkEndpoint> endpointFor(const wxString &machineId, const wxString &endpointName);
+
     void requestStopAll()
     {
         for (size_t i=0; i<machines_.size(); i++)
@@ -350,6 +409,7 @@ public:
 private:
     vector<Machine *> machines_;
     Machine *primary_;
+    std::map<wxString, std::shared_ptr<MachineLinkEndpoint> > linkEndpoints_;
 };
 
 

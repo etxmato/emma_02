@@ -2,12 +2,15 @@
 #define VT100_H
 
 #include <bitset>
+#include <memory>
 using namespace std;
 
 #include <wx/textfile.h>
 #define VTBUFFER 1024
 
 #include "video.h"
+
+class MachineLinkEndpoint;
 
 class Vt100 : public Video
 {
@@ -33,6 +36,8 @@ public:
     void uartVtIn();
     void serialVtOut();
     void serialVtIn();
+    void pollLinkInput();
+    void linkTransmit(Byte value);
     bool getTerminalLoadByte(Byte* value);
 
     void readBuffer();
@@ -124,6 +129,8 @@ public:
 
 private:
     ComputerConfiguration currentComputerConfiguration;
+    std::shared_ptr<MachineLinkEndpoint> linkEndpoint_;
+    int linkPollCount_;
 
     wxString line_;
     wxString terminalLine_;

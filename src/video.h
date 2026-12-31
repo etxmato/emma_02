@@ -28,6 +28,7 @@ public:
     void onPaint(wxPaintEvent&event);
     void onChar(wxKeyEvent&event);
     void vtOut(int value);
+    bool hasKeySpace() { return (keyEnd_ != keyStart_ - 1 || (keyEnd_ == 25 && keyStart_ != 0)); }
     void onKeyDown(wxKeyEvent&event);
     void onKeyUp(wxKeyEvent&event);
     Byte getKey(Byte vtOut); 
