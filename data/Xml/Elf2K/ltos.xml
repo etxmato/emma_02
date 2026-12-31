@@ -136,9 +136,9 @@
         <out type="write">3</out>
         <in type="status">2</in>
         <in type="read">3</in>
-        <tracks>512</tracks>
+        <tracks>490</tracks>
         <heads>4</heads>
-        <sectors>26</sectors>
+        <sectors>32</sectors>
         <iogroup>0</iogroup>
     </disk>
 
