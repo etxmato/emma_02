@@ -1155,6 +1155,7 @@ public:
 #define VT100 2
 #define EXTERNAL_TERMINAL 3
 #define LOOP_BACK 4
+#define LINK_TERMINAL 5
 
 #define UART1 0
 #define UART2 1

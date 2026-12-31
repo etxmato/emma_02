@@ -514,7 +514,12 @@ void GuiMain::onVT100(wxCommandEvent&event)
 
 void GuiMain::setVtType(int Selection, bool GuiChange)
 {
-    computerConfiguration.videoTerminalConfiguration.type = Selection;
+    if (GuiChange && Selection != LINK_TERMINAL)
+        computerConfiguration.videoTerminalConfiguration.linkEndpoint = "";
+    if (!GuiChange && !computerConfiguration.videoTerminalConfiguration.linkEndpoint.IsEmpty())
+        Selection = LINK_TERMINAL;
+
+    computerConfiguration.videoTerminalConfiguration.type = (Selection == LINK_TERMINAL) ? VT100 : Selection;
 
     if (computerConfiguration.videoTerminalConfiguration.external & !GuiChange)
         Selection = EXTERNAL_TERMINAL;
@@ -587,6 +592,30 @@ void GuiMain::setVtType(int Selection, bool GuiChange)
             computerConfiguration.videoTerminalConfiguration.loop_back = false;
         break;
     
+        case LINK_TERMINAL:
+            if (mode_.gui)
+            {
+                XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
+                XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->Enable(true);
+                XRCCTRL(*this, "VTBaudRTextXml", wxStaticText)->Enable(computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart1854_defined || computerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[computerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].uart16450_defined);
+                XRCCTRL(*this, "VTBaudTTextXml", wxStaticText)->Enable(true);
+                XRCCTRL(*this, "VtSetupXml", wxButton)->Enable(true);
+
+                XRCCTRL(*this, "AutoCasLoadXml", wxCheckBox)->SetValue(computerConfiguration.autoCassetteLoad_);
+                XRCCTRL(*this, "TurboXml", wxCheckBox)->SetValue(computerConfiguration.turbo_);
+
+                XRCCTRL(*this, "ZoomTextVtXml", wxStaticText)->Enable(true);
+                XRCCTRL(*this, "ZoomSpinVtXml", wxSpinButton)->Enable(true);
+                XRCCTRL(*this, "ZoomValueVtXml", wxTextCtrl)->Enable(true);
+                XRCCTRL(*this, "StretchDotXml", wxCheckBox)->Enable(true);
+            }
+            computerConfiguration.videoTerminalConfiguration.external = false;
+            computerConfiguration.videoTerminalConfiguration.loop_back = false;
+            computerConfiguration.videoTerminalConfiguration.type = VT100;
+            if (computerConfiguration.videoTerminalConfiguration.linkEndpoint.IsEmpty())
+                computerConfiguration.videoTerminalConfiguration.linkEndpoint = "serial";
+        break;
+
         case EXTERNAL_TERMINAL:
             if (mode_.gui)
             {

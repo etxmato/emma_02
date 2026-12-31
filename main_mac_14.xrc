@@ -1639,6 +1639,7 @@
 <item>VT100</item>
 <item>External</item>
 <item>Loop</item>
+<item>Link</item>
 </content>
 <selection>0</selection>
 </object>

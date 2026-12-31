@@ -326,6 +326,8 @@ void Vt100::configure(VideoTerminalConfiguration videoTerminalConfiguration, Add
 
             if (vtType_ == VT52)
                 p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "VT52 terminal");
+            else if (!videoTerminalConfiguration.linkEndpoint.IsEmpty())
+                p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "Linked terminal");
             else
                 p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "VT100 terminal");
           
@@ -368,6 +370,8 @@ void Vt100::configureUart1854(VideoTerminalConfiguration videoTerminalConfigurat
 {    
     if (vtType_ == VT52)
         p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "VT52 terminal connected to CDP1854 UART");
+    else if (!videoTerminalConfiguration.linkEndpoint.IsEmpty())
+        p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "Linked terminal connected to CDP1854 UART");
     else
         p_Main->configureMessage(&videoTerminalConfiguration.ioGroupVector, "VT100 terminal connected to CDP1854 UART");
     
@@ -393,6 +397,8 @@ void Vt100::configureUart16450(VideoTerminalConfiguration videoTerminalConfigura
 
     if (vtType_ == VT52)
         p_Main->message("Configuring VT52 terminal connected to 16450/550 UART");
+    else if (!videoTerminalConfiguration.linkEndpoint.IsEmpty())
+        p_Main->message("Configuring linked terminal connected to 16450/550 UART");
     else
         p_Main->message("Configuring VT100 terminal connected to 16450/550 UART");
 

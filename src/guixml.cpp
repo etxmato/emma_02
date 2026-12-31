@@ -1860,7 +1860,9 @@ void GuiXml::setXmlGui()
 
     XRCCTRL(*this, "VTBaudRChoiceXml", wxChoice)->SetSelection(computerConfiguration.videoTerminalConfiguration.baudR);
     XRCCTRL(*this, "VTBaudTChoiceXml", wxChoice)->SetSelection(computerConfiguration.videoTerminalConfiguration.baudT);
-    if (computerConfiguration.videoTerminalConfiguration.external)
+    if (!computerConfiguration.videoTerminalConfiguration.linkEndpoint.IsEmpty())
+        XRCCTRL(*this, "VTTypeXml", wxChoice)->SetSelection(LINK_TERMINAL);
+    else if (computerConfiguration.videoTerminalConfiguration.external)
         XRCCTRL(*this, "VTTypeXml", wxChoice)->SetSelection(EXTERNAL_TERMINAL);
     else
     {
