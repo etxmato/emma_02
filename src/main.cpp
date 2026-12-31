@@ -6896,7 +6896,9 @@ void Main::ct2425AutoRunHelper()
 {
     if (!computerAlive())
         return;
-    ct2425AutoRunPointer->Start(1000, wxTIMER_ONE_SHOT);
+    if (computerConfiguration.autoRunSeconds <= 0)
+        return;
+    ct2425AutoRunPointer->Start(computerConfiguration.autoRunSeconds * 1000, wxTIMER_ONE_SHOT);
 }
 
 void Main::ct2425AutoRunTimeout(wxTimerEvent&WXUNUSED(event))

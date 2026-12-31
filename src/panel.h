@@ -101,6 +101,7 @@ public:
     void refreshItem(void (Panel::*update)(wxDC&, int, int), int output, int i);
     void refreshSwitchItem(SwitchButton* button, bool state);
     void refreshSwitchEnableItem(SwitchButton* button, bool enabled);
+    void resetThumbSwitches();
     void setLedMs(long ms);
 
     void setReadyLed(int status);
@@ -358,6 +359,7 @@ public:
     void onClose(wxCloseEvent& event);
 
     void init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, int picInterruptNumber, int backgroundColorCode = -1) {panelPointer->init(buttonConfig, panelSize, picInterruptNumber, backgroundColorCode);};
+    void resetThumbSwitches() {panelPointer->resetThumbSwitches();};
     void ledTimeout() {panelPointer->ledTimeout();};
     void setLedMs(long ms) {panelPointer->setLedMs(ms);};
     Byte getKey(Byte vtOut) {return panelPointer->getKey(vtOut);};

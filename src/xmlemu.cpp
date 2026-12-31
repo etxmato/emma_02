@@ -1391,6 +1391,19 @@ void Computer::initComputer()
     for (int i=0; i<8; i++)
         inpSwitchState_[i]=0;
 
+    // Panels are created once (createFrontPanels) before initComputer(), and powerOn()
+    // re-enters initComputer(), so apply the XML initial switch positions here after
+    // clearing the state; Panel::init() also does this on creation, but the reset above
+    // would otherwise wipe it (and powerOn would never restore it).
+    for (std::vector<FrontPanelConfiguration>::iterator frontPanel = currentComputerConfiguration.frontPanelConfiguration.begin (); frontPanel != currentComputerConfiguration.frontPanelConfiguration.end (); ++frontPanel)
+    {
+        for (std::vector<GuiItemConfiguration>::iterator button = frontPanel->guiItemConfiguration.begin (); button != frontPanel->guiItemConfiguration.end (); ++button)
+        {
+            if (button->function == BUTTON_FUNC_BIT_INP && button->initup)
+                inpSwitch(button->input.portNumber[0], button->value&0x7);
+        }
+    }
+
     waitButtonState_ = 0;
     loadButtonState_ = 1;
     sys00DirectLoad_ = false;
@@ -1451,6 +1464,7 @@ void Computer::initComputer()
     
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
     {
+        panelPointer[frontPanel]->resetThumbSwitches();
         panelPointer[frontPanel]->setNibbleLed(0, 0);
         panelPointer[frontPanel]->setNibbleLed(1, 1);
         panelPointer[frontPanel]->setPowerLed(0);

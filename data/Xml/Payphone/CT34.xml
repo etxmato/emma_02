@@ -261,15 +261,14 @@
 			<pos>105, 20</pos>
 		</item>
 		<item>
-			<type form="rectangle">push</type>
+			<type>push</type>
 			<function action="both">inp_bitswitch</function>
-			<size>100, 80</size>
-			<label>FOC</label>
+			<size>100, 60</size>
+			<label>Follow On Call</label>
 			<in>4</in>
 			<value>4</value>
 			<init>down</init>
-			<pos>155, 20</pos>
-            <size>34, 30</size>
+			<pos>455, 20</pos>
 		</item>
 		
 

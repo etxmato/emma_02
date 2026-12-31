@@ -446,6 +446,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     computerConfiguration.dmaConfiguration.defined = false;
     computerConfiguration.dmaInReset_defined = false;
     computerConfiguration.waitOnStartup = false;
+    computerConfiguration.autoRunSeconds = 0;
     computerConfiguration.interruptConfiguration.defined = false;
     
     for (int io=0; io<LAST_IO_DEFINITION; io++)
@@ -1528,6 +1529,7 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         "statusbar",
         "comment",
         "wait",
+        "autorun",
         "undefined"
     };
 
@@ -1548,6 +1550,7 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         TAG_STATUSBAR,
         TAG_COMMENT,
         TAG_WAIT,
+        TAG_AUTORUN,
         TAG_UNDEFINED
     };
     
@@ -1651,6 +1654,15 @@ void XmlParser::parseXml_System(wxXmlNode &node)
 
             case TAG_WAIT:
                 computerConfiguration.waitOnStartup = (child->GetNodeContent() == "on");
+            break;
+
+            case TAG_AUTORUN:
+            {
+                int seconds = (int)parseXml_Number(*child);
+                if (seconds < 0)
+                    seconds = 0;
+                computerConfiguration.autoRunSeconds = seconds;
+            }
             break;
 
             case TAG_STATUSBAR:

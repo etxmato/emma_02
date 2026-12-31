@@ -2046,6 +2046,7 @@ public:
     BootstrapConfiguration bootstrapConfiguration;
     AutoBootConfiguration autoBootConfiguration;
     bool waitOnStartup;   // FRED/System 00: SP (wait) lamp ON at startup -> clock stopped (wait_ = 0)
+    int autoRunSeconds;   // CT2425/payphone power break auto-run delay in seconds; 0 = disabled
     
     // RTC configurations:
     RtcCdp1879Configuration rtcCdp1879Configuration;

@@ -1786,6 +1786,26 @@ void Panel::init(vector<GuiItemConfiguration> buttonConfig, wxSize panelSize, in
     this->connectKeyEvent(this);
 }
 
+void Panel::resetThumbSwitches()
+{
+    bool thumbDefined = false;
+    for (std::vector<GuiItemConfiguration>::iterator button = guiItemConfiguration.begin (); button != guiItemConfiguration.end (); ++button)
+    {
+        if (button->function == BUTTON_FUNC_THUMB_PLUS || button->function == BUTTON_FUNC_THUMB_MINUS)
+        {
+            thumbDefined = true;
+            break;
+        }
+    }
+    if (!thumbDefined)
+        return;
+
+    for (int i=0; i<MAX_THUMB_VALUE; i++)
+        thumbValue[i] = 0;
+    p_Computer->setThumbSwitch(0);
+    Refresh();
+}
+
 void Panel::init()
 {
 }
