@@ -70,7 +70,7 @@ void CoinVideoConfig::coinVideoConfigInit()
     computerConfiguration.coinConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.coinConfiguration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -208,7 +208,7 @@ void CoinVideoConfig::parseXml_CoinVideo(wxXmlNode &node)
                     computerConfiguration.coinConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.coinConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"CoinVideoIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.coinConfiguration.ioGroupVector));
             break;
 

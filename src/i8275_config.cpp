@@ -151,7 +151,7 @@ void I8275Config::i8275ConfigInit()
     computerConfiguration.i8275Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.i8275Configuration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -256,7 +256,7 @@ void I8275Config::parseXml_Intel8275Video(wxXmlNode &node)
                 {
                     computerConfiguration.i8275Configuration.readParameter = parseXml_IoPort(*child, I8275_READ_PARAMETER_IN);
                     setIoPortConfig(computerConfiguration.i8275Configuration.readParameter, registerIdI8275[I8275_READ_PARAMETER], registerFunctionI8275[I8275_READ_PARAMETER], "I");
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, registerIdI8275[I8275_READ_PARAMETER], wxTextCtrl)->Enable(false);
                 }
             break;
@@ -434,6 +434,8 @@ void I8275Config::updateI8275Panel()
 
 int I8275Config::setI8275Register(int registerNumber, Word value, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     i8275ConfigRegisterValueString[registerNumber].Printf("%04X", value);
 
     if (!videoTrace_ || !mode_.gui)  return showTrace;
@@ -450,6 +452,8 @@ int I8275Config::setI8275Register(int registerNumber, Word value, int showTrace)
 
 int I8275Config::setI8275Register(int registerNumber, Byte value, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     i8275ConfigRegisterValueString[registerNumber].Printf("%02X", value);
 
     if (!videoTrace_ || !mode_.gui)  return showTrace;
@@ -466,6 +470,8 @@ int I8275Config::setI8275Register(int registerNumber, Byte value, int showTrace)
 
 int I8275Config::setI8275RegisterNibble(int registerNumber, Byte value, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     i8275ConfigRegisterValueString[registerNumber].Printf("%01X", value);
 
     if (!videoTrace_ || !mode_.gui)  return showTrace;
@@ -482,6 +488,8 @@ int I8275Config::setI8275RegisterNibble(int registerNumber, Byte value, int show
 
 int I8275Config::setI8275RegisterValue(int registerNumber, Byte value, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     i8275ConfigRegisterValueString[registerNumber].Printf("%02X", value);
 
     if (!videoTrace_ || !mode_.gui)  return showTrace;
@@ -504,6 +512,8 @@ int I8275Config::setI8275DisplayMode(Byte mode, int showTrace)
 
 int I8275Config::setI8275SelectorValue(int selectorNumber, int selectorValue, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     i8275ConfigSelector[selectorNumber] = selectorValue;
     updateI8275ConfigSelector[selectorNumber] = true;
 
@@ -521,6 +531,8 @@ int I8275Config::setI8275SelectorValue(int selectorNumber, int selectorValue, in
 
 int I8275Config::setI8275SelectorValue(int selectorNumber, bool selectorValue, int showTrace)
 {
+    if (!currentMachine()->isPrimary())
+        return showTrace;
     if (selectorValue)
         i8275ConfigSelector[selectorNumber] = 1;
     else

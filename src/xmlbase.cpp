@@ -116,7 +116,7 @@ void XmlBase::parseXml_pixieGraphics(wxXmlNode &node)
 
 void XmlBase::disableIoPortConfig(wxString registerIdentifier)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
     
     XRCCTRL(*this, registerIdentifier+"Trace", wxCheckBox)->Enable(false);
@@ -128,7 +128,7 @@ void XmlBase::disableIoPortConfig(wxString registerIdentifier)
 
 void XmlBase::disableIoPortConfigRadio(wxString registerIdentifier)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
     
     XRCCTRL(*this, registerIdentifier+"Trace", wxCheckBox)->Enable(false);
@@ -140,7 +140,7 @@ void XmlBase::disableIoPortConfigRadio(wxString registerIdentifier)
 
 void XmlBase::setIoPortConfig(IoPort ioport, wxString registerIdentifier, wxString checkBoxLabel, wxString directionLabel, bool sixteenBit, wxString qLabel)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, registerIdentifier+"Trace", wxCheckBox)->Enable(true);
@@ -171,7 +171,7 @@ void XmlBase::setIoPortConfig(IoPort ioport, wxString registerIdentifier, wxStri
 
 void XmlBase::setIoPortConfig(wxString registerIdentifier, wxString checkBoxLabel, wxString directionLabel, wxString portLabel, wxString qLabel)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, registerIdentifier+"Trace", wxCheckBox)->Enable(true);
@@ -189,7 +189,7 @@ void XmlBase::setIoPortConfig(wxString registerIdentifier, wxString checkBoxLabe
 
 void XmlBase::setIoPortConfigRadio(IoPort ioport, wxString registerIdentifier, wxString checkBoxLabel, wxString textLabel)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, registerIdentifier+"Trace", wxCheckBox)->Enable(true);
@@ -213,7 +213,7 @@ void XmlBase::setIoPortConfigRadio(IoPort ioport, wxString registerIdentifier, w
 
 void XmlBase::setEfFlagConfig(EfFlag efflag, wxString text, wxString flagId)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     wxString label;

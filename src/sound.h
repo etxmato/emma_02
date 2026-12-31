@@ -5,6 +5,7 @@
 #include "waveReader.h"
 #include "Blip_Buffer.h"
 #include "Sync_Audio.h"
+#include "wx/stopwatch.h"
 #if defined (__WXMSW__) || defined(__linux__)
 #include "SDL_audioin.h"
 #endif
@@ -178,6 +179,12 @@ private:
     
     int soundTime_;
     float gain_;
+    // Pace the emulation thread when there is no SDL output device (secondary
+    // machines until the shared mixer, step 1.5b): normally Sync_Audio::
+    // play_write() blocks on the SDL callback's free-buffer semaphore.
+    wxStopWatch idlePaceWatch_;
+    uint64_t idlePaceSamples_;
+    bool idlePaceStarted_;
     volatile bool beepOffPending_;   // set by the GUI thread, cleared by the emulation thread in soundCycle()
 
     int tonePeriod_[MAX_NUMBER_OF_TONE_CHANNELS];

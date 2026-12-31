@@ -16106,6 +16106,19 @@ int DebugWindow::chip8PtcTracePhase(Word chip8PC)
 
 wxString DebugWindow::getPseudoDefinition(Word* pseudoBaseVar, Word* pseudoMainLoop, size_t* pseudoMainLoopCount, bool* chip8register12bit, Byte* pseudoProgramCounter, Byte* pseudoDataStack, bool* pseudoLoaded)
 {
+    // Secondary machines have no debugger and no pseudo support: do not touch
+    // the primary's pseudo definition/syntax state or its GUI labels.
+    if (!currentMachine()->isPrimary())
+    {
+        *pseudoLoaded = false;
+        *pseudoBaseVar = 0;
+        *pseudoMainLoopCount = 0;
+        *chip8register12bit = false;
+        *pseudoProgramCounter = 5;
+        *pseudoDataStack = 0xD;
+        return "";
+    }
+
     wxTextFile defFile;
 
     wxString definition, addressStr, valueStr;

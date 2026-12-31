@@ -80,7 +80,7 @@ void PixieConfig::pixieConfigInit()
     computerConfiguration.cdp1861Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.cdp1861Configuration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -237,7 +237,7 @@ void PixieConfig::parseXml_PixieVideo(wxXmlNode &node)
                 if (child->GetAttribute("type", wxEmptyString) == "on")
                 {
                     computerConfiguration.cdp1861Configuration.efScreenOn = true;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "PixieEfDisplayScreenOn", wxStaticText)->SetLabel("Screen off: no frame indicator");
                 }
                 computerConfiguration.cdp1861Configuration.ef = parseXml_EfFlag(*child, CDP1861_IN_FRAME_EF);
@@ -251,7 +251,7 @@ void PixieConfig::parseXml_PixieVideo(wxXmlNode &node)
                     computerConfiguration.cdp1861Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.cdp1861Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"PixieIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.cdp1861Configuration.ioGroupVector));
             break;
 
@@ -313,7 +313,7 @@ void PixieConfig::parseXml_PixieVideo(wxXmlNode &node)
                 if (child->GetNodeContent() == "vis")
                 {
                     computerConfiguration.cdp1861Configuration.colorType = PIXIE_COLOR_VISICOM;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "PixieVisicomColor", wxStaticText)->SetLabel("Visicom COM-100 color");
                 }
             break;
@@ -324,7 +324,7 @@ void PixieConfig::parseXml_PixieVideo(wxXmlNode &node)
 
             case TAG_HIGH_RES:
                 computerConfiguration.cdp1861Configuration.highRes = true;
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "PixieHighRes", wxStaticText)->SetLabel("High resolution mode");
             break;
 

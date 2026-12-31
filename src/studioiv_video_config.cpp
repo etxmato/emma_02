@@ -146,7 +146,7 @@ void St4VideoConfig::st4VideoConfigInit()
     computerConfiguration.studio4VideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.studio4VideoConfiguration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -269,7 +269,7 @@ void St4VideoConfig::parseXml_St4Video(wxXmlNode &node)
                     computerConfiguration.studio4VideoConfiguration.startRam = (int)start;
                     computerConfiguration.studio4VideoConfiguration.endRam = (int)end;
                     label.Printf("Color RAM: %04X-%04X", (Word)start, (Word)end);
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "St4VideoColorRamRange", wxStaticText)->SetLabel(label);
                 }
             break;
@@ -357,7 +357,7 @@ void St4VideoConfig::parseXml_St4Video(wxXmlNode &node)
                     computerConfiguration.studio4VideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.studio4VideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"St4VideoIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.studio4VideoConfiguration.ioGroupVector));
             break;
 

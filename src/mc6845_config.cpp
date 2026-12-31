@@ -122,7 +122,7 @@ void Mc6845Config::mc6845ConfigInit()
     computerConfiguration.mc6845Configuration.ioGroupVector.clear();
     computerConfiguration.mc6845Configuration.numberOfRomBytesPerChar = 8;
     
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -214,7 +214,7 @@ void Mc6845Config::parseXml_MC6845Video(wxXmlNode &node)
                     warningText_ += "No MC6845 RAM range defined";
                     warningText_ += childName;
                     warningText_ += "\n";
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Mc6845VideoRam", wxStaticText)->SetLabel("No MC6845 RAM range defined");
                 }
                 else
@@ -230,7 +230,7 @@ void Mc6845Config::parseXml_MC6845Video(wxXmlNode &node)
                         mask = mask << 1;
                     }
                     label.Printf("Video RAM: %04X-%04X", (Word)start, (Word)end);
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Mc6845VideoRam", wxStaticText)->SetLabel(label);
                 }
              break;
@@ -269,7 +269,7 @@ void Mc6845Config::parseXml_MC6845Video(wxXmlNode &node)
                 
             case TAG_INTERLACE:
                 computerConfiguration.interlace_ = true;
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "Mc6845Interlace", wxStaticText)->SetLabel("Force interlace");
             break;
                 
@@ -280,7 +280,7 @@ void Mc6845Config::parseXml_MC6845Video(wxXmlNode &node)
                     computerConfiguration.mc6845Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.mc6845Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Mc6845IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.mc6845Configuration.ioGroupVector));
             break;
 
@@ -301,7 +301,7 @@ void Mc6845Config::parseXml_MC6845Video(wxXmlNode &node)
                     computerConfiguration.mc6845Configuration.charSize.y = (int)height;
                 }
                 label.Printf("Character size: %dx%d", (int)width, (int)height);
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "Mc6845CharSizeText", wxStaticText)->SetLabel(label);
             break;
 

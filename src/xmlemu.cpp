@@ -447,7 +447,8 @@ Computer::Computer(const wxString& title, double clock, int tempo, const Compute
     SetIcon(wxICON(app_icon));
 #endif
   
-    p_Main->stopTerminal();
+    if (currentMachine()->isPrimary())
+        p_Main->stopTerminal();
 
 //    this->SetClientSize(size);
 
@@ -584,82 +585,98 @@ Computer::~Computer()
     delete rtcTimerPointer;
     if (currentComputerConfiguration.coinConfiguration.defined)
     {
-        p_Main->setCoinPos(coinPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setCoinPos(coinPointer->GetPosition());
         coinPointer->Destroy();
     }
     if (currentComputerConfiguration.cdp1861Configuration.defined)
     {
-        p_Main->setPixiePos(pixiePointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setPixiePos(pixiePointer->GetPosition());
         pixiePointer->Destroy();
     }
     if (currentComputerConfiguration.cdp1864Configuration.defined)
     {
-        p_Main->setCdp1864Pos(cdp1864Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setCdp1864Pos(cdp1864Pointer->GetPosition());
         cdp1864Pointer->Destroy();
     }
     if (currentComputerConfiguration.studio4VideoConfiguration.defined)
     {
-        p_Main->setSt4Pos(st4VideoPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setSt4Pos(st4VideoPointer->GetPosition());
         st4VideoPointer->Destroy();
     }
     if (currentComputerConfiguration.vip2KVideoConfiguration.defined)
     {
-        p_Main->setVip2KPos(vip2KVideoPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setVip2KPos(vip2KVideoPointer->GetPosition());
         vip2KVideoPointer->Destroy();
     }
     if (currentComputerConfiguration.fredVideoConfiguration.defined)
     {
-        p_Main->setFredPos(fredVideoPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setFredPos(fredVideoPointer->GetPosition());
         fredVideoPointer->Destroy();
     }
     if (currentComputerConfiguration.tmsConfiguration.defined)
     {
-        p_Main->setTmsPos(tmsPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setTmsPos(tmsPointer->GetPosition());
         tmsPointer->Destroy();
     }
     if (currentComputerConfiguration.scn2672Configuration.defined)
     {
-        p_Main->setScn2672Pos(scn2672Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setScn2672Pos(scn2672Pointer->GetPosition());
         scn2672Pointer->Destroy();
     }
     if (currentComputerConfiguration.mc6845Configuration.defined)
     {
-        p_Main->set6845Pos(mc6845Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->set6845Pos(mc6845Pointer->GetPosition());
         mc6845Pointer->Destroy();
     }
     if (currentComputerConfiguration.mc6847Configuration.defined)
     {
-        p_Main->set6847Pos(mc6847Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->set6847Pos(mc6847Pointer->GetPosition());
         mc6847Pointer->Destroy();
     }
     if (currentComputerConfiguration.hd44780Configuration.defined)
     {
-        p_Main->setHd44780Pos(hd44780Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setHd44780Pos(hd44780Pointer->GetPosition());
         hd44780Pointer->Destroy();
     }
     if (currentComputerConfiguration.i8275Configuration.defined)
     {
-        p_Main->set8275Pos(i8275Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->set8275Pos(i8275Pointer->GetPosition());
         i8275Pointer->Destroy();
     }
     if (currentComputerConfiguration.vis1870Configuration.defined)
     {
-        p_Main->setV1870Pos(vis1870Pointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setV1870Pos(vis1870Pointer->GetPosition());
         vis1870Pointer->Destroy();
     }
     if (currentComputerConfiguration.sn76430NConfiguration.defined)
     {
-        p_Main->setV1870Pos(sn76430nPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setV1870Pos(sn76430nPointer->GetPosition());
         sn76430nPointer->Destroy();
     }
     for (int num=0; num<numberOfCdp1851Instances_; num++)
     {
-        p_Main->setCdp1851Pos(cdp1851InstancePointer[num]->GetPosition(), num);
+        if (currentMachine()->isPrimary())
+            p_Main->setCdp1851Pos(cdp1851InstancePointer[num]->GetPosition(), num);
         cdp1851InstancePointer[num]->Destroy();
     }
     for (int num=0; num<numberOfCdp1852Frames_; num++)
     {
-        p_Main->setCdp1852Pos(cdp1852FramePointer[num]->GetPosition(), num);
+        if (currentMachine()->isPrimary())
+            p_Main->setCdp1852Pos(cdp1852FramePointer[num]->GetPosition(), num);
         cdp1852FramePointer[num]->Destroy();
     }
     for (int num=numberOfCdp1854Instances_; num<numberOfScn2671Instances_ ; num++)
@@ -678,7 +695,8 @@ Computer::~Computer()
         delete dipPointer[num];
     if (currentComputerConfiguration.videoTerminalConfiguration.type != VTNONE)
     {
-        p_Main->setVtPos(vtPointer->GetPosition());
+        if (currentMachine()->isPrimary())
+            p_Main->setVtPos(vtPointer->GetPosition());
         vtPointer->Destroy();
     }
     for (int pad=0; pad<=lastBitKeyPad_; pad++)
@@ -733,7 +751,8 @@ Computer::~Computer()
 
     for (int frontPanel=0; frontPanel<numberOfFrontPanels_; frontPanel++)
     {
-        p_Main->setFrontPanelPos(panelPointer[frontPanel]->GetPosition(), frontPanel);
+        if (currentMachine()->isPrimary())
+            p_Main->setFrontPanelPos(panelPointer[frontPanel]->GetPosition(), frontPanel);
         delete panelPointer[frontPanel];
     }
     if (currentComputerConfiguration.ay_3_8912Configuration.defined)
@@ -1518,7 +1537,8 @@ void Computer::resetComputer()
     {
         currentComputerConfiguration.videoTerminalConfiguration.hexModem_defined = hexModemOnStart;
         currentComputerConfiguration.videoTerminalConfiguration.xModem_defined = false;
-        p_Main->guiSetButtonLabel ("XmodemButtonXml", "HEX");
+        if (currentMachine()->isPrimary())
+            p_Main->guiSetButtonLabel ("XmodemButtonXml", "HEX");
     }
 }
 
@@ -5838,7 +5858,7 @@ void Computer::startComputer()
             cdp1864Pointer->reDrawBar();
     }
 
-    if (p_Main->getClearRamState()  && currentComputerConfiguration.nvRamConfiguration.defined)
+    if (currentMachine()->isPrimary() && p_Main->getClearRamState()  && currentComputerConfiguration.nvRamConfiguration.defined)
     {
         for (size_t i=0; i<nvramDetails.size(); i++)
         {
@@ -5847,7 +5867,7 @@ void Computer::startComputer()
         }
         p_Main->resetClearRamState();
     }
-    if (p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
+    if (currentMachine()->isPrimary() && p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
     {
         resetRtcDs12887();
         currentComputerConfiguration.clearRtc = false;
@@ -7910,7 +7930,7 @@ void Computer::resetPressed()
     switch (currentComputerConfiguration.bootstrapConfiguration.type)
     {
         case BOOTSTRAPRUN:
-            runPressedAtStartup_ = p_Main->runPressed();
+            runPressedAtStartup_ = currentMachine()->isPrimary() ? p_Main->runPressed() : false;
             if (runPressedAtStartup_)
             {
                 bootstrap_ = currentComputerConfiguration.bootstrapConfiguration.address;
@@ -7939,7 +7959,8 @@ void Computer::resetPressed()
         break;
     }
     
-    p_Main->stopTerminal();
+    if (currentMachine()->isPrimary())
+        p_Main->stopTerminal();
     terminalStop();
 
     resetCpu();
@@ -7951,16 +7972,19 @@ void Computer::resetPressed()
         i8275Pointer->cRegWrite(0x40);
     if (currentComputerConfiguration.vis1870Configuration.defined)
     {
-        if (currentComputerConfiguration.statusBarType != STATUSBAR_NONE)
+        if (currentMachine()->isPrimary() && currentComputerConfiguration.statusBarType != STATUSBAR_NONE)
             p_Main->v1870BarSizeEvent();
 
         if (currentComputerConfiguration.diagnosticBoardConfiguration.defined)
         {
             diagRomActive_ = currentComputerConfiguration.diagnosticBoardConfiguration.active;
-            p_Main->guiUpdateLedStatus(diagRomActive_, 1);
-            diagDmaLedOn_ = false;
-            p_Main->guiUpdateLedStatus(diagDmaLedOn_, 2);
-            p_Main->guiUpdateLedStatus(false, 5);
+            if (currentMachine()->isPrimary())
+            {
+                p_Main->guiUpdateLedStatus(diagRomActive_, 1);
+                diagDmaLedOn_ = false;
+                p_Main->guiUpdateLedStatus(diagDmaLedOn_, 2);
+                p_Main->guiUpdateLedStatus(false, 5);
+            }
         }
 
     }
@@ -7999,7 +8023,7 @@ void Computer::resetPressed()
 
     elfRunState_ = RESETSTATE;
 
-    if (currentComputerConfiguration.multicartEmsNumber_ == -1)
+    if (currentComputerConfiguration.multicartEmsNumber_ == -1 && currentMachine()->isPrimary())
     {
         p_Main->setSwName("");
         p_Main->guiUpdateTitle();
@@ -8021,7 +8045,7 @@ void Computer::resetPressed()
     
 //    currentComputerConfiguration = p_Main->getConfiguration();
 //      above line was to get the latest configuration probably only for clear RAM and clear RTC values, however above resets everything also other settings like EMS pages etc. As such I now just fetch the clearRam and clearRtc values from the GUI config.
-    if (p_Main->getClearRamState()  && currentComputerConfiguration.nvRamConfiguration.defined)
+    if (currentMachine()->isPrimary() && p_Main->getClearRamState()  && currentComputerConfiguration.nvRamConfiguration.defined)
     {
         for (size_t i=0; i<nvramDetails.size(); i++)
         {
@@ -8030,7 +8054,7 @@ void Computer::resetPressed()
         }
         p_Main->resetClearRamState();
     }
-    if (p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
+    if (currentMachine()->isPrimary() && p_Main->getClearRtcState() && currentComputerConfiguration.rtcDs12887Configuration.defined)
     {
         resetRtcDs12887();
         currentComputerConfiguration.clearRtc = false;

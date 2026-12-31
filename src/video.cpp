@@ -581,6 +581,7 @@ void Video::ResetIo()
 
 void Video::setScreenSize()
 {
+    MachineScope scope(machine_);
     if (fullScreenSet_)
         return;
     if (wxIsMainThread())
@@ -596,6 +597,7 @@ void Video::setScreenSize()
 
 void Video::changeScreenSize()
 {
+    MachineScope scope(machine_);
     if (p_Main->isZoomEventOngoing())
         return;
 

@@ -127,7 +127,7 @@ void Ct2425Config::ct2425ConfigInit()
         updateCt2425ConfigSelector[registerNumber] = true;
     }
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();

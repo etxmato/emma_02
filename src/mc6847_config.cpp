@@ -115,7 +115,7 @@ void Mc6847Config::mc6847ConfigInit()
     computerConfiguration.mc6847Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.mc6847Configuration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -230,7 +230,7 @@ void Mc6847Config::parseXml_MC6847Video(wxXmlNode &node)
                     computerConfiguration.mc6847Configuration.startRam = (int)start;
                     computerConfiguration.mc6847Configuration.endRam = (int)end;
                     label.Printf("%04X-%04X: Video RAM", (Word)start, (Word)end);
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Mc6847VideoRam", wxStaticText)->SetLabel(label);
                 }
             break;
@@ -252,7 +252,7 @@ void Mc6847Config::parseXml_MC6847Video(wxXmlNode &node)
                         label.Printf("%04X: Video Mode", (Word)start);
                     else
                         label.Printf("%04X-%04X: Video Mode", (Word)start, (Word)end);
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Mc6847VideoModeRange", wxStaticText)->SetLabel(label);
                 }
             break;
@@ -382,7 +382,7 @@ void Mc6847Config::parseXml_MC6847Video(wxXmlNode &node)
                     computerConfiguration.mc6847Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.mc6847Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Mc6847IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.mc6847Configuration.ioGroupVector));
             break;
 

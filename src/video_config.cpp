@@ -110,7 +110,7 @@ void VideoConfig::updateVideoPanel()
 
 void VideoConfig::videoConfigInit()
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     videoConfigGuiPosition_ = XRCCTRL(*this, "PanelNoVideo", wxPanel)->GetPosition();
@@ -125,7 +125,7 @@ void VideoConfig::videoConfigInit()
 
 void VideoConfig::videoConfigUsed(wxString panelName)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, "PanelNoVideo", wxPanel)->Hide();

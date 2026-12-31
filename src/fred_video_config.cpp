@@ -88,7 +88,7 @@ void FredVideoConfig::fredVideoConfigInit()
     computerConfiguration.fredVideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.fredVideoConfiguration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -230,7 +230,7 @@ void FredVideoConfig::parseXml_FredVideo(wxXmlNode &node)
                     computerConfiguration.fredVideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.fredVideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"FredVideoIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.fredVideoConfiguration.ioGroupVector));
             break;
 

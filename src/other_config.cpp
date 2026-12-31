@@ -64,7 +64,7 @@ void OtherConfig::updateOtherPanel()
 
 void OtherConfig::otherConfigInit()
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     otherConfigGuiPosition_ = XRCCTRL(*this, "PanelNoOther", wxPanel)->GetPosition();
@@ -79,7 +79,7 @@ void OtherConfig::otherConfigInit()
 
 void OtherConfig::otherConfigUsed(wxString panelName)
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, "PanelNoOther", wxPanel)->Hide();

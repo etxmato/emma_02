@@ -84,7 +84,7 @@ void Crt2425Config::crt2425ConfigInit()
         lastCrt2425ConfigRegisterValueString[registerNumber] = "x";
     }
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();

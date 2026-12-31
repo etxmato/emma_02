@@ -107,7 +107,7 @@ void Cdp1864Config::cdp1864ConfigInit()
     computerConfiguration.cdp1864Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.cdp1864Configuration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -232,7 +232,7 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                 if (child->GetNodeContent() == "eti" || child->GetNodeContent() == "hug" || child->GetNodeContent() == "hec")
                 {
                     computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_ETI_1864;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Cdp1864Color", wxStaticText)->SetLabel("HUG1802 color mode");
                 }
                 if (child->GetNodeContent() == "vic" || child->GetNodeContent() == "vip")
@@ -240,13 +240,13 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                     if (child->GetNodeContent() == "vip")
                     {
                         computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_VIP_1864;
-                        if (mode_.gui)
+                        if (mode_.gui && currentMachine()->isPrimary())
                             XRCCTRL(*this, "Cdp1864Color", wxStaticText)->SetLabel("VIP color mode");
                     }
                     else
                     {
                         computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_VICTORY_1864;
-                        if (mode_.gui)
+                        if (mode_.gui && currentMachine()->isPrimary())
                             XRCCTRL(*this, "Cdp1864Color", wxStaticText)->SetLabel("Victory color mode");
                     }
                     if (whiteDefined && blackDefined)
@@ -266,13 +266,13 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                 if (child->GetNodeContent() == "tmc")
                 {
                     computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_TMC2000_1864;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Cdp1864Color", wxStaticText)->SetLabel("Telmac color mode");
                 }
                 if (child->GetNodeContent() == "cos")
                 {
                     computerConfiguration.cdp1864Configuration.colorType = PIXIE_COLOR_DEFAULT;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Cdp1864Color", wxStaticText)->SetLabel("Cosmicos color mode");
                 }
             break;
@@ -307,7 +307,7 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                 if (child->GetAttribute("type", wxEmptyString) == "on")
                 {
                     computerConfiguration.cdp1864Configuration.screenOn = true;
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Cdp1864EfDisplayScreenOn", wxStaticText)->SetLabel("Screen off: no frame indicator");
                 }
                 computerConfiguration.cdp1864Configuration.ef = parseXml_EfFlag(*child, CDP1861_IN_FRAME_EF);
@@ -329,7 +329,7 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                     computerConfiguration.cdp1864Configuration.endRam = (int)end;
                     computerConfiguration.cdp1864Configuration.ramMask = (end - start) & 0xff;
 					label.Printf("Color RAM: %04X-%04X", (Word)start, (Word)end);
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "Cdp1864ColorRamRange", wxStaticText)->SetLabel(label);
                 }
             break;
@@ -431,7 +431,7 @@ void Cdp1864Config::parseXml_Cdp1864Video(wxXmlNode &node)
                     computerConfiguration.cdp1864Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.cdp1864Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Cdp1864IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.cdp1864Configuration.ioGroupVector));
             break;
 

@@ -131,7 +131,7 @@ void Vis1870Config::visConfigInit()
     computerConfiguration.vis1870Configuration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.vis1870Configuration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -283,7 +283,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
                 }
                 computerConfiguration.vis1870Configuration.pageMemSize = (int)parseXml_Number(*child) & 0xfff;
                 label.Printf(labelDetails, (computerConfiguration.vis1870Configuration.pageMemSize+1) / 0x400);
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "VisPageMemText", wxStaticText)->SetLabel(label);
                 
             break;
@@ -302,7 +302,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
                 }
                 computerConfiguration.vis1870Configuration.charMemSize =  (int)parseXml_Number(*child) & 0xfff;
                 label.Printf(labelDetails, (computerConfiguration.vis1870Configuration.charMemSize+1) / 0x400);
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "VisCharMemText", wxStaticText)->SetLabel(label);
             break;
 
@@ -315,7 +315,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
                 }
                 computerConfiguration.vis1870Configuration.graphicMemSize =  (int)parseXml_Number(*child) & 0x1fff;
                 label.Printf(labelDetails, (computerConfiguration.vis1870Configuration.graphicMemSize+1) / 0x400);
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "VisGraphicMemText", wxStaticText)->SetLabel(label);
             break;
 
@@ -418,7 +418,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
                     defaultPort = init_IoPort();
                     defaultPort.portNumber[0] = 2;
                     setIoPortConfig(defaultPort, registerId[2], registerFunction[2], "O");
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         for (int port=2; port<9; port++)
                             XRCCTRL(*this, registerId[port]+"Port", wxStaticText)->SetLabel("-");
 
@@ -535,7 +535,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
                         computerConfiguration.vis1870Configuration.ioGroupVector.resize(ioGroupNumber+1);
                         computerConfiguration.vis1870Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                     }
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this,"VisIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.vis1870Configuration.ioGroupVector));
                 }
             break;
@@ -559,7 +559,7 @@ void Vis1870Config::parseXml_VisVideo(wxXmlNode &node)
         else
             computerConfiguration.vis1870Configuration.charLines = 8;
     }
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
     
     if (computerConfiguration.vis1870Configuration.maxCharLines > computerConfiguration.vis1870Configuration.charLines)

@@ -82,7 +82,7 @@ void Hd44780Config::hd44780ConfigInit()
     computerConfiguration.hd44780Configuration.screenSize.y = 2;
     computerConfiguration.hd44780Configuration.ioGroupVector.clear();
     
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
     
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -212,7 +212,7 @@ void Hd44780Config::parseXml_HD44780Video(wxXmlNode &node)
                     computerConfiguration.hd44780Configuration.ioGroupVector.resize(ioGroupNumber + 1);
                     computerConfiguration.hd44780Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "Hd44780IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.hd44780Configuration.ioGroupVector));
             break;
 

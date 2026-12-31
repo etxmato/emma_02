@@ -136,7 +136,7 @@ void Tms9918Config::tms9918ConfigInit()
     computerConfiguration.tmsConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.tmsConfiguration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -305,7 +305,7 @@ void Tms9918Config::parseXml_TMS9918Video(wxXmlNode &node)
                     computerConfiguration.tmsConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.tmsConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Tms9918IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.tmsConfiguration.ioGroupVector));
             break;
 

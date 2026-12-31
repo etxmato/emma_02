@@ -457,17 +457,9 @@ protected:
     bool fileSelectorCancel_;
     int messageAddressPopupAnswer_;
 
-    wxSize clientSize_;
-    bool sizeChanged_;
-    
     bool terminalSave_;
     bool terminalLoad_;
 
-    wxString floppyDirSwitched_[FDCTYPE_MAX][4];
-    wxString floppyDir_[FDCTYPE_MAX][4];
-    wxString floppy_[FDCTYPE_MAX][4];
-    
-    bool directoryMode_[FDCTYPE_MAX][4];
 
     int printX_;
     

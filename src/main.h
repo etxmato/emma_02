@@ -491,6 +491,7 @@ public:
     : wxEvent( id, commandType )
 #endif
     {
+        machine_ = NULL;
 #if !wxCHECK_VERSION(2, 9, 0)
         intPayload_ = 0;
 #endif
@@ -542,6 +543,9 @@ public:
     void SetStringValue4(wxString stringValue4)    { stringValue4_ = stringValue4;}
     void SetStringValue5(wxString stringValue5)    { stringValue5_ = stringValue5;}
     void SetSizeValue(wxSize sizeValue)    { sizeValue_ = sizeValue;}
+    // Machine the event targets (client-size requests are per machine).
+    Machine *GetMachine()    { return machine_;}
+    void SetMachine(Machine *machine)    { machine_ = machine;}
 
     // required for sending with wxPostEvent()
     wxEvent *Clone(void) const { return new guiEvent(*this); }
@@ -566,6 +570,7 @@ private:
     wxString stringValue4_;
     wxString stringValue5_;
     wxSize sizeValue_;
+    Machine *machine_;
 #if !wxCHECK_VERSION(2, 9, 0)
     int intPayload_;
     wxString stringPayload_;
@@ -1460,6 +1465,7 @@ public:
     wxString getGroupMessage(vector<int>* ioGroup);
     wxString getGroupMessageXml(vector<int>* ioGroup);
     void message(wxString buffer);
+    void flushSuiteMessages();
     void messageNoReturn(wxString buffer);
     void messageInt(int value);
     void messageHex(int value);
@@ -1671,6 +1677,10 @@ EXT wxPageSetupDialogData *p_PageSetupData;
 #define computerRunning_      (currentMachine()->running)
 #define computerInfo          (currentMachine()->computerInfo)
 #define screenInfo            (currentMachine()->screenInfo)
+#define floppyDirSwitched_    (currentMachine()->floppyDirSwitched)
+#define floppyDir_            (currentMachine()->floppyDir)
+#define floppy_               (currentMachine()->floppy)
+#define directoryMode_        (currentMachine()->directoryMode)
 #define cpuTypeXml_           (currentMachine()->cpuTypeXml)
 #define cpuStartupRegisters_  (currentMachine()->cpuStartupRegisters)
 #define cpuStartupRam_        (currentMachine()->cpuStartupRam)

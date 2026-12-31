@@ -23,6 +23,7 @@
 #endif
 
 #include "main.h"
+#include "wx/stopwatch.h"
 #include "sound.h"
 
 #if defined(__linux__)
@@ -125,6 +126,8 @@ Sound::Sound()
     audioLatchCoin_ = 0;        // until the first OUT 5 latch write; a tone-on before that is 25 kHz, not audible
     audioIn_ = false;
     audioOut_ = false;
+    idlePaceSamples_ = 0;
+    idlePaceStarted_ = false;
     stereo_ = 1;                // mono by default (as soundConfiguration.stereo); initSound() sets the real value
     toneChannels_ = 0;          // no channels until initSound(); loops over channels are no-ops before that
     noiseChannels_ = 0;
@@ -285,6 +288,8 @@ void Sound::initSound(double percentageClock, int bass, int treble, int toneChan
 {
     soundClock_ = computerConfig.clockSpeed_;
     percentageClock_ = percentageClock;
+    idlePaceSamples_ = 0;
+    idlePaceStarted_ = false;
     computerConfiguration_ = computerConfig;
     // Configured type: startComputer() -> configureSoundExtensions() sets this later, after initSound,
     // so set it here too, otherwise the tables at init would use the constructor default.
@@ -1004,6 +1009,31 @@ void Sound::playSoundBuffer()
         // Play the samples
         if (audioOut_)
             audioPointer->play_write(samples, sample_count*2);
+        else
+            idlePaceSamples_ += sample_count;
+    }
+    if (!audioOut_ && idlePaceSamples_ > 0)
+    {
+        // No SDL output device: normally Sync_Audio::play_write() blocks on the
+        // SDL callback's free-buffer semaphore and paces the emulation thread to
+        // real time. Without that device (secondary machines until the shared
+        // audio mixer, step 1.5b) pace on the produced sample count. The watch
+        // is anchored at the first sample so sleep overshoot does not drift.
+        if (!idlePaceStarted_)
+        {
+            idlePaceWatch_.Start();
+            idlePaceStarted_ = true;
+        }
+        uint64_t targetMs = idlePaceSamples_ * 1000 / SAMPLE_RATE;
+        long elapsedMs = idlePaceWatch_.Time();
+        if (targetMs > (uint64_t) elapsedMs)
+        {
+            long sleepMs = (long) (targetMs - elapsedMs);
+            if (wxThread::IsMain())
+                wxMilliSleep(sleepMs);
+            else
+                wxThread::This()->Sleep(sleepMs);
+        }
     }
     soundTime_ = 0;
 }

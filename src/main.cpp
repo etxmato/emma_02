@@ -2446,27 +2446,12 @@ void Main::writeConfig()
     writeXmlConfig();
 }
 
-void Main::initConfig()
+// Fills a ScreenInfo with the default colour/border tables. Main::initConfig()
+// calls this for the primary machine; secondary machines get the same defaults
+// before their XML is parsed (the XML parser can override individual colours).
+static void initDefaultScreenInfo(ScreenInfo &info)
 {
-    setSysColours();
-    
     Byte brightness[8] = { 0, 28, 77, 105, 150, 194, 227, 0xff };
-
-#if defined(__linux__)
-    offsetX_ = 36;
-    offsetY_ = 0;
-#elif (__WXMAC__)
-    offsetX_ = 30;
-    offsetY_ = 30;
-#else
-    offsetX_ = 0;
-    offsetY_ = 0;
-#endif
-
-    mainWindowX_ = (int)configPointer->Read("/Main/Window_Position_X", 30 + offsetX_);
-    mainWindowY_ = (int)configPointer->Read("/Main/Window_Position_Y", 30 + offsetY_);
-
-    percentageClock_ = 1;
 
     wxString colour[COL_MAX];
     int borderX[VIDEOXMLMAX];
@@ -2609,7 +2594,39 @@ void Main::initConfig()
     colour[COL_SCN2672_FORE] = "#00ff00";    // foreground SCN2672
     colour[COL_SCN2672_BACK] = "#004000";    // background SCN2672
 
-    setScreenInfo(0, COL_MAX, colour, borderX, borderY);
+
+    info.start = 0;
+    info.number = COL_MAX;
+    for (int i=0; i<COL_MAX; i++)
+        info.defaultColour[i] = colour[i];
+    for (int i=0; i<VIDEOXMLMAX; i++)
+    {
+        info.borderX[i] = borderX[i];
+        info.borderY[i] = borderY[i];
+    }
+}
+
+void Main::initConfig()
+{
+    setSysColours();
+
+#if defined(__linux__)
+    offsetX_ = 36;
+    offsetY_ = 0;
+#elif (__WXMAC__)
+    offsetX_ = 30;
+    offsetY_ = 30;
+#else
+    offsetX_ = 0;
+    offsetY_ = 0;
+#endif
+
+    mainWindowX_ = (int)configPointer->Read("/Main/Window_Position_X", 30 + offsetX_);
+    mainWindowY_ = (int)configPointer->Read("/Main/Window_Position_Y", 30 + offsetY_);
+
+    percentageClock_ = 1;
+
+    initDefaultScreenInfo(screenInfo);
     setComputerInfo("Xml", "");
         
     if (mode_.gui)
@@ -4857,6 +4874,85 @@ void Main::onStart(wxCommandEvent&WXUNUSED(event))
     onStart();
 }
 
+// Defaults normally loaded from emma02.ini for the primary machine by
+// GuiXml::readXmlConfig()/readDefaultVtConfig()/readXmlWindowConfig(). A
+// secondary Machine never runs those (it only parses its XML), so the fields
+// that are otherwise uninitialised or GUI-only must be given the same
+// defaults here (the selectedTerminalSetting crash in Vt100 was one of them).
+static void applySecondaryConfigurationDefaults(ComputerConfiguration &config)
+{
+    VideoTerminalConfiguration &vt = config.videoTerminalConfiguration;
+    vt.selectedTerminalSetting = XML_SETTING;
+    vt.bellFrequency = vt.defaultBellFrequency;
+    vt.characterWidth = vt.defaultCharacterWidth;
+    vt.serialLog = false;
+    vt.escError = false;
+    vt.stretchDot = false;
+    vt.packetSize = 0;
+    vt.zoom = "1.00";
+    vt.terminalFiles.Clear();
+    vt.terminalPaths.Clear();
+    vt.numberOfTerminalFiles = 0;
+
+    config.turboClock_ = "15";
+    config.realCassetteLoad_ = false;
+    config.soundConfiguration.volume = 50;
+    config.soundConfiguration.tempo = 100;
+    config.soundConfiguration.targetBeepFrequency = 320;
+    config.soundConfiguration.decay = 420000;
+    config.printMode_ = 1;
+    config.clearRam = false;
+    config.clearRtc = false;
+
+    // Window positions default to the parsed default positions (no ini
+    // Window_Position_* entries for secondary machines).
+    config.cdp1861Configuration.x = config.cdp1861Configuration.defaultX;
+    config.cdp1861Configuration.y = config.cdp1861Configuration.defaultY;
+    config.tmsConfiguration.x = config.tmsConfiguration.defaultX;
+    config.tmsConfiguration.y = config.tmsConfiguration.defaultY;
+    config.scn2672Configuration.x = config.scn2672Configuration.defaultX;
+    config.scn2672Configuration.y = config.scn2672Configuration.defaultY;
+    config.mc6845Configuration.x = config.mc6845Configuration.defaultX;
+    config.mc6845Configuration.y = config.mc6845Configuration.defaultY;
+    config.mc6847Configuration.x = config.mc6847Configuration.defaultX;
+    config.mc6847Configuration.y = config.mc6847Configuration.defaultY;
+    config.hd44780Configuration.x = config.hd44780Configuration.defaultX;
+    config.hd44780Configuration.y = config.hd44780Configuration.defaultY;
+    config.i8275Configuration.x = config.i8275Configuration.defaultX;
+    config.i8275Configuration.y = config.i8275Configuration.defaultY;
+    config.videoTerminalConfiguration.x = config.videoTerminalConfiguration.defaultX;
+    config.videoTerminalConfiguration.y = config.videoTerminalConfiguration.defaultY;
+    config.vis1870Configuration.x = config.vis1870Configuration.defaultX;
+    config.vis1870Configuration.y = config.vis1870Configuration.defaultY;
+    config.sn76430NConfiguration.x = config.sn76430NConfiguration.defaultX;
+    config.sn76430NConfiguration.y = config.sn76430NConfiguration.defaultY;
+    config.coinConfiguration.x = config.coinConfiguration.defaultX;
+    config.coinConfiguration.y = config.coinConfiguration.defaultY;
+    config.cdp1864Configuration.x = config.cdp1864Configuration.defaultX;
+    config.cdp1864Configuration.y = config.cdp1864Configuration.defaultY;
+    config.studio4VideoConfiguration.x = config.studio4VideoConfiguration.defaultX;
+    config.studio4VideoConfiguration.y = config.studio4VideoConfiguration.defaultY;
+    config.vip2KVideoConfiguration.x = config.vip2KVideoConfiguration.defaultX;
+    config.vip2KVideoConfiguration.y = config.vip2KVideoConfiguration.defaultY;
+    config.fredVideoConfiguration.x = config.fredVideoConfiguration.defaultX;
+    config.fredVideoConfiguration.y = config.fredVideoConfiguration.defaultY;
+    for (size_t i=0; i<config.cdp1851Configuration.size(); i++)
+    {
+        config.cdp1851Configuration[i].pos.x = config.cdp1851Configuration[i].defaultPos.x;
+        config.cdp1851Configuration[i].pos.y = config.cdp1851Configuration[i].defaultPos.y;
+    }
+    for (size_t i=0; i<config.cdp1852Configuration.size(); i++)
+    {
+        config.cdp1852Configuration[i].pos.x = config.cdp1852Configuration[i].defaultPos.x;
+        config.cdp1852Configuration[i].pos.y = config.cdp1852Configuration[i].defaultPos.y;
+    }
+    for (size_t i=0; i<config.frontPanelConfiguration.size(); i++)
+    {
+        config.frontPanelConfiguration[i].pos.x = config.frontPanelConfiguration[i].defaultPos.x;
+        config.frontPanelConfiguration[i].pos.y = config.frontPanelConfiguration[i].defaultPos.y;
+    }
+}
+
 void Machine::prepareStart()
 {
     MachineScope scope(this);
@@ -4876,12 +4972,20 @@ void Machine::prepareStart()
         p_Main->setClock();
         computerConfiguration.videoNumber_ = VIDEOMAIN;
     }
+    else
+    {
+        // A secondary Machine's screenInfo is not filled by Main::initConfig();
+        // apply the default colour/border tables before parsing so the XML
+        // parser can override individual colours.
+        initDefaultScreenInfo(screenInfo);
+    }
     p_Main->parseXmlFile(computerConfiguration.xmlFileConfiguration.directory, computerConfiguration.xmlFileConfiguration.fileName);
     if (!primary)
     {
         // Secondary machines parse their XML fresh, so apply the clock after it.
         p_Main->setClock();
         computerConfiguration.videoNumber_ = VIDEOMAIN;
+        applySecondaryConfigurationDefaults(computerConfiguration);
     }
 }
 
@@ -4956,6 +5060,71 @@ void Machine::kill()
     clear();
 }
 
+Machine *Suite::machineForEntry(int entryIndex) const
+{
+    if (!suiteConfiguration.active || entryIndex < 0 || entryIndex >= (int)suiteConfiguration.machines.size())
+        return NULL;
+    if (entryIndex == suiteConfiguration.primaryIndex)
+        return primary_;
+    int slot = 1;
+    for (int i=0; i<entryIndex; i++)
+    {
+        if (i != suiteConfiguration.primaryIndex)
+            slot++;
+    }
+    if ((size_t)slot >= machines_.size())
+        return NULL;
+    return machines_[slot];
+}
+
+void Suite::killSecondaryMachines()
+{
+    for (size_t i=0; i<machines_.size(); i++)
+    {
+        Machine *machine = machines_[i];
+        if (machine == primary_)
+            continue;
+        if (machine->computer != NULL)
+        {
+            machine->requestStop();
+            machine->kill();
+        }
+    }
+}
+
+// Starts every secondary machine of the active suite configuration. Called
+// from Main::onStart() after the primary machine is configured and before its
+// run thread is started, so the secondary machines are up first.
+static void startSuiteMachines(bool bufferMessages)
+{
+    if (p_Suite == NULL || !p_Suite->suiteConfiguration.active)
+        return;
+
+    SuiteConfiguration &suite = p_Suite->suiteConfiguration;
+    while (p_Suite->size() < suite.machines.size())
+        p_Suite->createMachine();
+
+    Machine *primary = p_Suite->primary();
+    for (int i=0; i<(int)suite.machines.size(); i++)
+    {
+        if (i == suite.primaryIndex)
+            continue;
+        Machine *machine = p_Suite->machineForEntry(i);
+        if (machine == NULL || machine->computer != NULL)
+            continue;
+        const SuiteMachineConfiguration &entry = suite.machines[i];
+        MachineScope scope(machine);
+        machine->suiteId = entry.id;
+        machine->suiteDebug = entry.debug;
+        machine->configuration.xmlFileConfiguration.mainDirectory = primary->configuration.xmlFileConfiguration.mainDirectory;
+        machine->configuration.xmlFileConfiguration.directory = entry.xmlDirectory;
+        machine->configuration.xmlFileConfiguration.fileName = entry.xmlFile;
+        machine->messageBuffer = "";
+        machine->messageBuffering = bufferMessages;
+        machine->start();
+    }
+}
+
 void Main::onStart()
 {
     updateAssPage_ = true;
@@ -4985,9 +5154,14 @@ void Main::onStart()
     primary->prepareStart();
     setXmlGui();
 
+    bool suiteMessages = mode_.gui && p_Suite != NULL && p_Suite->suiteConfiguration.active && p_Suite->suiteConfiguration.machines.size() > 1;
+
     if (mode_.gui)
     {
         XRCCTRL(*this, "Message_Window", wxTextCtrl)->Clear();
+        currentMachine()->messageAtLineStart = true;
+        currentMachine()->messageBuffer = "";
+        currentMachine()->messageBuffering = suiteMessages;
         vuPointer->Start(100, wxTIMER_CONTINUOUS);
         directAssPointer->Start(1000, wxTIMER_CONTINUOUS);
 #if defined(__WXMAC__) || defined(__linux__)
@@ -5014,7 +5188,10 @@ void Main::onStart()
 #endif
         assNew(0);
     }
+    startSuiteMachines(suiteMessages);
     primary->startRun();
+    if (suiteMessages)
+        flushSuiteMessages();
     if (!mode_.gui)
     {
         if (computerConfiguration.videoTerminalConfiguration.type == VTNONE)
@@ -5098,6 +5275,9 @@ void Main::killComputer()
         wxCriticalSectionLocker lock(machine->panelRefreshCriticalSection);
         machine->panelRefreshOngoing = false;
     }
+
+    if (p_Suite != NULL)
+        p_Suite->killSecondaryMachines();
 
     delete p_Computer;
     p_Computer = NULL;
@@ -5378,6 +5558,42 @@ wxString Main::getGroupMessageXml(vector<int>* ioGroup)
     return ioGroupString;
 }
 
+// In a suite run the Message window receives output from several machines;
+// prefix every line with the machine's suite id ([elf], [term], ...) so the
+// sources stay distinguishable. Single-machine runs are unchanged.
+static wxString suiteMessagePrefix()
+{
+    if (p_Suite == NULL || !p_Suite->suiteConfiguration.active || p_Suite->suiteConfiguration.machines.size() <= 1)
+        return "";
+    wxString id = currentMachine()->suiteId;
+    if (id == "")
+        id = computerInfo.name;
+    if (id == "")
+        return "";
+    return "[" + id + "] ";
+}
+
+void Main::flushSuiteMessages()
+{
+    if (p_Suite == NULL || !p_Suite->suiteConfiguration.active)
+        return;
+
+    SuiteConfiguration &suite = p_Suite->suiteConfiguration;
+    for (int i=0; i<(int)suite.machines.size(); i++)
+    {
+        Machine *machine = p_Suite->machineForEntry(i);
+        if (machine == NULL)
+            continue;
+        machine->messageBuffering = false;
+        if (machine->messageBuffer != "")
+        {
+            XRCCTRL(*this, "Message_Window", wxTextCtrl)->AppendText(machine->messageBuffer);
+            machine->messageBuffer = "";
+        }
+        machine->messageAtLineStart = true;
+    }
+}
+
 void Main::message(wxString buffer)
 {
     if (!mode_.gui)
@@ -5390,8 +5606,31 @@ void Main::message(wxString buffer)
     } 
     else
     {
+        Machine *machine = currentMachine();
+        if (machine->messageBuffering)
+        {
+            machine->messageBuffer += buffer;
+            machine->messageBuffer += "\n";
+            return;
+        }
+        wxString prefix = suiteMessagePrefix();
+        if (prefix != "")
+        {
+            if (machine->messageAtLineStart)
+                buffer = prefix + buffer;
+            if (buffer.Find('\n') != wxNOT_FOUND)
+            {
+                bool endsWithNewline = (buffer.Right(1) == "\n");
+                if (endsWithNewline)
+                    buffer = buffer.Left(buffer.Len() - 1);
+                buffer.Replace("\n", "\n" + prefix);
+                if (endsWithNewline)
+                    buffer += "\n";
+            }
+        }
         XRCCTRL(*this,"Message_Window",wxTextCtrl)->AppendText(buffer);
         XRCCTRL(*this,"Message_Window",wxTextCtrl)->AppendText("\n");
+        machine->messageAtLineStart = true;
     }
 }
 
@@ -5403,7 +5642,20 @@ void Main::messageNoReturn(wxString buffer)
             wxMessageOutput::Get()->Printf("%s", buffer.mb_str());
     }
     else
+    {
+        Machine *machine = currentMachine();
+        if (machine->messageBuffering)
+        {
+            machine->messageBuffer += buffer;
+            return;
+        }
+        wxString prefix = suiteMessagePrefix();
+        if (prefix != "" && machine->messageAtLineStart)
+            buffer = prefix + buffer;
         XRCCTRL(*this, "Message_Window", wxTextCtrl)->AppendText(buffer);
+        if (buffer.Len() > 0)
+            machine->messageAtLineStart = (buffer.Right(1) == "\n");
+    }
 }
 
 void Main::messageInt(int value)
@@ -6240,39 +6492,44 @@ void Main::setMessageBoxAnswer(int answer)
 
 void Main::GetClientSizeEvent(guiEvent&event)
 {
+    MachineScope scope(event.GetMachine());
+    Machine *machine = currentMachine();
     bool isVt = event.GetBoolValue1();
     int uart_video_Number = event.GetInt();
 
     if (isVt)
-        clientSize_ = p_Vt100[uart_video_Number]->GetClientSize();
+        machine->clientSize = machine->vt100[uart_video_Number]->GetClientSize();
     else
-        clientSize_ = p_Video[uart_video_Number]->GetClientSize();
+        machine->clientSize = machine->video[uart_video_Number]->GetClientSize();
 }
 
 wxSize Main::eventGetClientSize(bool isVt, int uart_video_Number)
 {
+    Machine *machine = currentMachine();
     guiEvent event(GUI_MSG, GET_CLIENT_SIZE);
     event.SetEventObject( p_Main );
     
     event.SetBoolValue1(isVt);
     event.SetInt(uart_video_Number);
+    event.SetMachine(machine);
 
-    clientSize_.x = -1;
+    machine->clientSize.x = -1;
     
     GetEventHandler()->AddPendingEvent(event);
     
-    while (clientSize_.x == -1)
+    while (machine->clientSize.x == -1)
     {
         if (isComputerRunning())
             p_Computer->sleepComputer(1);
         else
             wxYield();
     }
-    return clientSize_;
+    return machine->clientSize;
 }
 
 void Main::SetClientSizeEvent(guiEvent&event)
 {
+    MachineScope scope(event.GetMachine());
     wxSize size = event.GetSizeValue();
     bool changeScreenSize = event.GetBoolValue();
     bool isVt = event.GetBoolValue1();
@@ -6283,24 +6540,26 @@ void Main::SetClientSizeEvent(guiEvent&event)
 
 void Main::setClientSizeEvent(wxSize size, bool changeScreenSize, bool isVt, int uart_video_Number)
 {
+   Machine *machine = currentMachine();
    if (isVt)
    {
-       p_Vt100[uart_video_Number]->setClientSize(size);
+       machine->vt100[uart_video_Number]->setClientSize(size);
        if (changeScreenSize)
-           p_Vt100[uart_video_Number]->changeScreenSize();
+           machine->vt100[uart_video_Number]->changeScreenSize();
    }
    else
    {
-       p_Video[uart_video_Number]->setClientSize(size);
+       machine->video[uart_video_Number]->setClientSize(size);
        if (changeScreenSize)
-           p_Video[uart_video_Number]->changeScreenSize();
+           machine->video[uart_video_Number]->changeScreenSize();
    }
-   sizeChanged_ = true;
+   machine->sizeChanged = true;
 }
 
 void Main::eventSetClientSize(wxSize size, bool changeScreenSize, bool isVt, int uart_video_Number)
 {
-    sizeChanged_ = false;
+    Machine *machine = currentMachine();
+    machine->sizeChanged = false;
     guiEvent event(GUI_MSG, SET_CLIENT_SIZE);
     event.SetEventObject( p_Main );
    
@@ -6308,10 +6567,11 @@ void Main::eventSetClientSize(wxSize size, bool changeScreenSize, bool isVt, int
     event.SetBoolValue1(isVt);
     event.SetSizeValue(size);
     event.SetInt(uart_video_Number);
+    event.SetMachine(machine);
 
     GetEventHandler()->AddPendingEvent(event);
 
-    while (!sizeChanged_)
+    while (!machine->sizeChanged)
     {
         if (isComputerRunning())
             p_Computer->sleepComputer(1);
@@ -6331,7 +6591,8 @@ void Main::eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool 
       setClientSizeEvent(size, changeScreenSize, isVt, uart_video_Number);
       return;
    }
-    sizeChanged_ = false;
+    Machine *machine = currentMachine();
+    machine->sizeChanged = false;
     guiEvent event(GUI_MSG, SET_CLIENT_SIZE);
     event.SetEventObject( p_Main );
    
@@ -6339,10 +6600,11 @@ void Main::eventSetClientSize(int sizex, int sizey, bool changeScreenSize, bool 
     event.SetBoolValue1(isVt);
     event.SetInt(uart_video_Number);
     event.SetSizeValue(size);
+    event.SetMachine(machine);
 
     GetEventHandler()->AddPendingEvent(event);
     
-    while (!sizeChanged_)
+    while (!machine->sizeChanged)
     {
         if (isComputerRunning())
             p_Computer->sleepComputer(1);

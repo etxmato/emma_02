@@ -78,7 +78,7 @@ void Vip2KVideoConfig::vip2KVideoConfigInit()
     computerConfiguration.vip2KVideoConfiguration.defaultX = mainWindowX_+windowInfo.mainwX+windowInfo.xBorder;
     computerConfiguration.vip2KVideoConfiguration.defaultY = mainWindowY_;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -305,7 +305,7 @@ void Vip2KVideoConfig::parseXml_Vip2KVideo(wxXmlNode &node)
                     computerConfiguration.vip2KVideoConfiguration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.vip2KVideoConfiguration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Vip2KVideoIoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.vip2KVideoConfiguration.ioGroupVector));
             break;
 

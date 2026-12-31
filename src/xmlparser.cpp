@@ -156,8 +156,137 @@ XmlParser::XmlParser(const wxString& title, const wxPoint& pos, const wxSize& si
 {
 }
 
+// Suite XML (<suite>): one primary machine, optional secondary machines and
+// links between their connections (format documented in machine.h).
+bool isSuiteXmlFile(const wxString &fullPath)
+{
+    wxXmlDocument doc;
+    if (!doc.Load(fullPath))
+        return false;
+    wxXmlNode *root = doc.GetRoot();
+    return root != NULL && root->GetName() == "suite";
+}
+
+static bool suiteAttrOn(const wxString &value)
+{
+    wxString text = value;
+    text.LowerCase();
+    return text == "on" || text == "yes" || text == "true" || text == "1";
+}
+
+// Resolve a suite <machine xml="..."> path: relative to the main XML
+// directory first, then relative to the directory of the suite file itself.
+static bool suiteResolveXmlPath(const wxString &xmlMainDir, const wxString &suiteDir, const wxString &xmlAttr, wxString &xmlDir, wxString &xmlFile)
+{
+    wxString separator(wxFileName::GetPathSeparator());
+    wxString relative = xmlAttr;
+    relative.Replace("/", separator);
+    relative.Replace("\\", separator);
+
+    wxString mainDir = xmlMainDir;
+    if (!mainDir.IsEmpty() && !mainDir.EndsWith(separator))
+        mainDir += separator;
+
+    wxString fullPath = mainDir + relative;
+    if (!wxFile::Exists(fullPath))
+        fullPath = suiteDir + relative;
+    if (!wxFile::Exists(fullPath))
+        return false;
+
+    wxFileName candidate(fullPath);
+    xmlDir = candidate.GetPathWithSep();
+    xmlFile = candidate.GetFullName();
+    return true;
+}
+
+bool parseSuiteXmlFile(const wxString &suiteFullPath, const wxString &xmlMainDir, SuiteConfiguration &suiteConfig)
+{
+    SuiteConfiguration parsed;
+    wxXmlDocument doc;
+    if (!doc.Load(suiteFullPath))
+        return false;
+    wxXmlNode *root = doc.GetRoot();
+    if (root == NULL || root->GetName() != "suite")
+        return false;
+
+    wxString suiteDir = wxFileName(suiteFullPath).GetPathWithSep();
+    wxXmlNode *child = root->GetChildren();
+    while (child != NULL)
+    {
+        wxString childName = child->GetName();
+        if (childName == "machine")
+        {
+            SuiteMachineConfiguration entry;
+            entry.id = child->GetAttribute("id", wxEmptyString);
+            entry.debug = suiteAttrOn(child->GetAttribute("debug", "off"));
+            entry.primary = suiteAttrOn(child->GetAttribute("primary", "off"));
+            wxString xmlAttr = child->GetAttribute("xml", wxEmptyString);
+            if (entry.id == "" || xmlAttr == "" || !suiteResolveXmlPath(xmlMainDir, suiteDir, xmlAttr, entry.xmlDirectory, entry.xmlFile))
+            {
+                p_Main->guiShowTextMessage("Invalid machine entry in suite XML: " + suiteFullPath);
+                return false;
+            }
+            parsed.machines.push_back(entry);
+        }
+        else if (childName == "link")
+        {
+            SuiteLinkConfiguration link;
+            link.from = child->GetAttribute("from", wxEmptyString);
+            link.to = child->GetAttribute("to", wxEmptyString);
+            parsed.links.push_back(link);
+        }
+        child = child->GetNext();
+    }
+
+    if (parsed.machines.empty())
+    {
+        p_Main->guiShowTextMessage("Suite XML has no machines: " + suiteFullPath);
+        return false;
+    }
+
+    parsed.active = true;
+    parsed.primaryIndex = 0;
+    for (size_t i=0; i<parsed.machines.size(); i++)
+    {
+        if (parsed.machines[i].primary)
+        {
+            parsed.primaryIndex = (int)i;
+            break;
+        }
+    }
+    suiteConfig = parsed;
+    return true;
+}
+
 void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
 {
+    // Suite XML: parse the suite definition and continue with the primary
+    // machine's XML, so the GUI and start path see the primary configuration
+    // while p_Suite->suiteConfiguration drives the secondary machines.
+    if (xmlDir != "" && xmlFile != "" && currentMachine()->isPrimary() && isSuiteXmlFile(xmlDir + xmlFile))
+    {
+        if (parseSuiteXmlFile(xmlDir + xmlFile, computerConfiguration.xmlFileConfiguration.mainDirectory, p_Suite->suiteConfiguration))
+        {
+            SuiteMachineConfiguration &primary = p_Suite->suiteConfiguration.machines[p_Suite->suiteConfiguration.primaryIndex];
+            currentMachine()->suiteId = primary.id;
+            currentMachine()->suiteDebug = primary.debug;
+            xmlDir = primary.xmlDirectory;
+            xmlFile = primary.xmlFile;
+        }
+        else
+        {
+            p_Suite->suiteConfiguration.clear();
+            currentMachine()->suiteId = "";
+            currentMachine()->suiteDebug = false;
+            return;
+        }
+    }
+    else if (currentMachine()->isPrimary())
+    {
+        p_Suite->suiteConfiguration.clear();
+        currentMachine()->suiteId = "";
+        currentMachine()->suiteDebug = false;
+    }
     wxString tagList[]=
     {
         "system",
@@ -1368,7 +1497,7 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
         numberOfFrontPanels_++;
     }
     
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     position = XRCCTRL(*this, "VideoTraceWindow", wxTextCtrl)->GetPosition();
@@ -1549,7 +1678,7 @@ void XmlParser::parseXml_System(wxXmlNode &node)
         
         child = child->GetNext();
     }
-    if (mode_.gui)
+    if (mode_.gui && currentMachine()->isPrimary())
     {
         if (computerInfo.configuration == "")
             guiName = computerInfo.name;

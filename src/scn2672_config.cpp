@@ -195,7 +195,7 @@ void Scn2672Config::scn2672ConfigInit()
     computerConfiguration.scn2672Configuration.picInterrupt = 0;
     computerConfiguration.scn2672Configuration.xScale = 1.7;
 
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -349,7 +349,7 @@ void Scn2672Config::parseXml_Scn2672Video(wxXmlNode &node)
 
             case TAG_INTERLACE:
                 computerConfiguration.interlace_ = true;
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, "Scn2672InterlaceText", wxStaticText)->SetLabel("Interlace: forced");
             break;
                 
@@ -360,7 +360,7 @@ void Scn2672Config::parseXml_Scn2672Video(wxXmlNode &node)
                     computerConfiguration.scn2672Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.scn2672Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Scn2672IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.scn2672Configuration.ioGroupVector));
             break;
 

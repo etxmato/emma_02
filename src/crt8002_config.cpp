@@ -122,7 +122,7 @@ void Crt8002Config::crt8002ConfigInit()
     computerConfiguration.crt8002Configuration.strikeThruLine1 = -1;
     computerConfiguration.crt8002Configuration.strikeThruLine2 = -1;
     
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -214,7 +214,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.reverse.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_REVERSE]+"Direction", wxStaticText)->SetLabel(polRevText);
             break;
 
@@ -225,7 +225,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.blink.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_BLINK]+"Direction", wxStaticText)->SetLabel(polRevText);
             break;
 
@@ -236,7 +236,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.graphic_ms0.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_GRAPHIC_MS0]+"Direction", wxStaticText)->SetLabel(polRevText);
             break;
 
@@ -253,7 +253,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.underline.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_UNDERLINE_LINE1]+"Direction", wxStaticText)->SetLabel(polRevText);
                 if (child->HasAttribute("line1"))
                 {
@@ -272,7 +272,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.strikeThru.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_STRIKE_THRU_LINE1]+"Direction", wxStaticText)->SetLabel(polRevText);
                 if (child->HasAttribute("line1"))
                 {
@@ -291,7 +291,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.blank.reversePolarity = 1;
                     polRevText = "R";
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this, registerIdCrt8002[CRT8002_BLANK]+"Direction", wxStaticText)->SetLabel(polRevText);
             break;
 
@@ -312,7 +312,7 @@ void Crt8002Config::parseXml_Crt8002Video(wxXmlNode &node)
                     computerConfiguration.crt8002Configuration.ioGroupVector.resize(ioGroupNumber+1);
                     computerConfiguration.crt8002Configuration.ioGroupVector[ioGroupNumber++] = (int)getNextHexDec(&iogroup) & 0xff;
                 }
-                if (mode_.gui)
+                if (mode_.gui && currentMachine()->isPrimary())
                     XRCCTRL(*this,"Crt8002IoGroupText", wxStaticText)->SetLabel(p_Main->getGroupMessageXml(&computerConfiguration.crt8002Configuration.ioGroupVector));
             break;
 

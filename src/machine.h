@@ -10,6 +10,11 @@ using namespace std;
 
 #include "wx/thread.h"
 #include "wx/datetime.h"
+#include "wx/gdicmn.h"
+
+#ifndef FDCTYPE_MAX
+#define FDCTYPE_MAX 3
+#endif
 #include "definition.h"
 #include "computerconfig.h"
 #include "machinedebugger.h"
@@ -79,6 +84,9 @@ public:
         // constructor (Main implements MachineDebugger via GuiDebugger).
         debugger = nullDebugger();
 
+        suiteId = "";
+        suiteDebug = false;
+
         clear();
     }
 
@@ -122,6 +130,15 @@ public:
         panelRefreshOngoing = false;
         for (int i=0; i<VIDEOXMLMAX; i++)
             videoRefreshOngoing[i] = false;
+        clientSize.x = 0;
+        clientSize.y = 0;
+        sizeChanged = false;
+        messageAtLineStart = true;
+        messageBuffering = false;
+        messageBuffer = "";
+        for (int fdcType=0; fdcType<FDCTYPE_MAX; fdcType++)
+            for (int disk=0; disk<4; disk++)
+                directoryMode[fdcType][disk] = false;
     }
 
     // Per-machine configuration (was GuiMain::computerConfiguration).
@@ -154,12 +171,39 @@ public:
     wxString keyboardType;
     bool running;
 
+    // Suite membership: <machine id="..."> when created from a suite XML,
+    // empty otherwise. suiteDebug is the entry's debug attribute (only the
+    // primary machine has the Main debugger bound in Phase 1).
+    wxString suiteId;
+    bool suiteDebug;
+
+    // Message window state: during a suite start each machine's configuration
+    // output is collected in messageBuffer and flushed as one block per
+    // machine (Main::flushSuiteMessages()). Direct (runtime) messages in a
+    // suite run are prefixed with the suite id (see Main::message()).
+    bool messageAtLineStart;
+    bool messageBuffering;
+    wxString messageBuffer;
+
     // Per-machine stop request. Set on the GUI thread to ask this machine's
     // run thread to exit its loop; reset before a (re)start. RunComputer
     // checks it in addition to the process-wide Main::emuClosing() flag.
     volatile bool stopRequested;
     void requestStop() { stopRequested = true; }
     void resetStopRequest() { stopRequested = false; }
+
+    // Pending GUI client-size handshake for Main::eventGetClientSize() /
+    // Main::eventSetClientSize() (was GuiMain::clientSize_/sizeChanged_):
+    // per machine so two emulation threads do not share one handshake.
+    wxSize clientSize;
+    bool sizeChanged;
+
+    // Disk state per machine (was GuiMain): populated by parseXmlFile and
+    // read/written by the disk GUI and configureDiskExtensions().
+    wxString floppyDirSwitched[FDCTYPE_MAX][4];
+    wxString floppyDir[FDCTYPE_MAX][4];
+    wxString floppy[FDCTYPE_MAX][4];
+    bool directoryMode[FDCTYPE_MAX][4];
 
     // GUI refresh bookkeeping (was in GuiUpdate): one pending refresh per
     // video/UART slot and one per panel, per machine, so two machines with a
@@ -202,6 +246,57 @@ public:
     PecomNet *pecomNet;
 };
 
+// Suite-level XML (root <suite>, file selected from the normal machine/config
+// dropdowns, normally sitting in the primary machine's XML folder):
+//
+//   <suite>
+//     <machine id="elf"  xml="Elf2K/uart.xml"  debug="on"/>
+//     <machine id="term" xml="VT1802/vt1802-12Mhz-7pixels.xml" debug="off"/>
+//     <link from="elf:serial" to="term:serial"/>
+//   </suite>
+//
+// 'xml' is relative to the main XML directory (falling back to the suite's own
+// directory). The primary machine is the first entry unless one is marked
+// primary="on". Links are stored for the MachineLink step (1.5).
+struct SuiteMachineConfiguration
+{
+    wxString id;
+    wxString xmlDirectory;   // resolved XML directory, with trailing separator
+    wxString xmlFile;        // resolved XML file name
+    bool debug;
+    bool primary;
+};
+
+struct SuiteLinkConfiguration
+{
+    wxString from;           // "<machine id>:<connection>"
+    wxString to;
+};
+
+class SuiteConfiguration
+{
+public:
+    SuiteConfiguration() { clear(); }
+
+    void clear()
+    {
+        active = false;
+        machines.clear();
+        links.clear();
+        primaryIndex = -1;
+    }
+
+    bool active;
+    vector<SuiteMachineConfiguration> machines;
+    vector<SuiteLinkConfiguration> links;
+    int primaryIndex;
+};
+
+// Suite XML helpers (implemented in xmlparser.cpp). isSuiteXmlFile() checks
+// the root element without touching the machine configuration.
+bool isSuiteXmlFile(const wxString &fullPath);
+bool parseSuiteXmlFile(const wxString &suiteFullPath, const wxString &xmlMainDir, SuiteConfiguration &suiteConfig);
+
 // Suite: owns every Machine instance of one process. Phase 0 creates a single
 // primary machine in Emu1802::OnInit(); Phase 1 adds secondary machines (and
 // the suite-level XML that creates/links them).
@@ -217,6 +312,15 @@ public:
         machines_.clear();
     }
 
+    // Suite definition of the currently selected configuration (active only
+    // while a <suite> file is selected).
+    SuiteConfiguration suiteConfiguration;
+
+    // Stop and delete the computers of all secondary machines (used by
+    // Main::killComputer when the primary is stopped). Machine objects stay
+    // alive: their run threads may still have a guiKillMachine() call queued.
+    void killSecondaryMachines();
+
     // Create a new Machine owned by the Suite; the first one becomes primary.
     Machine *createMachine()
     {
@@ -231,6 +335,11 @@ public:
     void setPrimary(Machine *machine) { primary_ = machine; }
     size_t size() const { return machines_.size(); }
     Machine *at(size_t index) const { return machines_[index]; }
+
+    // Maps a suite <machine> entry index to its Machine: the primary entry
+    // maps to primary(), the other entries to machines_[1..] in file order.
+    // Returns NULL when the entry has no Machine yet.
+    Machine *machineForEntry(int entryIndex) const;
 
     void requestStopAll()
     {

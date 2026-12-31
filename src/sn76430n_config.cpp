@@ -44,7 +44,7 @@ Sn76430NConfig::~Sn76430NConfig()
 
 void Sn76430NConfig::sn76430NConfigInit()
 {
-    if (!mode_.gui)
+    if (!mode_.gui || !currentMachine()->isPrimary())
         return;
 
     XRCCTRL(*this, THIS_PANEL_NAME, wxPanel)->Hide();
@@ -120,7 +120,7 @@ void Sn76430NConfig::parseXml_SN76430NVideo(wxXmlNode &node)
                     warningText_ += "No SN76430N RAM range defined";
                     warningText_ += childName;
                     warningText_ += "\n";
-                    if (mode_.gui)
+                    if (mode_.gui && currentMachine()->isPrimary())
                         XRCCTRL(*this, "SN76430NVideoRam", wxStaticText)->SetLabel("No SN76430N RAM range defined");
                 }
                 else
@@ -191,7 +191,7 @@ void Sn76430NConfig::parseXml_SN76430NVideo(wxXmlNode &node)
         child = child->GetNext();
     }
     label.Printf("Video RAM: %04X-%04X", computerConfiguration.sn76430NConfiguration.startRam, computerConfiguration.sn76430NConfiguration.endRam);
-    if (mode_.gui)
+    if (mode_.gui && currentMachine()->isPrimary())
         XRCCTRL(*this, "SN76430NVideoRam", wxStaticText)->SetLabel(label);
 }
 
