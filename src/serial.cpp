@@ -81,6 +81,9 @@ Serial::Serial(int computerType, double clock, const ComputerConfiguration& comp
     
     loopBack_ = false;
     loopInput_ = 0;
+    linkPollCount_ = 0;
+    linkInputPending_ = false;
+    linkInputSignaled_ = false;
 
     setCycle();
     uartEf_ = false;
@@ -113,6 +116,18 @@ void Serial::configure(int selectedBaudR, int selectedBaudT, VideoTerminalConfig
 
     reverseEf_ = currentComputerConfiguration.videoTerminalConfiguration.terminalInterfaceSetting[currentComputerConfiguration.videoTerminalConfiguration.selectedTerminalSetting].efReverse^1;
 
+    linkEndpoint_.reset();
+    linkPollCount_ = 0;
+    linkInputPending_ = false;
+    linkInputSignaled_ = false;
+    if (!videoTerminalConfiguration.linkEndpoint.IsEmpty())
+    {
+        if (p_Suite != NULL)
+            linkEndpoint_ = p_Suite->endpointFor(currentMachine()->suiteId, videoTerminalConfiguration.linkEndpoint);
+        if (linkEndpoint_ == NULL)
+            p_Main->message("Warning: machine link endpoint not found: " + currentMachine()->suiteId + ":" + videoTerminalConfiguration.linkEndpoint);
+    }
+
     switch (terminalType_)
     {
         case TERMINAL_UART1854:
@@ -125,7 +140,7 @@ void Serial::configure(int selectedBaudR, int selectedBaudT, VideoTerminalConfig
 
         case TERMINAL_SCN2671:
             p_Computer->setCycleType(CYCLE_TYPE_VIDEO_TERMINAL, EXTERNAL_VIDEO_TERMINAL_CYCLE);
-            if (!videoTerminalConfiguration.external)
+            if (linkEndpoint_ == NULL && !videoTerminalConfiguration.external)
                 startLoopBack();
             externalReceiveValue_ = 0;
         break;
@@ -324,6 +339,21 @@ void Serial::out(Byte value)
 
 void Serial::cycleVt()
 {
+    if (linkEndpoint_ != NULL)
+    {
+        if (linkPollCount_ <= 0)
+        {
+            linkPollCount_ = 32;
+            pollLinkInput();
+        }
+        else
+            linkPollCount_--;
+        if (linkInputPending_ && !linkInputSignaled_)
+        {
+            linkInputSignaled_ = true;
+            p_Computer->dataAvailableUart(1, uartNumber_);
+        }
+    }
     cycleValue_--;
     if (cycleValue_ <= 0)
     {
@@ -540,6 +570,14 @@ void Serial::externalSerialReceive() // output to external device
 
 Byte Serial::readReceiverHoldingRegister()
 {
+    if (linkEndpoint_ != NULL)
+    {
+        Byte input = loopInput_;
+        loopInput_ = 0;
+        linkInputPending_ = false;
+        linkInputSignaled_ = false;
+        return input;
+    }
     Byte input = 0;
     if (serialOpen_)
         sp_nonblocking_read(port, &input, 1);
@@ -554,6 +592,11 @@ Byte Serial::readReceiverHoldingRegister()
 
 void Serial::serialDataOutput(Byte transmitterHoldingRegister)
 {
+    if (linkEndpoint_ != NULL)
+    {
+        linkTransmit(transmitterHoldingRegister);
+        return;
+    }
     if (serialOpen_)
     {
         if (currentComputerConfiguration.videoTerminalConfiguration.externalBlockingWrite)
@@ -564,6 +607,25 @@ void Serial::serialDataOutput(Byte transmitterHoldingRegister)
     }
     if (loopBack_)
         loopInput_ = transmitterHoldingRegister;
+}
+
+void Serial::linkTransmit(Byte value)
+{
+    if (linkEndpoint_ != NULL)
+        linkEndpoint_->transmit(value);
+}
+
+void Serial::pollLinkInput()
+{
+    if (linkEndpoint_ == NULL || linkInputPending_)
+        return;
+    Byte value;
+    if (linkEndpoint_->receive(value))
+    {
+        loopInput_ = value;
+        linkInputPending_ = true;
+        linkInputSignaled_ = false;
+    }
 }
 
 void Serial::switchQ(int value)

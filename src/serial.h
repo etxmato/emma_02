@@ -2,7 +2,10 @@
 #define SERIAL_H
 
 #include <bitset>
+#include <memory>
 using namespace std;
+
+class MachineLinkEndpoint;
 
 class Serial
 {
@@ -45,6 +48,11 @@ public:
     void thrStatusUart16450(bool data);
     void uartInterrupt();
     void clearUartInterrupt();
+
+    // Machine-link byte pipe (suite link): SCN2671 UART connects to another
+    // machine instead of the local serial port / loopback.
+    void pollLinkInput();
+    void linkTransmit(Byte value);
 
 private:
     ComputerConfiguration currentComputerConfiguration;
@@ -94,6 +102,10 @@ private:
     bool serialOpen_;
     bool loopBack_;
     Byte loopInput_;
+    std::shared_ptr<MachineLinkEndpoint> linkEndpoint_;
+    int linkPollCount_;
+    bool linkInputPending_;
+    bool linkInputSignaled_;
     
     int dataReadyFlag_;
 
