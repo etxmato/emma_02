@@ -866,7 +866,7 @@ public:
 #include "serial.h"
 
 #define EMMA_VERSION 2.01
-#define EMMA_SUB_VERSION 1
+#define EMMA_SUB_VERSION 2
 
 #define XML 0
 

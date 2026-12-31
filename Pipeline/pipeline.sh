@@ -31,9 +31,11 @@
 #   --full    final/release build: implies --clean for every format, so no stale .o/.obj
 #             survives from an earlier incremental run
 #   --out DIR where to place the artifact on the Mac
-#             (default: the installation repo at $INSTALL_ROOT/v<version>)
+#             (default: the installation repo at $INSTALL_ROOT/v<PKGVER>)
 #
-# Reads Pipeline/emma02_package.conf as the single source of truth (PACKAGE/VERSION).
+# Reads Pipeline/emma02_package.conf for PACKAGE and payload metadata. Both the
+# package version and target folder version come from src/main.h
+# (EMMA_VERSION / EMMA_SUB_VERSION).
 set -e
 
 ARCH=""; WXVER=""; FORMAT="deb"; DISTRO=""; DEPLOY=""; JOBS=""; CLEAN=0; FULL=0; BUILD=1; OUTDIR=""
@@ -168,11 +170,10 @@ else
 fi
 
 PKG="$(grep -E '^PACKAGE=' "$CONF" | head -n1 | cut -d= -f2-)"
-VER="$(grep -E '^VERSION=' "$CONF" | head -n1 | cut -d= -f2-)"
-[ -n "$PKG" ] && [ -n "$VER" ] || { echo "cannot read PACKAGE/VERSION from $CONF" >&2; exit 1; }
-# The package/binary version is read from src/main.h (EMMA_VERSION + optional
-# EMMA_SUB_VERSION, e.g. 2.02 or 2.01.1). VERSION in the conf only selects the
-# target release folder v<VERSION>/ in the installation repo.
+[ -n "$PKG" ] || { echo "cannot read PACKAGE from $CONF" >&2; exit 1; }
+# The package/binary version AND the target release folder are both read from
+# src/main.h (EMMA_VERSION + optional EMMA_SUB_VERSION, e.g. 2.02 or 2.01.1).
+# The conf VERSION value is no longer used.
 EMMA_VER="$(awk '/^#define[ \t]+EMMA_VERSION[ \t]+/{print $3; exit}' "$REPO/src/main.h")"
 EMMA_SUB="$(awk '/^#define[ \t]+EMMA_SUB_VERSION[ \t]+/{print $3; exit}' "$REPO/src/main.h")"
 [ -n "$EMMA_VER" ] || { echo "cannot read EMMA_VERSION from $REPO/src/main.h" >&2; exit 1; }
@@ -202,12 +203,12 @@ else
   [ "$FORMAT" = "deb" ] && NAMEARCH="$ARCH"   # .deb uses arm64, .rpm uses aarch64
   ARTIFACT="emma_02-linux-${NAMEARCH}${SUFFIX}.$EXT"
 fi
-[ -n "$OUTDIR" ] || OUTDIR="$INSTALL_ROOT/v$VER"
+[ -n "$OUTDIR" ] || OUTDIR="$INSTALL_ROOT/v$PKGVER"
 
 echo "== Emma 02 pipeline =="
 echo "  arch:    $ARCH   VM: $VM   wx: $WXVER   distro: ${DISTRO:-ubuntu}"
 echo "  format:  $FORMAT"
-echo "  package: $PKG $PKGVER (target folder v$VER) -> $ARTIFACT"
+echo "  package: $PKG $PKGVER (folder v$PKGVER) -> $ARTIFACT"
 echo "  repo:    $REPO"
 echo "  install: $OUTDIR"
 
