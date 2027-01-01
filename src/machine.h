@@ -312,14 +312,21 @@ public:
 // dropdowns, normally sitting in the primary machine's XML folder):
 //
 //   <suite>
-//     <machine id="elf"  xml="Elf2K/uart.xml"  debug="on"/>
-//     <machine id="term" xml="VT1802/vt1802-12Mhz-7pixels.xml" debug="off"/>
-//     <link from="elf:serial" to="term:serial"/>
+//     <machine id="elf"  xml="Elf2K/serial.xml" debug="on"/>
+//     <machine id="term" xml="VT1802/vt1802-12Mhz-7pixels.xml" debug="off">
+//       <dip>0x7</dip>
+//       <caps>off</caps>
+//     </machine>
+//     <link from="elf:serial" to="term:serial" baud="9600"/>
 //   </suite>
 //
 // 'xml' is relative to the main XML directory (falling back to the suite's own
 // directory). The primary machine is the first entry unless one is marked
-// primary="on". Links are stored for the MachineLink step (1.5).
+// primary="on". A <link> marks the named terminal endpoint on both machines as
+// linked (no link attribute needed in the machine XML); optional baud overrides
+// the linked terminal receive and transmit baud. Machine children <dip> and
+// <caps> are small suite-only overrides: <dip> sets the first DIP value and
+// <caps>off|on</caps> sets forceUpperCase off/on after the machine XML is parsed.
 struct SuiteMachineConfiguration
 {
     wxString id;
@@ -327,12 +334,15 @@ struct SuiteMachineConfiguration
     wxString xmlFile;        // resolved XML file name
     bool debug;
     bool primary;
+    int dipOverride;         // -1 = not overridden
+    int capsOverride;        // -1 = not overridden, 0 = off, 1 = on
 };
 
 struct SuiteLinkConfiguration
 {
-    wxString from;           // "<machine id>:<connection>"
+    wxString from;           // "<machine id>:<endpoint>"
     wxString to;
+    int baud;                // 0 = not overridden, else baud in bit/s
 };
 
 class SuiteConfiguration

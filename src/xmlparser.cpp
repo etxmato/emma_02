@@ -174,6 +174,107 @@ static bool suiteAttrOn(const wxString &value)
     return text == "on" || text == "yes" || text == "true" || text == "1";
 }
 
+static int suiteParseNumber(const wxString &value)
+{
+    wxString text = value;
+    text.Trim(true).Trim(false);
+    long number = 0;
+    if (text.Left(2).Lower() == "0x")
+    {
+        if (!text.Mid(2).ToLong(&number, 16))
+            return 0;
+        return (int) number;
+    }
+    if (!text.ToLong(&number, 10))
+        return 0;
+    return (int) number;
+}
+
+static int suiteParseOnOff(const wxString &value, int defaultVal)
+{
+    wxString text = value;
+    text.Trim(true).Trim(false);
+    text.LowerCase();
+    if (text == "off" || text == "no" || text == "false" || text == "0")
+        return 0;
+    if (text == "on" || text == "yes" || text == "true" || text == "1")
+        return 1;
+    return defaultVal;
+}
+
+// Suite-level overrides applied after the machine XML has been parsed: the
+// machine XML stays a normal standalone config. A suite <link> marks the
+// named endpoint as linked and can override the terminal baud; <dip>/<caps>
+// on a suite <machine> change the first DIP value and forceUpperCase.
+static int suiteBaudIndex(int baud)
+{
+    if (baud <= 0)
+        return -1;
+    for (int i=0; i<(int)(sizeof(parserBaudRateValue_)/sizeof(parserBaudRateValue_[0])); i++)
+    {
+        if (parserBaudRateValue_[i] == baud)
+            return i;
+    }
+    return -1;
+}
+
+static void applySuiteMachineOverrides(Machine *machine, ComputerConfiguration &config)
+{
+    if (p_Suite == NULL || !p_Suite->suiteConfiguration.active || machine == NULL || machine->suiteId.IsEmpty())
+        return;
+
+    SuiteConfiguration &suite = p_Suite->suiteConfiguration;
+    SuiteMachineConfiguration *entry = NULL;
+    for (size_t i=0; i<suite.machines.size(); i++)
+    {
+        if (suite.machines[i].id == machine->suiteId)
+        {
+            entry = &suite.machines[i];
+            break;
+        }
+    }
+    if (entry != NULL)
+    {
+        if (entry->dipOverride >= 0 && !config.dipConfiguration.empty())
+            config.dipConfiguration[0].value = entry->dipOverride;
+        if (entry->capsOverride >= 0)
+            config.forceUpperCase = (entry->capsOverride != 0);
+    }
+
+    for (size_t i=0; i<suite.links.size(); i++)
+    {
+        const SuiteLinkConfiguration &link = suite.links[i];
+        int fromColon = link.from.Find(':');
+        int toColon = link.to.Find(':');
+        wxString endpoint = "";
+        bool linked = false;
+        if (fromColon > 0 && link.from.Left(fromColon) == machine->suiteId)
+        {
+            endpoint = link.from.Mid(fromColon + 1);
+            linked = true;
+        }
+        else if (toColon > 0 && link.to.Left(toColon) == machine->suiteId)
+        {
+            endpoint = link.to.Mid(toColon + 1);
+            linked = true;
+        }
+        if (!linked)
+            continue;
+        if (!endpoint.IsEmpty())
+            config.videoTerminalConfiguration.linkEndpoint = endpoint;
+        if (link.baud > 0)
+        {
+            int baudIndex = suiteBaudIndex(link.baud);
+            if (baudIndex >= 0)
+            {
+                config.videoTerminalConfiguration.baudR = baudIndex;
+                config.videoTerminalConfiguration.baudT = baudIndex;
+            }
+        }
+        break;
+    }
+}
+
 // Resolve a suite <machine xml="..."> path: relative to the main XML
 // directory first, then relative to the directory of the suite file itself.
 static bool suiteResolveXmlPath(const wxString &xmlMainDir, const wxString &suiteDir, const wxString &xmlAttr, wxString &xmlDir, wxString &xmlFile)
@@ -220,11 +321,23 @@ bool parseSuiteXmlFile(const wxString &suiteFullPath, const wxString &xmlMainDir
             entry.id = child->GetAttribute("id", wxEmptyString);
             entry.debug = suiteAttrOn(child->GetAttribute("debug", "off"));
             entry.primary = suiteAttrOn(child->GetAttribute("primary", "off"));
+            entry.dipOverride = -1;
+            entry.capsOverride = -1;
             wxString xmlAttr = child->GetAttribute("xml", wxEmptyString);
             if (entry.id == "" || xmlAttr == "" || !suiteResolveXmlPath(xmlMainDir, suiteDir, xmlAttr, entry.xmlDirectory, entry.xmlFile))
             {
                 p_Main->guiShowTextMessage("Invalid machine entry in suite XML: " + suiteFullPath);
                 return false;
+            }
+            wxXmlNode *overrideNode = child->GetChildren();
+            while (overrideNode != NULL)
+            {
+                wxString overrideName = overrideNode->GetName();
+                if (overrideName == "dip")
+                    entry.dipOverride = suiteParseNumber(overrideNode->GetNodeContent());
+                else if (overrideName == "caps")
+                    entry.capsOverride = suiteParseOnOff(overrideNode->GetNodeContent(), -1);
+                overrideNode = overrideNode->GetNext();
             }
             parsed.machines.push_back(entry);
         }
@@ -233,6 +346,7 @@ bool parseSuiteXmlFile(const wxString &suiteFullPath, const wxString &xmlMainDir
             SuiteLinkConfiguration link;
             link.from = child->GetAttribute("from", wxEmptyString);
             link.to = child->GetAttribute("to", wxEmptyString);
+            link.baud = suiteParseNumber(child->GetAttribute("baud", "0"));
             parsed.links.push_back(link);
         }
         child = child->GetNext();
@@ -272,6 +386,9 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
             currentMachine()->suiteDebug = primary.debug;
             xmlDir = primary.xmlDirectory;
             xmlFile = primary.xmlFile;
+            // Always re-parse the primary machine XML from its base so suite
+            // overrides/links are applied fresh when a suite is selected.
+            currentMachine()->oldXmlFileName = "";
         }
         else
         {
@@ -283,9 +400,12 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     }
     else if (currentMachine()->isPrimary())
     {
+        bool wasSuite = p_Suite != NULL && (p_Suite->suiteConfiguration.active || !currentMachine()->suiteId.IsEmpty());
         p_Suite->suiteConfiguration.clear();
         currentMachine()->suiteId = "";
         currentMachine()->suiteDebug = false;
+        if (wasSuite)
+            currentMachine()->oldXmlFileName = "";
     }
     wxString tagList[]=
     {
@@ -410,7 +530,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     wxFileName xmlFileName = wxFileName(xmlDir + xmlFile);
     wxDateTime newDate = xmlFileName.GetModificationTime();
     
-    if (currentMachine()->oldXmlFileName == xmlDir + xmlFile)
+    bool suiteMachine = p_Suite != NULL && p_Suite->suiteConfiguration.active && !currentMachine()->suiteId.IsEmpty();
+    if (currentMachine()->oldXmlFileName == xmlDir + xmlFile && !suiteMachine)
     {
         if (newDate.IsEqualTo(currentMachine()->oldXmlDate))
         {
@@ -1450,6 +1571,8 @@ void XmlParser::parseXmlFile(wxString xmlDir, wxString xmlFile)
     
     if (warningText_ != "")
         wxMessageBox(warningText_, "Warning list xml parser", wxICON_EXCLAMATION);
+
+    applySuiteMachineOverrides(currentMachine(), computerConfiguration);
     
     for (std::vector<AssemblerConfiguration>::iterator assemblerInfo = computerConfiguration.assemblerConfiguration.begin (); assemblerInfo != computerConfiguration.assemblerConfiguration.end (); ++assemblerInfo)
     {
